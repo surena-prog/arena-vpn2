@@ -9,8 +9,8 @@
 
 <p>
   <a href="https://github.com/surena-prog/arena-vpn/releases"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
-  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/متن%E2%80%8Cباز-100%25-22C55E?style=for-the-badge" alt="متن‌باز"/></a>
-  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/لاگ-صفر-0F172A?style=for-the-badge" alt="بدون لاگ"/></a>
+  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/Open%20Source%20%2F%20متن%E2%80%8Cباز-Yes-22C55E?style=for-the-badge" alt="Open Source / متن‌باز"/></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/No%20Server--Side%20Logs%20%2F%20بدون%20لاگ%20سروری-Yes-0F172A?style=for-the-badge" alt="No server-side logs / بدون لاگ سروری"/></a>
 </p>
 
 <p>
@@ -26,7 +26,7 @@
 <img src="https://img.shields.io/github/downloads/surena-prog/arena-vpn/total?label=نصب‌ها&style=flat-square&color=6366f1" alt="نصب‌ها"/>
 <img src="https://img.shields.io/github/stars/surena-prog/arena-vpn?label=ستاره&style=flat-square" alt="ستاره"/>
 <img src="https://img.shields.io/badge/Android-10→15-22C55E?style=flat-square" alt="Android"/>
-<img src="https://img.shields.io/badge/حجم-~35MB-0EA5E9?style=flat-square" alt="حجم"/>
+<img src="https://img.shields.io/badge/App%20Size%20%2F%20اندازه%20برنامه-~35MB-0EA5E9?style=flat-square" alt="App size / اندازه برنامه"/>
 
 </div>
 
@@ -80,9 +80,9 @@ Wi-Fi خانه با ایرانسل یکی نیست. Arena برای **هر شبک
 
 یوتیوب جدا، دیسکورد جدا، کلادفلر جدا تست می‌شود. مشخص می‌کند روی **این اپراتور در همین لحظه** کدام `desync` جواب می‌دهد — مثل دکتر که قبل تجویز آزمایش می‌گیرد.
 
-### 🛡️ بدون سرور مرکزی — پس بدون لاگ واقعی
+### 🛡️ No server-side logs / بدون لاگ سروری
 
-Arena هیچ سرور خروجی ندارد. خروج دست خود کاربر است: WARP شخصی، VLESS شخصی، Geph شخصی. چیزی برای لاگ کردن وجود ندارد، چیزی برای تحویل دادن وجود ندارد. جزئیات معماری: [`docs/01-architecture-overview.md`](docs/01-architecture-overview.md)
+Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود کاربر انتخاب می‌کند: WARP، VLESS یا Geph. گزارش‌های تشخیصی روی دستگاه می‌مانند و **لاگ سروری جمع‌آوری نمی‌شود / No centralized server-side logs are collected.** جزئیات معماری: [`docs/01-architecture-overview.md`](docs/01-architecture-overview.md)
 
 <div align="center">
 
@@ -103,7 +103,7 @@ Arena هیچ سرور خروجی ندارد. خروج دست خود کاربر �
 
 ### [**📥 آخرین APK را از Releases بگیر**](https://github.com/surena-prog/arena-vpn/releases)
 
-`Arena-v1.0.0-arm64-v8a.apk` (≈35MB) یا `universal` برای گوشی قدیمی
+`Arena-v1.0.0-arm64-v8a.apk` — App size / اندازه برنامه: حدود ۳۵ مگابایت؛ یا `universal` برای گوشی قدیمی
 
 </div>
 
@@ -137,8 +137,8 @@ Arena هیچ سرور خروجی ندارد. خروج دست خود کاربر �
 | **بدون روت DPI bypass** | ✅ C11 | ❌ | ❌ | ❌ |
 | **حافظه هر شبکه** | ✅ ۳۰ روز | ❌ | ❌ | ❌ |
 | **اسکنر IP تمیز** | ✅ ۶ پورت | دستی | دستی | ❌ |
-| **حجم** | **~35MB** | ~40MB | **~70MB+** | ~50MB |
-| **متن‌باز کامل** | ✅ AGPL | ✅ | ✅ | ❌ |
+| **App Size / اندازه برنامه** | **~35MB** | ~40MB | **~70MB+** | ~50MB |
+| **Open Source / متن‌باز** | ✅ AGPL | ✅ | ✅ | ❌ |
 
 > ادعای خاصی نیست — Arena مجموعهٔ `zapret + Xray + Geph + WARP` را در یک APK بدون نیاز به روت گرد آورده است. [مقایسه فنی کامل](user-guide/fa/16-inspirations.md#4-vless-ws---سبک-سریع-بدون-xray)
 
@@ -204,7 +204,7 @@ flowchart TB
 | **Geph5 `GP-03.2`** | Total blackout | Rust · 8 topologies, MelPoW |
 | **VLESS-WS `VL-05`** | Your server + clean IP | Kotlin · Zero-Xray, scanner + 6h pool |
 
-> **Proven on Iranian networks** — per-network memory, BlockCheck 5 packs, clean-IP scanner, 0-RTT warm pool. No central server = no logs to give.
+> **Proven on Iranian networks** — per-network memory, BlockCheck 5 packs, clean-IP scanner, 0-RTT warm pool. No centralized server-side logs are collected; diagnostic logs stay on-device. / لاگ سروری جمع‌آوری نمی‌شود و گزارش‌های تشخیصی روی دستگاه می‌مانند.
 
 **Install in 30s:** [Releases](https://github.com/surena-prog/arena-vpn/releases) → `Arena-v1.0.0-*.apk` → Allow VPN → Hit orbital button → `198.18.0.1` alive.
 
@@ -219,9 +219,9 @@ Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README
 
 **آیا نیاز به روت دارد؟** نه — همه `mmap+vmsplice+splice` در userspace.
 
-**اطلاعاتم کجا می‌رود؟** جایی ذخیره نمی‌شود — خروج دست خود کاربر است (WARP/VLESS/Geph). [حریم خصوصی](PRIVACY.md) — لاگ صفر.
+**اطلاعاتم کجا می‌رود؟** پروفایل‌ها و گزارش‌های تشخیصی روی دستگاه می‌مانند؛ خروج دست خود کاربر است (WARP/VLESS/Geph) و سرور مرکزی برای جمع‌آوری لاگ نداریم. / **Where does my data go?** Profiles and diagnostics stay on-device; there is no central server collecting logs. [حریم خصوصی / Privacy](PRIVACY.md).
 
-**فرق با V2Ray چیست؟** V2Ray یک موتور ۷۰MB با Go است. Arena چهار موتور + اسکنر + حافظه را در ۳۵MB بدون Go می‌دهد. [مقایسه](user-guide/fa/16-inspirations.md)
+**فرق با V2Ray چیست؟ / How is it different from V2Ray?** V2Ray یک موتور با Go است؛ Arena چهار موتور دارد. حجم APK به معماری و build بستگی دارد؛ برای اندازهٔ دقیق، فایل Release را بررسی کن. / Arena provides four engines; APK size depends on the ABI and build, so check the release asset for its exact size. [مقایسه](user-guide/fa/16-inspirations.md)
 
 **چطور باگ گزارش دهم؟** `System & Style → Console → Copy` + `Global → BlockCheck → Copy` + نام اپراتور در Issues.
 
