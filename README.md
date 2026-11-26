@@ -9,8 +9,7 @@
 
 <p>
   <a href="https://github.com/surena-prog/arena-vpn/releases"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
-  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/Open Source?style=for-the-badge" alt="متن‌باز"/></a>
-  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/لاگ-صفر-0F172A?style=for-the-badge" alt="بدون لاگ"/></a>
+  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/OpenSource?style=for-the-badge" alt="متن‌باز"/></a>
 </p>
 
 <p>
