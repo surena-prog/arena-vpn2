@@ -1,0 +1,36 @@
+name: "😤 وصل نمی‌شود — گزارش قطعی"
+description: روی این اپراتور / Wi-Fi وصل نشد؟ اینجا بگو
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **قبل ارسال:** `خانه → تست نشت → کپی` + `Global → BlockCheck → کپی` + `System → Console → Copy` را بفرست — بدون این سه تا نمی‌فهمیم کجاش گیر کرده 🙏
+  - type: dropdown
+    id: isp
+    attributes:
+      label: 🌐 اپراتور / ISP
+      options: ["MCI همراه اول", "Irancell ایرانسل", "Mokhaberat مخابرات", "MTN", "Wi-Fi خانگی", "سایر"]
+  - type: input
+    id: city
+    attributes:
+      label: 📍 شهر (اختیاری)
+      placeholder: مثلا تهران
+  - type: dropdown
+    id: engine
+    attributes:
+      label: 🔧 موتور
+      options: ["Aether", "Shroudly", "Geph5", "VLESS", "Auto — نمی‌دانم"]
+  - type: textarea
+    id: logs
+    attributes:
+      label: 📋 سه تا Copy را اینجا Paste کن
+      description: Console + BlockCheck + Leak Test
+      render: text
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: حریم خصوصی
+      options:
+        - label: می‌دانم لاگی ندارید و این گزارش عمومی می‌ماند (IP یا مشخصه شخصی نفرست)
+          required: true

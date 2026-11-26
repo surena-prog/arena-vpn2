@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Fast local verification gate: C11 test suites, -Werror/-fanalyzer across optimization levels,
+# the cross-layer contract checks (Kotlin <-> Rust <-> C: JNI symbols, CLI flags, session-scoped
+# environment variables, locale parity), the build.gradle.kts canonical Kotlin inventory, and
+# signing-material hygiene.
+#
+# Every gate runs even when an earlier one fails, and the failures are reported together at the
+# end. This used to be a plain `set -e` script, which meant the first failing gate silently
+# swallowed every gate after it: the contract check went red on a warning that only means "this
+# is a fresh checkout", and the -fanalyzer sweep and the inventory check never ran again
+# (BUG-2026-257). A gate that hides other gates is worse than the failure it reports.
+set -uo pipefail
+
+FAILED=()
+PASSED=()
+
+run_gate() {
+  local name="$1"; shift
+  printf '\n=== %s ===\n' "$name"
+  if "$@"; then
+    PASSED+=("$name")
+  else
+    FAILED+=("$name")
+    printf '!!! gate failed: %s\n' "$name" >&2
+  fi
+}
+
+run_gate "Shroudly C11 test suites" scripts/test-shroudly-c.sh
+
+# Executes the shipped JNI bridge against a fake JNIEnv. The C suite above tests
+# what the bridge calls; this tests the bridge, which is where the "an unknown
+# preset must be refused, not clamped to preset 0" guard lives.
+run_gate "Shroudly JNI bridge" scripts/test-shroudly-jni.sh
+
+# Sub-second, no toolchain needed. A flag the host emits but the core does not parse, or a JNI
+# method with no export, fails here instead of on a device.
+run_gate "Cross-layer contracts" python3 scripts/verify-contracts.py --strict
+
+run_gate "C11 -fanalyzer sweep" bash -c '
+  for opt in -O0 -O1 -O2 -Os; do
+    echo "  -- $opt"
+    gcc -std=c11 "$opt" -fanalyzer -Wall -Wextra -Werror -Icore/shroudly/src \
+      -fsyntax-only core/shroudly/src/*.c || exit 1
+  done
+'
+
+# One implementation, not two. This used to re-derive the inventory check in a heredoc, which
+# meant the gate in app/build.gradle.kts, this script, and the repair tool could disagree about
+# what "the tree" is. scripts/sync-kotlin-inventory.py is now the only definition, and it is the
+# same file the Gradle failure message tells you to run.
+run_gate "Canonical Kotlin inventory" python3 scripts/sync-kotlin-inventory.py --check
+
+# A keystore/private key in Git is not a configuration convenience; it can authorize a malicious
+# APK update. Keep this check in the same local gate used before release changes.
+run_gate "Signing-material hygiene" python3 scripts/check-signing-hygiene.py
+
+printf '\n================ preflight summary ================\n'
+printf 'passed: %d\n' "${#PASSED[@]}"
+for g in "${PASSED[@]}"; do printf '  ok   %s\n' "$g"; done
+if [ "${#FAILED[@]}" -eq 0 ]; then
+  printf 'failed: 0\n\npreflight: GREEN\n'
+  exit 0
+fi
+printf 'failed: %d\n' "${#FAILED[@]}"
+for g in "${FAILED[@]}"; do printf '  FAIL %s\n' "$g"; done
+printf '\npreflight: RED (%d gate(s) failed)\n' "${#FAILED[@]}"
+exit 1

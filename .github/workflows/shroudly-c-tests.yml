@@ -1,0 +1,84 @@
+name: "5 • Shroudly C Tests"
+permissions:
+  contents: read
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: shroudly-c-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Shroudly C unit tests (host compiler)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compiler version
+        run: cc --version | head -1
+
+      - name: Build & run the pure-module unit tests
+        run: |
+          set +e
+          bash scripts/test-shroudly-c.sh 2>&1 | tee /tmp/shroudly-c-tests.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=ShroudlyCTestFailure::The Shroudly C unit tests failed (exit $rc). See the step log for the failing check."
+          fi
+          exit "$rc"
+
+      # Static analysis at 4 opt levels catches distinct paths (-O0 inlines less,
+      # -O2 folds constants that hide overflows, etc). Treated as error so a new
+      # warning cannot land silently.
+      - name: GCC -fanalyzer at -O0..-O3 (-Werror)
+        run: |
+          for opt in O0 O1 O2 O3; do
+            echo "=== -fanalyzer -$opt ==="
+            cc -fanalyzer -Werror -$opt -c core/shroudly/src/engine.c -o /tmp/analyzer-$opt.o 2>&1 | tee /tmp/analyzer-$opt.log
+            rc=${PIPESTATUS[0]}; if [ $rc -ne 0 ]; then echo "::error title=AnalyzerFailure::$opt failed"; exit $rc; fi
+          done
+
+      # The C suite above tests what the JNI bridge calls. This runs the bridge
+      # itself, so its argument and range guards are executed rather than read.
+      - name: Run the JNI bridge against a fake JNIEnv
+        run: |
+          set +e
+          bash scripts/test-shroudly-jni.sh 2>&1 | tee /tmp/shroudly-jni-tests.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=ShroudlyJniTestFailure::The Shroudly JNI bridge tests failed (exit $rc). See the step log."
+          fi
+          exit "$rc"
+
+  sanitize:
+    name: Shroudly C under ASan + UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compiler version
+        run: cc --version | head -1
+
+      # The same suite, instrumented. The engine keeps raw-socket buffers, per-connection TLS
+      # state and a two-generation DNS cache alive across a lot of pointer arithmetic, and an
+      # overrun there corrupts a tunnel silently on a device instead of failing a check.
+      - name: Build & run under AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          set +e
+          bash scripts/test-shroudly-c.sh --sanitize 2>&1 | tee /tmp/shroudly-c-asan.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            hit="$(grep -E -m 3 'ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:' /tmp/shroudly-c-asan.log | head -n 3               | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=ShroudlySanitizerFailure::${hit:-sanitized suite failed (exit $rc)}"
+          fi
+          exit "$rc"

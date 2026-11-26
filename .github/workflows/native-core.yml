@@ -1,0 +1,190 @@
+name: "1 • Native Core Builder (Manual / Tag)"
+permissions:
+  contents: write
+  actions: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi_scope:
+        description: "معماری پردازنده هدف (arm64-only سریع، یا all-abis کامل)"
+        required: true
+        default: "arm64-only"
+        type: choice
+        options:
+          - arm64-only
+          - all-abis
+      trigger_apk_after:
+        description: "پس از اتمام ساخت هسته، ورک‌فلوی ساخت سریع APK خودکار اجرا شود؟"
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - "native-*"
+      - "v*"
+
+concurrency:
+  group: native-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Select Native ABI Matrix
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      scope: ${{ steps.set-matrix.outputs.scope }}
+    steps:
+      - name: Determine target ABIs
+        id: set-matrix
+        run: |
+          if [[ "${{ github.ref_name }}" == v* ]] || [[ "${{ inputs.abi_scope }}" == "all-abis" ]]; then
+            echo 'scope=all-abis' >> "$GITHUB_OUTPUT"
+            echo 'matrix=[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86_64","target":"x86_64-linux-android"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'scope=arm64-only' >> "$GITHUB_OUTPUT"
+            echo 'matrix=[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]' >> "$GITHUB_OUTPUT"
+          fi
+
+  build-abi:
+    name: Compile Native (${{ matrix.abi }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Reclaim runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          df -h
+
+      - name: Install Rust toolchain (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Go 1.22 (for lyrebird & psiphon-tunnel-core)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+
+      - name: Install CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      - name: Install Android NDK r26d
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+
+      - name: Install prebuilt cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Fetch pinned quiche & hev-socks5-tunnel sources
+        run: bash ./scripts/setup-deps.sh
+
+      - name: Cache Rust cargo artifacts (${{ matrix.abi }})
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust/arena-jni -> target
+            core/geph5-relay -> target
+          key: native-${{ matrix.abi }}-api29-boring530-geph050
+
+      - name: Build & verify native libraries (${{ matrix.abi }})
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+        run: |
+          set +e
+          bash ./scripts/build-native.sh "${{ matrix.abi }}" 2>&1 | tee /tmp/native-build.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            encoded="$(tail -n 90 /tmp/native-build.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=NativeBuildError-${{ matrix.abi }}::${encoded}"
+            exit "$rc"
+          fi
+
+      - name: Package & publish jniLibs-${{ matrix.abi }}.tar.gz to arena-native-cache Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ABI="${{ matrix.abi }}"
+          TARBALL="jniLibs-${ABI}.tar.gz"
+          tar -czf "$TARBALL" -C app/src/main/jniLibs "$ABI"
+          ls -lh "$TARBALL"
+
+          CACHE_TAG="arena-native-cache"
+          for attempt in 1 2 3 4; do
+            if gh release view "$CACHE_TAG" >/dev/null 2>&1; then
+              if gh release upload "$CACHE_TAG" "$TARBALL" --clobber; then
+                break
+              fi
+            else
+              gh release create "$CACHE_TAG" "$TARBALL" \
+                --title "Arena Prebuilt Native Core Cache" \
+                --notes "Rolling prebuilt native binaries for fast Arena APK builds." \
+                --prerelease && break || true
+            fi
+            sleep $((attempt * 3))
+          done
+          gh release view "$CACHE_TAG" --json assets --jq '.assets[].name' | grep -qx "$TARBALL"
+
+  publish-manifest:
+    name: Update Native Cache Manifest & Trigger APK
+    needs: [plan, build-abi]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Publish native-manifest.json to arena-native-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          SCOPE="${{ needs.plan.outputs.scope }}"
+          NOW_UTC="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          STAMP="boring5.3.0-${SHORT_SHA}"
+          RUST_SRC_HASH="$(find rust core/aether -type f \( -name '*.rs' -o -name 'Cargo.toml' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
+          GEPH5_SRC_HASH="$(find core/geph5-relay scripts/build-geph5.sh -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name '*.sh' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
+
+          cat > native-manifest.json <<EOF
+          {
+            "stamp": "${STAMP}",
+            "commit": "${GITHUB_SHA}",
+            "short_commit": "${SHORT_SHA}",
+            "scope": "${SCOPE}",
+            "boring_version": "5.3.0",
+            "rust_src_hash": "${RUST_SRC_HASH}",
+            "geph5_src_hash": "${GEPH5_SRC_HASH}",
+            "updated_at_utc": "${NOW_UTC}"
+          }
+          EOF
+
+          NOTES="$(printf 'Prebuilt native core (`libarena_jni.so`, `libshroudlycore_jni.so`, `libhev-socks5-tunnel.so`, `liblyrebird.so`, `libpsiphon.so`, `libgeph5.so`).\n- **Commit**: `%s`\n- **Scope**: `%s`\n- **BoringSSL crate**: `boring = 5.3.0`\n- **Geph5 Relay**: `v0.5.0` (`rustls` + `ring`, 16 KB aligned)\n- **Updated**: `%s`' "$SHORT_SHA" "$SCOPE" "$NOW_UTC")"
+          gh release edit arena-native-cache --title "Arena Prebuilt Native Core (${STAMP})" --notes "$NOTES" --prerelease
+          gh release upload arena-native-cache native-manifest.json --clobber
+
+          {
+            echo "### 🦀 هسته نیتیو با موفقیت ساخته و در \`arena-native-cache\` ذخیره شد"
+            echo "- **شناسنامه هسته**: \`${STAMP}\`"
+            echo "- **پوشش معماری**: \`${SCOPE}\`"
+            echo "- از این لحظه تمامی بیلدهای ورک‌فلوی **Fast APK Build** بدون کامپایل مجدد Rust/C/Go در حدود **۲ دقیقه** انجام می‌شوند."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]] && [[ "${{ inputs.trigger_apk_after }}" == "true" ]]; then
+            echo "[*] Triggering Fast APK workflow on ${GITHUB_REF_NAME} (scope=${SCOPE})..."
+            gh workflow run android-apk.yml --ref "${GITHUB_REF_NAME}" -f build_scope="${SCOPE}" || true
+          fi

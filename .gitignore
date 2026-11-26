@@ -1,0 +1,51 @@
+# Gradle & Android Studio
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+.externalNativeBuild/
+.cxx/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing material must be supplied through protected CI secrets or local environment only.
+# A previously tracked release keystore has been removed from the working tree; its Git history
+# still requires an owner-managed purge/rotation. Never add another signing key to this repository.
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Python bytecode (scripts/verify-contracts.py is imported by a gate; a .pyc once slipped in)
+__pycache__/
+*.py[cod]
+
+# Rust build & fetched third-party workspace dependencies
+target/
+**/target/
+core/quiche/
+native/hev-socks5-tunnel/
+native/work/
+
+# Generated JNI shared libraries
+app/src/main/jniLibs/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Local interactive UI/UX Studio sandbox
+ui-studio/
+
+
+# Local throwaway toolchain (JDK + kotlinc + probes) used to compile the Kotlin sources
+# outside Gradle in this sandbox. Never part of the project: 160+ MB of vendored binaries,
+# regenerable from a one-line npm/pip install, and it went in by accident once already.
+.arena-tools/

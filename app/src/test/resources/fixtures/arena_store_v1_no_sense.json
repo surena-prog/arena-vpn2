@@ -1,0 +1,1 @@
+{"activeProfileId":"custom-1","profiles":[{"id":"custom-1","name":"My WARP","protocol":"WARP","host":"engage.cloudflareclient.com","port":443}],"settings":{"vpnMode":"TUN_VPN","socksPort":1819,"logLevel":"info","smartNetworkSenseEnabled":false,"language":"ENGLISH"}}

@@ -1,0 +1,107 @@
+name: "Android Emulator Smoke (debug, non-publishing)"
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "gradlew"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "scripts/android-emulator-*.sh"
+      - ".github/workflows/android-emulator-smoke.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-emulator-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-launch:
+    name: Build debug APK and run Android smoke checks
+    # Hosted Linux has no /dev/kvm, and hosted Apple Silicon macOS lacks nested HVF.
+    # Intel macOS can run the x86_64 guest using its Hypervisor.framework.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 with Gradle cache
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Assemble non-publishing x86_64 debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug -PallowMissingNativeLibs=true -PtargetAbis=x86_64 --stacktrace
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools emulator
+
+      - name: Install API 35 image and verify hardware acceleration
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          export PATH="$sdk_root/emulator:$sdk_root/platform-tools:$PATH"
+          echo "$sdk_root/emulator" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
+          echo "Runner architecture: $(uname -m)"
+          test "$(uname -m)" = "x86_64"
+          hv_support="$(sysctl -n kern.hv_support 2>/dev/null || printf '0')"
+          echo "kern.hv_support=$hv_support"
+          if [ "$hv_support" != "1" ]; then
+            echo "::error::macOS Hypervisor.framework unavailable; refusing software-only emulator boot."
+            exit 1
+          fi
+          sdkmanager --install \
+            "platforms;android-35" \
+            "system-images;android-35;google_apis;x86_64"
+          emulator -version
+          emulator -accel-check
+          export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force -n arena-api35 \
+            --package "system-images;android-35;google_apis;x86_64" \
+            --device pixel_2
+          printf 'hw.cpu.ncore=4\nhw.ramSize=2048M\ndisk.dataPartition.size=4G\n' \
+            >> "$ANDROID_AVD_HOME/arena-api35.avd/config.ini"
+          df -h "$HOME"
+
+      - name: Boot emulator and run app smoke checks
+        id: emulator-smoke
+        env:
+          ANDROID_SERIAL: emulator-5554
+        shell: bash
+        run: bash scripts/android-emulator-smoke.sh
+
+      - name: Collect Android emulator diagnostics
+        if: always() && steps.emulator-smoke.outcome != 'success'
+        shell: bash
+        run: bash scripts/android-emulator-diagnostics.sh
+
+      - name: Upload Android emulator test results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/android-emulator-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

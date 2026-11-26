@@ -1,0 +1,789 @@
+name: "2 • Fast APK Build & Release"
+permissions:
+  contents: write
+  actions: write
+  pull-requests: write
+  issues: write
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    tags:
+      - "v*"
+    paths-ignore:
+      - "docs/**"
+      - "roadmap/**"
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      crash_candidate:
+        description: "Diagnostic crash-fix APK only: skip unavailable ART gate, publish separately as UNVERIFIED"
+        type: boolean
+        default: true
+        required: true
+      vless_test:
+        description: "Test Vless (Real Xray-core & sing-box UDP Interoperability)"
+        type: boolean
+        default: true
+        required: true
+      build_scope:
+        description: "پوشش معماری APK خروجی"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - arm64-only
+          - all-abis
+      release_channel:
+        description: "نوع انتشار در Releases — auto: تگ v* بدون پسوند = ریلیز پایدار، بقیه پری‌ریلیز"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - prerelease
+          - stable
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Fast Build & Sign Arena APK
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 25
+      - name: Free disk space before restoring Rust cache
+        run: |
+          echo "Disk space before cleanup:"
+          df -h
+
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo apt-get clean
+
+          echo "Disk space after cleanup:"
+          df -h
+      - name: Purge stale Actions artifacts (keep 500 MB quota free)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Only artifacts older than a day: the previous version deleted everything, including
+          # the APK a concurrently running job had just uploaded (BUG-2026-047, same family).
+          gh api --paginate "/repos/${GITHUB_REPOSITORY}/actions/artifacts" \
+            --jq '.artifacts[] | select((now - (.created_at | fromdateiso8601)) > 86400) | .id' 2>/dev/null | while read -r art_id; do
+              if [ -n "$art_id" ]; then
+                gh api -X DELETE "/repos/${GITHUB_REPOSITORY}/actions/artifacts/${art_id}" >/dev/null 2>&1 || true
+              fi
+            done
+
+      - name: Determine release channel (prerelease vs stable)
+        id: release
+        run: |
+          CHANNEL="${{ inputs.release_channel }}"
+          REF_NAME="${{ github.ref_name }}"
+          IS_PRERELEASE="true"
+          CHANNEL_REASON="auto → prerelease (main/arena branch or rc/beta tag)"
+          if [[ "$CHANNEL" == "prerelease" ]]; then
+            IS_PRERELEASE="true"
+            CHANNEL_REASON="manual prerelease"
+          elif [[ "$CHANNEL" == "stable" ]]; then
+            IS_PRERELEASE="false"
+            CHANNEL_REASON="manual stable"
+          else
+            # auto: only bare v* (e.g. v2.4.1, v2.5.0) is stable; anything with -rc/-beta/-alpha/-pre/-dev is prerelease
+            if [[ "$REF_NAME" == v* ]] && [[ ! "$REF_NAME" =~ -rc|-beta|-alpha|-pre|-dev ]]; then
+              IS_PRERELEASE="false"
+              CHANNEL_REASON="auto stable (bare v* tag)"
+            elif [[ "$REF_NAME" == v* ]]; then
+              IS_PRERELEASE="true"
+              CHANNEL_REASON="auto prerelease (v* with suffix)"
+            fi
+          fi
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "reason=${CHANNEL_REASON}" >> "$GITHUB_OUTPUT"
+          # GH helper flags: gh release create/edit accept --prerelease or --latest
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            echo "create_flags=--prerelease" >> "$GITHUB_OUTPUT"
+            echo "edit_flags=--prerelease" >> "$GITHUB_OUTPUT"
+            echo "badge=🧪 Pre-release" >> "$GITHUB_OUTPUT"
+          else
+            echo "create_flags=--latest" >> "$GITHUB_OUTPUT"
+            echo "edit_flags=--latest --prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "badge=✅ Stable Release" >> "$GITHUB_OUTPUT"
+          fi
+          echo "[release-channel] is_prerelease=${IS_PRERELEASE} (${CHANNEL_REASON}) ref=${REF_NAME} input=${CHANNEL}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Determine ABI build scope & version metadata
+        id: meta
+        run: |
+          INPUT_SCOPE="${{ inputs.build_scope }}"
+          if [[ "$INPUT_SCOPE" == "all-abis" ]] || { [[ "$INPUT_SCOPE" != "arm64-only" ]] && { [[ "${{ github.ref_name }}" == "main" ]] || [[ "${{ github.ref_name }}" == v* ]]; }; }; then
+            echo "scope=all-abis" >> "$GITHUB_OUTPUT"
+            echo "fetch_args=--all" >> "$GITHUB_OUTPUT"
+            echo "build_abis=arm64-v8a armeabi-v7a x86_64" >> "$GITHUB_OUTPUT"
+            echo "target_abis_prop=arm64-v8a,armeabi-v7a,x86_64" >> "$GITHUB_OUTPUT"
+          else
+            echo "scope=arm64-only" >> "$GITHUB_OUTPUT"
+            echo "fetch_args=arm64-v8a" >> "$GITHUB_OUTPUT"
+            echo "build_abis=arm64-v8a" >> "$GITHUB_OUTPUT"
+            echo "target_abis_prop=arm64-v8a" >> "$GITHUB_OUTPUT"
+          fi
+          # Reproducible: git rev-list count (same as app/build.gradle.kts), fallback to time ticks for shallow tarball
+          GITCNT=$(git rev-list --count HEAD 2>/dev/null || echo "")
+          # Keep Android versionCode monotonic for users upgrading from the prior 2.4.x line.
+          if [ -n "$GITCNT" ]; then VCODE=$(( 25000000 + GITCNT )); else VCODE=$(( 25000000 + ( $(date +%s) - 1735689600 ) / 10 )); fi
+          echo "version_code=${VCODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=1.0.0-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17 with Gradle cache
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Fetch prebuilt native libraries (~3s from arena-native-cache)
+        id: fetch-native
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SEED_CACHE_RELEASE: "1"
+        run: |
+          chmod +x ./scripts/fetch-native.sh ./scripts/build-shroudly.sh ./scripts/build-geph5.sh
+          # Cargo.lock is part of the source identity: a dependency bump changes the binary but
+          # not a single .rs file, so it used to leave the cache looking fresh (BUG-2026-046).
+          RUST_SRC_HASH="$(find rust core/aether -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
+          GEPH5_SRC_HASH="$(find core/geph5-relay scripts/build-geph5.sh -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name '*.sh' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
+          echo "rust_src_hash=${RUST_SRC_HASH}" >> "$GITHUB_OUTPUT"
+          echo "geph5_src_hash=${GEPH5_SRC_HASH}" >> "$GITHUB_OUTPUT"
+          if ARENA_REQUIRE_GEPH5=0 bash ./scripts/fetch-native.sh ${{ steps.meta.outputs.fetch_args }}; then
+            STAMP="$(cat app/src/main/jniLibs/.native-stamp 2>/dev/null || echo 'prebuilt-boring5.3.0')"
+            echo "needs_bootstrap=false" >> "$GITHUB_OUTPUT"
+            CACHED_RUST_HASH=""
+            CACHED_GEPH5_HASH=""
+            # `fetch-native.sh` keeps the manifest next to the binaries it just restored, so the
+            # cached hashes come from the cache itself instead of a second network call that can
+            # fail on its own and leave both values empty.
+            if [ -f app/src/main/jniLibs/.native-manifest.json ]; then
+              CACHED_RUST_HASH="$(jq -r '.rust_src_hash // ""' app/src/main/jniLibs/.native-manifest.json 2>/dev/null || true)"
+              CACHED_GEPH5_HASH="$(jq -r '.geph5_src_hash // ""' app/src/main/jniLibs/.native-manifest.json 2>/dev/null || true)"
+            fi
+            if [ -z "$CACHED_RUST_HASH" ] || [ -z "$CACHED_GEPH5_HASH" ]; then
+              if gh release download arena-native-cache -p native-manifest.json -D "$RUNNER_TEMP" --clobber >/dev/null 2>&1; then
+                CACHED_RUST_HASH="$(jq -r '.rust_src_hash // ""' "$RUNNER_TEMP/native-manifest.json" 2>/dev/null || true)"
+                CACHED_GEPH5_HASH="$(jq -r '.geph5_src_hash // ""' "$RUNNER_TEMP/native-manifest.json" 2>/dev/null || true)"
+              fi
+            fi
+            if [ -n "${CACHED_RUST_HASH}" ] && [ "${CACHED_RUST_HASH}" != "${RUST_SRC_HASH}" ]; then
+              echo "[*] Cached native binaries were built from ${CACHED_RUST_HASH}; source is ${RUST_SRC_HASH}."
+            fi
+            echo "cached_rust_hash=${CACHED_RUST_HASH}" >> "$GITHUB_OUTPUT"
+            MISSING_GEPH5=0
+            for abi in ${{ steps.meta.outputs.build_abis }}; do
+              if [ ! -s "app/src/main/jniLibs/${abi}/libgeph5.so" ]; then
+                MISSING_GEPH5=1
+              fi
+            done
+            if [ "$MISSING_GEPH5" -eq 1 ] || [[ "$CACHED_GEPH5_HASH" != "$GEPH5_SRC_HASH" ]]; then
+              echo "[*] Geph5 relay build/refresh needed (missing=${MISSING_GEPH5}, ${CACHED_GEPH5_HASH:-none} -> ${GEPH5_SRC_HASH})."
+              echo "needs_geph5_refresh=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "needs_geph5_refresh=false" >> "$GITHUB_OUTPUT"
+            fi
+            # A mismatch is repaired whenever it is found. The old condition also required a
+            # `git diff HEAD~5..HEAD` touching rust/, which meant a cache that drifted by hand (or a
+            # manifest clobbered by the seed path) could stay stale forever (BUG-2026-046).
+            if [[ "$CACHED_RUST_HASH" != "$RUST_SRC_HASH" ]]; then
+              echo "[*] Rust source changed (${CACHED_RUST_HASH:-none} -> ${RUST_SRC_HASH}); enabling incremental libarena_jni.so refresh across all ABIs."
+              echo "needs_rust_refresh=true" >> "$GITHUB_OUTPUT"
+              echo "native_stamp=boring5.3.0-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+            else
+              echo "needs_rust_refresh=false" >> "$GITHUB_OUTPUT"
+              echo "native_stamp=${STAMP}" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "[!] No prebuilt native cache found yet on this repository — enabling one-time bootstrap."
+            echo "needs_bootstrap=true" >> "$GITHUB_OUTPUT"
+            echo "needs_rust_refresh=false" >> "$GITHUB_OUTPUT"
+            echo "needs_geph5_refresh=false" >> "$GITHUB_OUTPUT"
+            echo "cached_rust_hash=" >> "$GITHUB_OUTPUT"
+            echo "native_stamp=bootstrap-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compile fresh C11 libshroudlycore_jni.so (~2s)
+        if: steps.fetch-native.outputs.needs_bootstrap != 'true' && steps.fetch-native.outputs.needs_rust_refresh != 'true' && steps.fetch-native.outputs.needs_geph5_refresh != 'true'
+        run: |
+          bash ./scripts/build-shroudly.sh ${{ steps.meta.outputs.build_abis }}
+
+      - name: Install Rust toolchain (bootstrap, Rust JNI, or Geph5 relay change)
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - name: Install Go 1.22 (first-run bootstrap only)
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+
+      - name: Install CMake and Ninja (bootstrap or Rust JNI change)
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true'
+        uses: lukka/get-cmake@latest
+
+      - name: Install Android NDK r26d (bootstrap, Rust JNI, or Geph5 relay change)
+        id: ndk
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+
+      - name: Install cargo-ndk (bootstrap, Rust JNI, or Geph5 relay change)
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Rust cargo artifacts (Geph5 relay)
+        if: steps.fetch-native.outputs.needs_geph5_refresh == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "core/geph5-relay -> target"
+          key: geph5-relay-api29-v050
+
+      # These tests used to live inside the build step below, whose condition also required
+      # "the Rust JNI does not need a refresh". A push that touched both crates therefore rebuilt
+      # libgeph5.so and never tested it (BUG-2026-052). Testing is now its own step: it depends on
+      # exactly one thing - the Geph5 sources changed.
+      - name: Test Geph5 relay (cargo test + --self-test)
+        if: steps.fetch-native.outputs.needs_geph5_refresh == 'true' || steps.fetch-native.outputs.needs_bootstrap == 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+        run: |
+          set +e
+          (cd core/geph5-relay && cargo test -- --nocapture && cargo run --quiet -- --self-test) 2>&1 | tee /tmp/geph5-test.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            encoded="$(tail -n 90 /tmp/geph5-test.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=Geph5RustTestError::${encoded}"
+            exit "$rc"
+          fi
+
+      - name: Build libgeph5.so across all ABIs & update arena-native-cache
+        if: steps.fetch-native.outputs.needs_geph5_refresh == 'true' && steps.fetch-native.outputs.needs_bootstrap != 'true' && steps.fetch-native.outputs.needs_rust_refresh != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+        run: |
+          ARENA_REQUIRE_GEPH5=0 bash ./scripts/fetch-native.sh --all
+          set +e
+          bash ./scripts/build-geph5.sh arm64-v8a armeabi-v7a x86_64 2>&1 | tee /tmp/geph5-build.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            encoded="$(tail -n 90 /tmp/geph5-build.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=Geph5AndroidBuildError::${encoded}"
+            exit "$rc"
+          fi
+          bash ./scripts/build-shroudly.sh arm64-v8a armeabi-v7a x86_64
+          ARCHIVES=()
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            tar -czf "jniLibs-${abi}.tar.gz" -C app/src/main/jniLibs "$abi"
+            ARCHIVES+=("jniLibs-${abi}.tar.gz")
+          done
+          KEEP_RUST_HASH="${{ steps.fetch-native.outputs.cached_rust_hash }}"
+          if [ -z "$KEEP_RUST_HASH" ]; then
+            KEEP_RUST_HASH="${{ steps.fetch-native.outputs.rust_src_hash }}"
+          fi
+          # Merge into the manifest instead of rewriting it: this job rebuilt the C11/Geph5
+          # binaries only, so every other field it does not know about must survive
+          # (BUG-2026-046). Tarballs first, manifest last, so a reader never sees a manifest that
+          # describes assets which are not there yet (BUG-2026-047).
+          python3 ./scripts/native-manifest.py write \
+            --out native-manifest.json \
+            --existing app/src/main/jniLibs/.native-manifest.json \
+            --stamp "boring5.3.0-${GITHUB_SHA:0:7}" \
+            --commit "${GITHUB_SHA}" \
+            --scope all-abis \
+            --abis "arm64-v8a,armeabi-v7a,x86_64" \
+            --tarballs . \
+            --rust-hash "${KEEP_RUST_HASH}" \
+            --geph5-hash "${{ steps.fetch-native.outputs.geph5_src_hash }}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-attempt "${GITHUB_RUN_ATTEMPT}"
+          gh release upload arena-native-cache "${ARCHIVES[@]}" native-manifest.json --clobber
+          if [[ "${{ steps.meta.outputs.scope }}" == "arm64-only" ]]; then
+            rm -rf app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
+          fi
+
+      - name: Cache Rust cargo artifacts (Rust JNI refresh)
+        if: steps.fetch-native.outputs.needs_rust_refresh == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust/arena-jni -> target"
+          key: native-arm64-v8a-api29-boring530
+
+      - name: Refresh libarena_jni.so across all ABIs & update arena-native-cache
+        if: steps.fetch-native.outputs.needs_rust_refresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          ARENA_REQUIRE_GEPH5=0 bash ./scripts/fetch-native.sh --all
+          bash ./scripts/setup-deps.sh
+          if [ ! -f "rust/arena-jni/Cargo.lock" ] && [ -f "core/aether/Cargo.lock" ]; then
+            cp -f "core/aether/Cargo.lock" "rust/arena-jni/Cargo.lock"
+          fi
+          ARCHIVES=()
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            case "$abi" in
+              arm64-v8a)   rust_target="aarch64-linux-android" ;;
+              armeabi-v7a) rust_target="armv7-linux-androideabi" ;;
+              x86_64)      rust_target="x86_64-linux-android" ;;
+            esac
+            bash ./scripts/build-shroudly.sh "$abi"
+            if [[ "${{ steps.fetch-native.outputs.needs_geph5_refresh }}" == "true" ]] || [ ! -s "app/src/main/jniLibs/${abi}/libgeph5.so" ]; then
+              bash ./scripts/build-geph5.sh "$abi"
+            fi
+            under="$(echo "$rust_target" | tr '-' '_')"
+            upper="$(echo "$under" | tr '[:lower:]' '[:upper:]')"
+            export "BORING_BSSL_RUST_CPPLIB_${under}=static:-bundle=c++"
+            export "CARGO_TARGET_${upper}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+            set +e
+            (cd rust/arena-jni && cargo ndk -t "$abi" --platform 29 build --release) 2>&1 | tee /tmp/rust-refresh.log
+            rc=${PIPESTATUS[0]}
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              encoded="$(tail -n 90 /tmp/rust-refresh.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+              echo "::error title=RustJniRefreshError-${abi}::${encoded}"
+              exit "$rc"
+            fi
+            built_so="rust/arena-jni/target/${rust_target}/release/libarena_jni.so"
+            dynsyms="$(readelf -Ws "$built_so")"
+            grep -q "Java_com_arena_vpn_core_ArenaNative_nativeStartCore" <<<"$dynsyms"
+            bad_und="$(awk '/ UND / && $5 != "WEAK" { for (i=6; i<=NF; i++) if ($i == "UND" && (i+1)<=NF) { print $(i+1); break } }' <<<"$dynsyms" | sed 's/@.*//' | grep -E '^(SSL_|CRYPTO_|OPENSSL_|BORINGSSL_|EVP_|BIO_|X509_|_ZN)' || true)"
+            if [ -n "$bad_und" ]; then
+              echo "ERROR: Unresolved BoringSSL/C++ symbols in $built_so: $bad_und" >&2
+              exit 1
+            fi
+            cp -f "$built_so" "app/src/main/jniLibs/${abi}/libarena_jni.so"
+            tar -czf "jniLibs-${abi}.tar.gz" -C app/src/main/jniLibs "$abi"
+            ARCHIVES+=("jniLibs-${abi}.tar.gz")
+          done
+          python3 ./scripts/native-manifest.py write \
+            --out native-manifest.json \
+            --existing app/src/main/jniLibs/.native-manifest.json \
+            --stamp "boring5.3.0-${GITHUB_SHA:0:7}" \
+            --commit "${GITHUB_SHA}" \
+            --scope all-abis \
+            --abis "arm64-v8a,armeabi-v7a,x86_64" \
+            --tarballs . \
+            --rust-hash "${{ steps.fetch-native.outputs.rust_src_hash }}" \
+            --geph5-hash "${{ steps.fetch-native.outputs.geph5_src_hash }}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-attempt "${GITHUB_RUN_ATTEMPT}"
+          gh release upload arena-native-cache "${ARCHIVES[@]}" native-manifest.json --clobber
+          if [[ "${{ steps.meta.outputs.scope }}" == "arm64-only" ]]; then
+            rm -rf app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
+          fi
+
+      - name: One-time native bootstrap & seed arena-native-cache (first-run only)
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+        run: |
+          bash ./scripts/build-native.sh ${{ steps.meta.outputs.build_abis }}
+          ARCHIVES=()
+          for abi in ${{ steps.meta.outputs.build_abis }}; do
+            tar -czf "jniLibs-${abi}.tar.gz" -C app/src/main/jniLibs "$abi"
+            ARCHIVES+=("jniLibs-${abi}.tar.gz")
+          done
+          python3 ./scripts/native-manifest.py write \
+            --out native-manifest.json \
+            --existing app/src/main/jniLibs/.native-manifest.json \
+            --stamp "boring5.3.0-${GITHUB_SHA:0:7}" \
+            --commit "${GITHUB_SHA}" \
+            --scope "${{ steps.meta.outputs.scope }}" \
+            --abis "${{ steps.meta.outputs.build_abis }}" \
+            --tarballs . \
+            --rust-hash "${{ steps.fetch-native.outputs.rust_src_hash }}" \
+            --geph5-hash "${{ steps.fetch-native.outputs.geph5_src_hash }}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-attempt "${GITHUB_RUN_ATTEMPT}"
+          if gh release view arena-native-cache >/dev/null 2>&1; then
+            gh release upload arena-native-cache "${ARCHIVES[@]}" native-manifest.json --clobber
+          else
+            gh release create arena-native-cache "${ARCHIVES[@]}" native-manifest.json \
+              --title "Arena Prebuilt Native Core (boring5.3.0-${GITHUB_SHA:0:7})" \
+              --notes "Prebuilt native binaries seeded automatically." \
+              --prerelease
+          fi
+
+      - name: Prepare Persistent Release Keystore
+        id: keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error title=ReleaseSigningSecretMissing::Required release signing secret $name is not configured. Refusing to sign with repository files or defaults."
+              exit 1
+            fi
+          done
+          KEYSTORE_FILE="$RUNNER_TEMP/arena-release.p12"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          echo "path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Compile, Test, Lint & Assemble Signed APK(s)
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          ARENA_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ARENA_NATIVE_STAMP: ${{ steps.fetch-native.outputs.native_stamp }}
+          ARENA_UPDATE_PUBLIC_KEY_HEX: ${{ vars.ARENA_UPDATE_PUBLIC_KEY_HEX }}
+        run: |
+          chmod +x ./gradlew
+          set +e
+          ./gradlew testReleaseUnitTest assembleRelease \
+            -PsplitApks=true \
+            -PtargetAbis="${{ steps.meta.outputs.target_abis_prop }}" \
+            --stacktrace 2>&1 | tee /tmp/gradle-build.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY' > /tmp/gradle-failure-summary.txt
+          import glob
+          import xml.etree.ElementTree as ET
+          for path in sorted(glob.glob('app/build/test-results/testReleaseUnitTest/*.xml')):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for case in root.iter('testcase'):
+                  for failure in list(case):
+                      if failure.tag not in ('failure', 'error'):
+                          continue
+                      print(f"TEST FAILED: {case.get('classname')}.{case.get('name')}: {failure.get('message')}")
+                      print((failure.text or '')[:3000])
+          PY
+            grep -E -C 2 '^e: |FAILED$|FAILURE:|What went wrong|^> [^T]|AssertionError' /tmp/gradle-build.log | tail -n 80 >> /tmp/gradle-failure-summary.txt || true
+            encoded="$(head -c 6000 /tmp/gradle-failure-summary.txt | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=GradleBuildError::${encoded}"
+            exit "$rc"
+          fi
+
+      - name: Real Xray-core & sing-box UDP Interoperability
+        if: ${{ inputs.vless_test }}
+        run: |
+          chmod +x ./scripts/run-vless-udp-interoperability.sh
+          set +e
+          ./scripts/run-vless-udp-interoperability.sh 2>&1 | tee /tmp/vless-udp-interoperability.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY' > /tmp/vless-udp-failure-summary.txt
+          import glob
+          import xml.etree.ElementTree as ET
+          for path in glob.glob('app/build/test-results/testReleaseUnitTest/*.xml'):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for case in root.iter('testcase'):
+                  for failure in list(case):
+                      if failure.tag not in ('failure', 'error'):
+                          continue
+                      print(f"{case.get('classname')}.{case.get('name')}: {failure.get('message')}")
+                      print((failure.text or '')[:16000])
+          PY
+            if [ ! -s /tmp/vless-udp-failure-summary.txt ]; then
+              grep -E -C 6 'FAILED|FAILURE:|What went wrong|AssertionError|Core log:|exited|timed out|refused' \
+                /tmp/vless-udp-interoperability.log | head -n 180 > /tmp/vless-udp-failure-summary.txt || true
+            fi
+            encoded="$(head -c 30000 /tmp/vless-udp-failure-summary.txt | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=VlessUdpInteropFailure::${encoded}"
+            exit "$rc"
+          fi
+      - name: Enable KVM for release ART verification
+        if: ${{ !inputs.crash_candidate }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # Ephemeral ubuntu runner only: .NET is not used by Android verification.
+          sudo rm -rf /usr/share/dotnet
+          df -h /
+      - name: Free disk space for Android Emulator
+        if: ${{ !inputs.crash_candidate }}
+        run: |
+          echo "Disk space before cleanup:"
+          df -h /
+
+          # Remove preinstalled tools no longer needed after APK build.
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+
+          # Gradle build is already complete; emulator verification needs no Gradle cache.
+          rm -rf "$HOME/.gradle/caches"
+
+          echo "Disk space available for emulator:"
+          df -h /
+          df -h "${RUNNER_TEMP}"
+      - name: Verify minified release service on Android ART (before publishing)
+        if: ${{ !inputs.crash_candidate }}
+        timeout-minutes: 12
+        run: bash scripts/verify-release-emulator.sh app/build/outputs/apk/release/app-arm64-v8a-release.apk
+
+      - name: Preserve release mapping and ART diagnostics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verifier-diagnostics
+          path: |
+            app/build/outputs/mapping/release/
+            app/build/reports/art/
+          retention-days: 14
+
+      - name: Verify Embedded .so Files, Build Changelog & Metadata
+        run: |
+          mkdir -p dist-apks
+          for apk in app/build/outputs/apk/release/*.apk; do
+            base="$(basename "$apk")"
+            clean="Arena-${base#app-}"
+            cp -f "$apk" "dist-apks/$clean"
+          done
+
+          verify_apk_abi() {
+            local apk_file="$1"
+            local abi="$2"
+            local min_bytes="$3"
+            test -s "$apk_file" || { echo "ERROR: Missing $apk_file" >&2; exit 1; }
+            local sz
+            sz="$(stat -c%s "$apk_file")"
+            if [ "$sz" -lt "$min_bytes" ]; then
+              echo "ERROR: $apk_file too small ($sz < $min_bytes bytes)" >&2
+              exit 1
+            fi
+            local listing
+            listing="$(unzip -l "$apk_file")"
+            for so in libarena_jni.so libshroudlycore_jni.so libhev-socks5-tunnel.so liblyrebird.so libpsiphon.so libgeph5.so; do
+              grep -q "lib/${abi}/${so}" <<<"$listing" || {
+                echo "ERROR: $apk_file missing lib/${abi}/${so}!" >&2
+                exit 1
+              }
+            done
+          }
+
+          verify_apk_abi "dist-apks/Arena-arm64-v8a-release.apk" "arm64-v8a" 15000000
+          if [[ "${{ steps.meta.outputs.scope }}" == "all-abis" ]]; then
+            verify_apk_abi "dist-apks/Arena-armeabi-v7a-release.apk" "armeabi-v7a" 15000000
+            verify_apk_abi "dist-apks/Arena-x86_64-release.apk" "x86_64" 15000000
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              verify_apk_abi "dist-apks/Arena-universal-release.apk" "$abi" 45000000
+            done
+          else
+            # Remove unused split APKs from any prior release assets only via clean dist-apks upload
+            echo "[+] Fast dev build verified: Arena-arm64-v8a-release.apk"
+          fi
+
+          (cd dist-apks && sha256sum *.apk > SHA256SUMS.txt)
+          # SBOM pin for F-Droid reproducibility: CycloneDX-lite + native-manifest alongside APKs
+          cp -f app/src/main/jniLibs/.native-manifest.json dist-apks/native-manifest.json 2>/dev/null || echo "{}" > dist-apks/native-manifest.json
+          python3 - <<'PY2'
+          import json, subprocess, os
+          mani = {}
+          try:
+              with open("dist-apks/native-manifest.json", encoding="utf-8") as f: mani = json.load(f)
+          except Exception: pass
+          git_count = subprocess.check_output(["git","rev-list","--count","HEAD"], text=True).strip() if os.path.isdir(".git") else "n/a"
+          vcode = os.environ.get("VCODE","")
+          so = mani.get("so_sha256",{})
+          comps = []
+          for abi, files in so.items():
+              for name, sha in (files or {}).items():
+                  comps.append({"name": name, "version": abi, "hash": sha})
+          sbom = {"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"metadata":{"component":{"name":"ArenaVPN","version": vcode}},"components": comps, "gitCount": git_count, "nativeManifest": mani}
+          open("dist-apks/SBOM.cyclonedx.json","w",encoding="utf-8").write(json.dumps(sbom, indent=2, ensure_ascii=False))
+          open("dist-apks/SBOM.txt","w",encoding="utf-8").write(f"SBOM: version_code={vcode} gitCount={git_count}\n")
+          print(f"SBOM: {len(comps)} native components pinned")
+          PY2
+          cat dist-apks/SBOM.txt
+
+          # Generate automatic commit changelog (last 8 commits)
+          git log -n 8 --pretty=format:"- \`%h\` %s" > /tmp/changelog.md
+
+          python3 - <<'PY'
+          import json, os
+          repo = os.environ["GITHUB_REPOSITORY"]
+          vcode = int(os.environ["VCODE"])
+          vname = os.environ["VNAME"]
+          sha = os.environ["GITHUB_SHA"]
+          short_sha = sha[:7]
+          nstamp = os.environ["NSTAMP"]
+          now_utc = os.popen("date -u '+%Y-%m-%d %H:%M UTC'").read().strip()
+          changelog = open("/tmp/changelog.md", encoding="utf-8").read().strip()
+
+          manifest = {
+              "version_code": vcode,
+              "version_name": vname,
+              "git_commit": short_sha,
+              "built_at_utc": now_utc,
+              "native_core_stamp": nstamp,
+              "apk_arm64_url": f"https://github.com/{repo}/releases/download/arena-latest/Arena-arm64-v8a-release.apk",
+              "release_page_url": f"https://github.com/{repo}/releases/tag/arena-latest",
+              "changelog": changelog,
+          }
+          with open("dist-apks/arena-update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          PY
+          ls -lh dist-apks
+        env:
+          VCODE: ${{ steps.meta.outputs.version_code }}
+          VNAME: ${{ steps.meta.outputs.version_name }}
+          NSTAMP: ${{ steps.fetch-native.outputs.native_stamp }}
+
+      - name: Sign update manifest when release trust anchor is provisioned
+        env:
+          ARENA_UPDATE_PUBLIC_KEY_HEX: ${{ vars.ARENA_UPDATE_PUBLIC_KEY_HEX }}
+          ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 }}
+        run: |
+          if [[ -z "$ARENA_UPDATE_PUBLIC_KEY_HEX" || -z "$ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64" ]]; then
+            echo "::warning::Update manifest remains unsigned; app builds without the pinned key will reject this fallback. Provision matching ARENA_UPDATE_PUBLIC_KEY_HEX and ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 to enable it."
+          else
+            python3 scripts/sign-update-manifest.py dist-apks/arena-update.json
+          fi
+
+      - name: Publish Signed APK(s) & Auto-Changelog to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          VCODE="${{ steps.meta.outputs.version_code }}"
+          VNAME="${{ steps.meta.outputs.version_name }}"
+          NSTAMP="${{ steps.fetch-native.outputs.native_stamp }}"
+          SCOPE="${{ steps.meta.outputs.scope }}"
+          IS_PRERELEASE="${{ steps.release.outputs.is_prerelease }}"
+          CREATE_FLAGS="${{ steps.release.outputs.create_flags }}"
+          EDIT_FLAGS="${{ steps.release.outputs.edit_flags }}"
+          BADGE="${{ steps.release.outputs.badge }}"
+          REASON="${{ steps.release.outputs.reason }}"
+          CHANGELOG="$(cat /tmp/changelog.md)"
+          if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
+            TAG="arena-crash-candidate"
+            TITLE="UNVERIFIED crash-fix candidate ${VNAME} (${SHORT_SHA})"
+          elif [[ "${GITHUB_REF_NAME}" == "main" || "${GITHUB_REF_NAME}" == v* ]]; then
+            TAG="arena-latest"
+            TITLE="Arena VPN ${VNAME} (${SHORT_SHA})"
+          else
+            TAG="arena-vless-lab"
+            TITLE="Arena VPN Lab [Standalone VLESS + Direct / Aether / Shroudly] ${VNAME} (${SHORT_SHA})"
+          fi
+
+          NOTES="$(cat <<EOF
+          <!-- arena-meta: version_code=${VCODE} version_name=${VNAME} commit=${SHORT_SHA} native=${NSTAMP} release=${IS_PRERELEASE} -->
+          ### ${BADGE} Arena VPN — بیلد خودکار سریع (\`${VNAME}\` • کد \`${VCODE}\`)
+          - **کامیت فعلی**: \`${SHORT_SHA}\` روی شاخه \`${GITHUB_REF_NAME}\`
+          - **شناسنامه هسته نیتیو**: \`${NSTAMP}\` (از کش آماده بدون کامپایل مجدد)
+          - **حالت بیلد**: \`${SCOPE}\` • **کانال انتشار**: \`${REASON}\` (\`is_prerelease=${IS_PRERELEASE}\`)
+          - این بیلد در بخش **Releases** منتشر شد — [مشاهده ریلیزها](https://github.com/${GITHUB_REPOSITORY}/releases)
+
+          ### 📱 راهنمای نصب روی گوشی
+          - **`Arena-arm64-v8a-release.apk`**: مناسب ۹۹٪ گوشی‌های اندروید (با امضای ثابت جهت آپدیت مستقیم روی نسخه قبلی بدون نیاز به حذف).
+
+          ### 📝 آخرین تغییرات (Changelog)
+          ${CHANGELOG}
+          EOF
+          )"
+
+          if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
+            NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest or arena-vless-lab.\n\n'"$NOTES"
+          fi
+          # Never overwrite this run's test identity when another branch updates a shared alias.
+          PINNED_TAG="arena-build-${SHORT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # shellcheck disable=SC2086
+          gh release create "$PINNED_TAG" dist-apks/* \
+            --target "$GITHUB_SHA" --title "Pinned ${TITLE}" --notes "$NOTES" $CREATE_FLAGS
+          echo "Pinned APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PINNED_TAG}" >> "$GITHUB_STEP_SUMMARY"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$SCOPE" == "arm64-only" ]]; then
+              for stale_apk in Arena-universal-release.apk Arena-armeabi-v7a-release.apk Arena-x86_64-release.apk; do
+                gh release delete-asset "$TAG" "$stale_apk" --yes >/dev/null 2>&1 || true
+              done
+            fi
+            # shellcheck disable=SC2086
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $EDIT_FLAGS
+            gh release upload "$TAG" dist-apks/* --clobber
+          else
+            # shellcheck disable=SC2086
+            gh release create "$TAG" dist-apks/* \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              $CREATE_FLAGS
+          fi
+
+          # Also publish a permanent versioned release when pushing a v* tag
+          if [[ "${{ github.ref_name }}" == v* ]]; then
+            VTAG="${{ github.ref_name }}"
+            if gh release view "$VTAG" >/dev/null 2>&1; then
+              gh release upload "$VTAG" dist-apks/* --clobber
+              # shellcheck disable=SC2086
+              gh release edit "$VTAG" --title "Arena VPN ${VTAG}" --notes "$NOTES" $EDIT_FLAGS || true
+            else
+              # shellcheck disable=SC2086
+              gh release create "$VTAG" dist-apks/* \
+                --title "Arena VPN ${VTAG}" \
+                --notes "$NOTES" $CREATE_FLAGS
+            fi
+          fi
+
+          {
+            echo "### ⚡ بیلد سریع Arena به پایان رسید (\`${VNAME}\` • \`${SHORT_SHA}\`)"
+            echo "- **هسته نیتیو استفاده‌شده**: \`${NSTAMP}\`"
+            echo "- **کد نسخه (VersionCode)**: \`${VCODE}\`"
+            echo ""
+            echo "| فایل خروجی | لینک دانلود مستقیم |"
+            echo "| :--- | :--- |"
+            for f in dist-apks/*.apk dist-apks/SHA256SUMS.txt; do
+              bn="$(basename "$f")"
+              url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${bn}"
+              echo "| \`${bn}\` | [دانلود مستقیم ${bn}](${url}) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 📤 Upload arm64 APK Artifact (1-day retention)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Debug-APK
+          path: dist-apks/Arena-arm64-v8a-release.apk
+          retention-days: 1

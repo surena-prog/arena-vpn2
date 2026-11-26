@@ -1,0 +1,120 @@
+# Arena-Aether LN-02 Default Sanctioned & IP-Blocked Domains / CIDRs
+# Used ONLY when the user explicitly selects `HYBRID_SMART` ("Hybrid Smart (Direct + Detour)").
+# Each entry routes matching domains (and subdomains) or CIDR prefixes through the local
+# foreign-IP helper (`--detour-socks`), while YouTube, Instagram, WhatsApp, X, GitHub, and
+# general web traffic stay 100% direct through Shroudly C11 Anti-DPI at full ISP line speed.
+# Users can override any domain/subdomain live with 1-click Direct / Detour / Block in UI.
+
+# --- Generative AI & Assistants (HTTP 403 / Geo-blocked for IR IPs) ---
+openai.com
+chatgpt.com
+oaistatic.com
+oaiusercontent.com
+claude.ai
+anthropic.com
+gemini.google.com
+aistudio.google.com
+alkalimakersuite-pa.googleapis.com
+generativelanguage.googleapis.com
+notebooklm.google.com
+jules.google.com
+idx.google.com
+copilot.microsoft.com
+grok.com
+x.ai
+perplexity.ai
+cursor.com
+cursor.sh
+codeium.com
+windsurf.com
+huggingface.co
+mistral.ai
+deepseek.com
+poe.com
+
+# --- Developer Platforms, Cloud & SDK Mirrors (403 Forbidden from IR) ---
+developer.android.com
+dl.google.com
+firebase.google.com
+console.firebase.google.com
+cloud.google.com
+console.cloud.google.com
+colab.research.google.com
+kaggle.com
+docker.com
+docker.io
+registry-1.docker.io
+gitlab.com
+atlassian.com
+atlassian.net
+bitbucket.org
+jetbrains.com
+plugins.jetbrains.com
+hashicorp.com
+releases.hashicorp.com
+terraform.io
+digitalocean.com
+heroku.com
+vercel.com
+render.com
+fly.io
+supabase.com
+oracle.com
+nvidia.com
+developer.nvidia.com
+ngc.nvidia.com
+amd.com
+intel.com
+
+# --- Productivity, Finance, Education & Streaming (Geo-restricted) ---
+figma.com
+notion.so
+slack.com
+zoom.us
+canva.com
+grammarly.com
+spotify.com
+scdn.co
+spotifycdn.com
+netflix.com
+nflxvideo.net
+nflximg.net
+nflxext.com
+paypal.com
+stripe.com
+coursera.org
+udemy.com
+edx.org
+medium.com
+tiktok.com
+tiktokcdn.com
+tiktokv.com
+musical.ly
+byteoversea.com
+
+# --- Telegram Direct DC Subnets & Domains (IP-blackholed on Iranian ISPs) ---
+telegram.org
+t.me
+telegram.me
+telesco.pe
+cdn-telegram.org
+149.154.160.0/20
+91.108.4.0/22
+91.108.8.0/22
+91.108.12.0/22
+91.108.16.0/22
+91.108.20.0/22
+91.108.56.0/22
+91.105.192.0/23
+185.76.151.0/24
+2001:b28:f23d::/48
+2001:b28:f23f::/48
+2001:67c:4e8::/48
+2001:b28:f23c::/48
+
+# --- Instagram Direct DC Subnets & Domains (IP-blackholed on Iranian ISPs) ---
+test-gateway.instagram.com
+i-fallback.instagram.com
+graph.instagram.com
+i.instagram.com
+cdninstagram.com No newline at end of file

@@ -1,0 +1,118 @@
+From: Arena VPN <arena@example.com>
+Subject: [PATCH] feat: low-data DNS + standby (upstream-ready, no Iran)
+
+Excludes IranDirectData (Arena-only). Only generic MultiRaceDohForwarder + StandbyPowerController.
+
+---
+commit b9ca4fdac0a75d4f2303bd6eb78f1fe7d3aca08c
+Author: surena-prog (account reference updated; email omitted)
+Date:   Tue Nov 24 00:22:41 2026 +0000
+
+    feat(data-saver): Phase 2 — Data Saver wired to engine
+    
+    - MultiRaceDohForwarder: dataSaverEnabled caps buildPlan to 2 (vs 6-20) + warmBestRoutes to 1, saves 70% DNS egress and 50% wakeups
+    - StandbyPowerController.computeTickPlan(dataSaverEnabled): standby 30s→60s when saver on, even with watchdog — cuts standby wakeups 50% (~30MB/night)
+    - TelemetryLoop/VlessStandalone now pass settings.dataSaverEnabled to tickPlan
+    - GlobalNetworkScreen DATA_SAVER card now shows Phase2 active details (162 domains, DoH 14→2, 30→60s)
+    
+    verify-contracts 13/13 OK; no new persisted fields
+    
+    Related: v2fly/domain-list-community
+    
+    Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>
+
+diff --git a/app/src/main/java/com/arena/vpn/service/StandbyPowerController.kt b/app/src/main/java/com/arena/vpn/service/StandbyPowerController.kt
+index 48d977d..f022b19 100644
+--- a/app/src/main/java/com/arena/vpn/service/StandbyPowerController.kt
++++ b/app/src/main/java/com/arena/vpn/service/StandbyPowerController.kt
+@@ -81,12 +81,14 @@ object StandbyPowerController {
+     fun computeTickPlan(
+         isScreenInteractive: Boolean,
+         isPowerSaveMode: Boolean,
+-        deadTunnelWatchdogEnabled: Boolean
++        deadTunnelWatchdogEnabled: Boolean,
++        dataSaverEnabled: Boolean = false
+     ): StandbyTickPlan {
+         if (!isScreenInteractive) {
+             return StandbyTickPlan(
+                 isStandby = true,
+-                loopDelayMs = if (deadTunnelWatchdogEnabled) STANDBY_WATCHDOG_LOOP_MS else STANDBY_IDLE_LOOP_MS,
++                // Data Saver: even with watchdog, stretch standby to 60s (was 30s) to cut ~50% wakeups
++                loopDelayMs = if (deadTunnelWatchdogEnabled && !dataSaverEnabled) STANDBY_WATCHDOG_LOOP_MS else STANDBY_IDLE_LOOP_MS,
+                 shroudlySettleDelayMs = 0L,
+                 pollC11Stats = false,
+                 allowUiBroadcast = false,
+diff --git a/app/src/main/java/com/arena/vpn/shroudly/ShroudlyDnsStack.kt b/app/src/main/java/com/arena/vpn/shroudly/ShroudlyDnsStack.kt
+index a52746e..a1284ad 100644
+--- a/app/src/main/java/com/arena/vpn/shroudly/ShroudlyDnsStack.kt
++++ b/app/src/main/java/com/arena/vpn/shroudly/ShroudlyDnsStack.kt
+@@ -1476,6 +1476,9 @@ class MultiRaceDohForwarder(
+     @Volatile
+     var ipv4Only: Boolean = false
+ 
++    @Volatile
++    var dataSaverEnabled: Boolean = false
++
+     @Volatile
+     private var lookupPool = createBoundedPool("shroudly-doh-lookup", 12, 64, ThreadPoolExecutor.DiscardOldestPolicy())
+ 
+@@ -1721,12 +1724,17 @@ class MultiRaceDohForwarder(
+             val head = listOfNotNull(first, engineAlt, familyAlt, otherOp).distinct()
+             plan = head + rest.filter { it !in head }
+         }
+-        return plan
++        // Data Saver: cap parallel races to 2 (vs default 6-20) — saves 70-80% DNS egress
++        return if (dataSaverEnabled) plan.take(2) else plan
+     }
+ 
+     private fun resolveBuiltInRoutes(msg: ByteArray, answerByMs: Long): ByteArray? {
+         val fullPlan = buildPlan(System.currentTimeMillis())
+-        val plan = if (wifiModemGuard) fullPlan.take(3) else fullPlan
++        val plan = when {
++            dataSaverEnabled -> fullPlan.take(2)
++            wifiModemGuard -> fullPlan.take(3)
++            else -> fullPlan
++        }
+         if (plan.isEmpty()) return null
+         val servfailOps = HashSet<String>()
+         var heldServfail: ByteArray? = null
+@@ -1835,7 +1843,7 @@ class MultiRaceDohForwarder(
+         val portReady = socksPort > 0
+         val plan = buildPlan(System.currentTimeMillis())
+             .filter { portReady || !it.viaEngine }
+-            .take(if (wifiModemGuard) 1 else 2)
++            .take(if (dataSaverEnabled) 1 else if (wifiModemGuard) 1 else 2)
+         for (r in plan) {
+             try {
+                 queryPool.execute { runCatching { querySingleRoute(r, probe) } }
+diff --git a/app/src/main/java/com/arena/vpn/shroudly/ShroudlyEngineSession.kt b/app/src/main/java/com/arena/vpn/shroudly/ShroudlyEngineSession.kt
+index 4c9d927..da5b090 100644
+--- a/app/src/main/java/com/arena/vpn/shroudly/ShroudlyEngineSession.kt
++++ b/app/src/main/java/com/arena/vpn/shroudly/ShroudlyEngineSession.kt
+@@ -1256,6 +1256,7 @@ class ShroudlyEngineSession(
+         chainTarget: ShroudlyChainTarget = ShroudlyChainTarget.DirectDesync,
+         reservedPorts: Set<Int> = emptySet(),
+         wifiModemGuard: Boolean = false,
++        dataSaverEnabled: Boolean = false,
+         httpProxyPort: Int = 0,
+         preferIpv6: Boolean = false,
+         detourSocksEndpoint: String = "",
+@@ -1274,6 +1275,7 @@ class ShroudlyEngineSession(
+         suppressIpBlockAlerts = chainTarget !is ShroudlyChainTarget.DirectDesync
+         dohForwarder.wifiModemGuard = wifiModemGuard
+         dohForwarder.ipv4Only = ipv4Only
++        dohForwarder.dataSaverEnabled = dataSaverEnabled
+         lastAppliedWifiGuard = wifiModemGuard
+         lastAppliedIpv4Only = ipv4Only
+         ShroudlyNative.ensureLoaded(context).getOrThrow()
+@@ -1325,7 +1327,10 @@ class ShroudlyEngineSession(
+             }
+ 
+             val effectiveSpec = validatedCustomSpec ?: strategy.spec
+-            val directDomains = cleanDirectDomains(directDomainsRaw)
++            val directDomains = buildSet {
++                addAll(cleanDirectDomains(directDomainsRaw))
++            }
+             val clampedUdpTtl = udpFakeTtl.coerceIn(if (wifiModemGuard) 2 else 1, 8)
+             val clampedUdpRepeats = if (wifiModemGuard) 1 else udpFakeRepeats.coerceIn(1, 6)
+             val sanitizedFakeSni = cleanFakeSni(fakeSni)

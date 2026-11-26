@@ -1,0 +1,8 @@
+name: 💡 پیشنهاد / Feature Request
+description: ایده برای دور زدن یا UI
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: چی بسازیم و چرا بهتر می‌شود؟

@@ -1,0 +1,140 @@
+name: "4 • Rust Core Tests (core/aether)"
+permissions:
+  contents: read
+
+# `core/aether` is compiled into `libarena_jni.so` on every native build, so its unit tests used to
+# be compiled but never executed (only `core/geph5-relay` had a `cargo test` step). This job closes
+# that gap and stays off the fast Android path: it only runs when Rust sources change.
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "core/aether/**"
+      - "core/quiche/**"
+      - "scripts/setup-deps.sh"
+      - ".github/workflows/rust-core-tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: rust-core-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: cargo test (aether job lifecycle & stats)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # boring-sys drives BoringSSL through cmake+ninja (and Go for the generated sources), and
+      # bindgen needs libclang. Without these the crate cannot build on a clean runner.
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang libclang-dev pkg-config perl golang-go
+
+      - name: Fetch pinned quiche workspace
+        run: ARENA_SKIP_HEV=1 bash ./scripts/setup-deps.sh
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "core/aether -> target"
+          key: aether-host-tests-v1
+
+      # Two filters, because libtest accepts a single substring: the FFI/job-lifecycle module
+      # (`BUG-2026-037`) and the counters/reporter module (`BUG-2026-035`, `BUG-2026-036`).
+      - name: Run core/aether unit tests
+        working-directory: core/aether
+        run: |
+          set +e
+          : > /tmp/aether-test.log
+          rc=0
+          for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::tests quic::masque_sni_tests tls::tests::the_fingerprint_is_chromes tls::tests::ln21_seed_ech_config_list; do
+            echo "===== cargo test --lib $filter =====" >> /tmp/aether-test.log
+            cargo test --lib -- --nocapture "$filter" >> /tmp/aether-test.log 2>&1
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              break
+            fi
+          done
+          set -e
+          tail -n 40 /tmp/aether-test.log
+
+          # A filter that matches nothing also exits 0, which would make this job green while
+          # running no test at all - the exact failure mode this workflow exists to remove.
+          passed=$(awk '/^test result: ok\./ {sum += $4} END {print sum+0}' /tmp/aether-test.log)
+          echo "Executed ${passed} core/aether unit test(s)."
+          if [ "$rc" -eq 0 ] && [ "${passed:-0}" -lt 6 ]; then
+            echo "::error title=AetherRustTestsDidNotRun::Only ${passed} test(s) ran; expected at least 6 (the BUG-2026-035/036/037 cases)."
+            exit 1
+          fi
+
+          if [ "$rc" -ne 0 ]; then
+            encoded="$(tail -n 90 /tmp/aether-test.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=AetherRustTestError::${encoded}"
+            exit "$rc"
+          fi
+
+  # `rust/arena-jni` links the same `core/aether` and carries the JNI-bridge logic that no other
+  # job executes: its nine `#[test]`s (QUIC VN probe layout, fragmented ClientHello splitting, the
+  # DPI scope-classification table, the MASQUE-in-MASQUE live-status shape) were compiled by every
+  # Android build and never run — the exact gap the `aether` job above was written to close, left
+  # open for the crate that actually ships in the APK (BUG-2026-259).
+  #
+  # It is kept out of `quick-check.yml` on purpose: boring-sys builds BoringSSL through
+  # cmake+ninja and is far too heavy for a <90s gate. It runs on the same Rust-source triggers as
+  # the job above, so a change to `core/aether` or the bridge is exercised before it reaches a tag.
+  arena-jni:
+    name: cargo test (arena-jni JNI bridge)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # boring-sys drives BoringSSL through cmake+ninja (and Go for the generated sources), and
+      # bindgen needs libclang. Without these the crate cannot build on a clean runner.
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang libclang-dev pkg-config perl golang-go
+
+      - name: Fetch pinned quiche workspace
+        run: ARENA_SKIP_HEV=1 bash ./scripts/setup-deps.sh
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust/arena-jni -> target"
+          key: arena-jni-host-tests-v1
+
+      - name: Run arena-jni unit tests
+        working-directory: rust/arena-jni
+        run: |
+          set +e
+          cargo test --lib -- --nocapture 2>&1 | tee /tmp/arena-jni-test.log
+          rc=${PIPESTATUS[0]}
+          set -e
+
+          # A green `cargo test` that matched nothing is the failure mode this job exists to
+          # prevent, so the count is asserted rather than inferred from the exit code.
+          passed=$(awk '/^test result: ok\./ {sum += $4} END {print sum+0}' /tmp/arena-jni-test.log)
+          echo "Executed ${passed} arena-jni unit test(s)."
+          if [ "$rc" -eq 0 ] && [ "${passed:-0}" -lt 9 ]; then
+            echo "::error title=ArenaJniRustTestsDidNotRun::Only ${passed} test(s) ran; expected at least 9 (the JNI bridge unit tests)."
+            exit 1
+          fi
+          exit "$rc"

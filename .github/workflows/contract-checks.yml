@@ -1,0 +1,78 @@
+name: "6 • Contract Checks (JNI / CLI / env / i18n)"
+
+# Four languages, one APK, and every boundary between them is an untyped string
+# contract: a JNI method name, a CLI flag, an `AETHER_*` variable name, a locale
+# key. A broken one does not fail the build — it fails on a device, later, in a
+# field report. `scripts/verify-contracts.py` reads the sources (no SDK, no NDK,
+# no network) and fails the PR here instead.
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "core/aether/src/**"
+      - "core/shroudly/**"
+      - "rust/**"
+      - "docs/**"
+      - "roadmap/**"
+      - "README.md"
+      - "scripts/verify-contracts.py"
+      - ".github/workflows/contract-checks.yml"
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "app/**"
+      - "core/aether/src/**"
+      - "core/shroudly/**"
+      - "rust/**"
+      - "scripts/verify-contracts.py"
+      - ".github/workflows/contract-checks.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: contract-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Cross-layer contracts (<10s, no toolchain)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Python version
+        run: python3 --version
+
+      # Gate: symbols, flags, session-scoped environment, locale placeholders.
+      - name: JNI symbols, CLI flags, AETHER_* session scoping, locale parity, Shroudly presets and CLI surface, unread settings, manifest/vpn-service contracts, Shroudly assets vs parser caps
+        run: |
+          set +e
+          python3 scripts/verify-contracts.py --only jni,cli,ui,env,strings,presets,shroudly,settings,android,licenses,assets --strict 2>&1 | tee /tmp/contracts.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            encoded="$(grep -E 'FAIL|failure\(s\)' /tmp/contracts.log | head -n 40 \
+              | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=ContractBreak::${encoded}"
+          fi
+          exit "$rc"
+
+      # Advisory only: doc links rot, and a broken one should not block a code PR.
+      - name: Documentation link integrity (advisory)
+        continue-on-error: true
+        run: python3 scripts/verify-contracts.py --only docs
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-checks-${{ github.sha }}
+          path: /tmp/contracts.log
+          retention-days: 14
+          if-no-files-found: ignore

@@ -1,0 +1,25 @@
+# Components that ship inside the Arena APK, with the licence each one declares.
+#
+# scripts/gen-app-licenses.py turns this file into
+# app/src/main/assets/licenses/NOTICES.txt, which the Licences screen shows offline.
+# The `licenses` check in scripts/verify-contracts.py runs the generator in
+# --check mode, so this table and that asset cannot drift.
+#
+# Columns, tab-separated:
+#   component  display name
+#   licence    SPDX identifier as written in the component itself
+#   texts      comma-separated paths of the full texts to print (repo-relative)
+#   copyright  the copyright line, when the licence needs one beside it
+#   evidence   a file in this repository that proves the component ships
+#   artifact   what the file from `evidence` puts into the APK
+#   note       one line of context, optional
+#
+# A component is added here only with a text this repository can print offline.
+Arena (this app)	AGPL-3.0-only	LICENSE		app/build.gradle.kts	the application itself	The Kotlin UI, the Rust JNI host, the vendored C11 optimiser and the VLESS engine are in this repository; their sources are the corresponding release tag.
+Shroudly core	MIT	core/shroudly/LICENSE	Copyright (c) 2026 Codeshare Technology Ltd	core/shroudly/LICENSE	libshroudlycore_jni.so	The C11 anti-DPI core: strategy DSL, desync, fake/nfq, DoH gate, adblock.
+Geph5 relay	ISC	core/license-texts/ISC.txt	Copyright (c) Gephyra OÜ / Geph Project Contributors	core/geph5-relay/LICENSE-NOTICES.md	libgeph5.so	A standalone relay binary launched as a child process; the ISC text is the template, the holder is the one in its own notices file.
+Psiphon tunnel core	GPL-3.0-only	core/license-texts/GPL-3.0-only.txt		core/psiphon-build.sh	libpsiphon.so	Downloaded and built by core/psiphon-build.sh; its own THIRD-PARTY-NOTICES.txt is copied beside the binary at release time.
+lyrebird (Tor pluggable transport)	GPL-3.0-only	core/license-texts/GPL-3.0-only.txt		core/pt-build.sh	liblyrebird.so	obfs4, webtunnel, snowflake and meek_lite, built by core/pt-build.sh.
+Arti and the tor-* crates	MIT OR Apache-2.0	core/license-texts/MIT.txt,core/license-texts/Apache-2.0.txt		core/license-texts/README.md	part of libaether.so	The Tor client the core links in; core/license-texts/README.md records where each standard text came from.
+hev-socks5-tunnel	MIT	core/license-texts/MIT.txt	Copyright (c) 2022 hev	app/build.gradle.kts	libhev-socks5-tunnel.so	The TUN to SOCKS5 converter (lwIP user-space TCP/IP plus MapDNS). Its MIT text is the same bytes as MIT.txt.
+BoringSSL	Apache-2.0	core/license-texts/Apache-2.0.txt		core/aether/Cargo.lock (boring-sys 5.3.0)	part of libaether.so	The TLS stack behind the QUIC/MASQUE transports, statically linked through boring-sys.

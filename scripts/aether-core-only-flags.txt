@@ -1,0 +1,60 @@
+# Flags `core/aether/src/cli.rs` parses that `AetherCommandBuilder` never appends.
+#
+# The `cli` check compares this list with the actual difference between the two
+# sides in both directions, so a new core flag has to be decided on before the
+# gate passes again: either the host starts sending it, or it is recorded here
+# with the reason it does not. A flag that used to be unsent and is now sent has
+# to have its line removed.
+#
+# Group 1 is mechanical: each of these arms writes the same `AETHER_*` variable
+# that a flag the host *does* send writes, so it is the same setting under a
+# second spelling and the host has no reason to use it.
+#
+# Group 2 has no host counterpart at all: the desktop CLI's own conveniences and
+# the overlay knobs the Android build configures through the config file or the
+# environment rather than an argv flag.
+
+# ── group 1: another spelling of a setting the host already sends ─────────────
+-4
+-6
+--auto-reprovision
+--balanced
+--dual
+--gool-inner
+--gool-outer
+--gool-peers
+--gool-scan
+--http2
+--inner-peer
+--ironclad
+--masque-in-masque
+--mim-peers
+--organization
+--outer-peer
+--quic
+--reprovision
+--route-sniff
+--stealth
+--thorough
+--turbo
+--verbose
+--verified
+--warp
+--wireguard
+--wiw
+--wiw-peers
+
+# ── group 2: no Android surface ──────────────────────────────────────────────
+--access-email
+--help
+--mark
+--psiphon-config
+--psiphon-http
+--psiphon-server-entries
+--routes
+--tor-bridge-file
+--tor-http
+--tor-pt-dir
+--version
+-h
+-v

@@ -1,0 +1,144 @@
+[workspace]
+
+[package]
+name = "geph5-relay"
+version = "0.5.0"
+edition = "2024"
+license = "MPL-2.0"
+description = "Arena lightweight Geph5 native relay daemon (pure-Rust rustls, zero-OpenSSL, zero-SQLite)"
+publish = false
+
+[[bin]]
+name = "geph5-relay"
+path = "src/main.rs"
+
+[dependencies]
+# Upstream ISC-licensed Geph5 protocol crates (pinned to cf2d90f 2026-11-22)
+geph5-broker-protocol = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+geph5-misc-rpc = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+geph5-rt = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+mizaru2 = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+nanorpc-sillad = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+picomux = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+sillad = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+sillad-conntest = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+sillad-hex = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+sillad-meeklike = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+sillad-sosistab3 = { git = "https://github.com/geph-official/geph5.git", rev = "cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35" }
+
+# Pure-Rust TLS & HTTP (ring + webpki-roots + SOCKS5 upstream chaining; zero OpenSSL)
+reqwest = { version = "0.12.28", default-features = false, features = [
+    "rustls-tls-webpki-roots",
+    "socks",
+] }
+rustls = { version = "0.23", default-features = false, features = [
+    "ring",
+    "tls12",
+    "std",
+] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = [
+    "ring",
+    "tls12",
+] }
+
+# AWS Lambda SigV4 broker fronting
+aws-credential-types = "=1.2.14"
+aws-sigv4 = "=1.4.5"
+derive_more = "=2.0.1"
+percent-encoding = "2.3.2"
+
+# Async runtime, framing, crypto & codecs
+anyhow = "1.0.104"
+async-channel = "2.5.0"
+async-trait = "0.1.92"
+base32 = "0.5.1"
+base64 = "0.22.1"
+blake3 = "1.8.7"
+blind-rsa-signatures = "0.15.2"
+bytes = "1.12.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["serde"] }
+futures-concurrency = "7.7.1"
+futures-util = "0.3.34"
+hex = "0.4.3"
+http = "1.5.0"
+isocountry = "0.3.2"
+nanorpc = "0.1.13"
+parking_lot = "0.12.5"
+pin-project = "1.1.13"
+rand = "0.9.5"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+scopeguard = "1.2.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+socksv5 = { version = "0.3.1", default-features = false, features = ["tokio"] }
+stdcode = "0.1.14"
+tokio = { version = "1.53.1", features = [
+    "rt-multi-thread",
+    "net",
+    "time",
+    "io-util",
+    "sync",
+    "fs",
+    "signal",
+] }
+x25519-dalek = { version = "2", default-features = false, features = ["serde"] }
+
+[dev-dependencies]
+rcgen = "0.13.2"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+# BUG-2026-139: with `abort`, one panic anywhere -- including inside a tokio
+# task, which the runtime would otherwise contain -- kills the whole relay and
+# the tunnel with it. Unwinding lets the task die and the supervisor notice,
+# which is the difference between "that stream failed" and "the VPN is gone".
+panic = "unwind"
+strip = "symbols"
+overflow-checks = true
+
+# Full speed optimization for sequential MelPoW (2^23..2^24 Blake3 hashes),
+# Mizaru2 blind-RSA unblinding, and Sosistab3 stream encryption on ARM64/ARMv7.
+[profile.release.package.blake3]
+opt-level = 3
+
+[profile.release.package.melpow]
+opt-level = 3
+
+[profile.release.package.mizaru2]
+opt-level = 3
+
+[profile.release.package.blind-rsa-signatures]
+opt-level = 3
+
+[profile.release.package.rsa]
+opt-level = 3
+
+[profile.release.package.num-bigint-dig]
+opt-level = 3
+
+[profile.release.package.ring]
+opt-level = 3
+
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.release.package.ed25519-dalek]
+opt-level = 3
+
+[profile.release.package.x25519-dalek]
+opt-level = 3
+
+[profile.release.package.sillad-sosistab3]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.melpow]
+opt-level = 3
+
+[profile.dev.package.num-bigint-dig]
+opt-level = 3

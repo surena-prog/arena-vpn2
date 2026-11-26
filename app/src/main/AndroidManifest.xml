@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <!-- P4-02 offline QR scan — camera is optional, guarded at runtime -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+
+    <!-- P4-03 Android TV: optional leanback, no extra permission -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <!--
+      ADR-04 (docs/41): the Split-Tunneling list must stay usable in a build that drops
+      QUERY_ALL_PACKAGES, because on API 30+ an undeclared package is invisible to both
+      getInstalledApplications and queryIntentActivities. Launcher apps are the minimum a user
+      needs to route a browser or a messenger, and InstalledAppsPolicy unions this query with
+      getInstalledApplications so nothing is lost while the permission is present.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".ArenaApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Arena"
+        tools:targetApi="35">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aether" />
+                <data android:scheme="arena" />
+                <data android:scheme="vless" />
+                <data android:scheme="jvless" />
+            </intent-filter>
+        </activity>
+
+        <!-- Zero-chrome foreground trampoline used by Home Screen Widgets & Quick Settings Tile -->
+        <activity
+            android:name=".ui.VpnPermissionLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:finishOnTaskLaunch="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Arena.Translucent" />
+
+        <!-- Optional configuration screen for the 4x2 Arena Control Widget -->
+        <activity
+            android:name=".widget.ArenaWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.Arena">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Dedicated :vpn process hosting Aether Rust core + hev-socks5-tunnel -->
+        <!-- exported="true" is required by AOSP Vpn.java so Android OS Always-On VPN / Lockdown can bind android.net.VpnService; access is strictly restricted to system_server via signature|system BIND_VPN_SERVICE -->
+        <service
+            android:name=".service.ArenaVpnService"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:process=":vpn">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+                android:value="true" />
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn" />
+        </service>
+
+        <!-- Android Quick Settings Tile -->
+        <service
+            android:name=".service.ArenaTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_arena_tile"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- 4x2 Control & Telemetry Home Screen Widget -->
+        <receiver
+            android:name=".widget.ArenaControlWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_control_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_arena_control_info" />
+        </receiver>
+
+        <!-- 1x1 Compact Orbital Toggle Home Screen Widget -->
+        <receiver
+            android:name=".widget.ArenaCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_arena_compact_info" />
+        </receiver>
+
+        <!-- Auto-connect on Boot & Widget refresh after update -->
+        <receiver
+            android:name=".service.ArenaBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- P4-03 Secure automation (Tasker/MacroDroid) — disabled by default, pin-gated -->
+        <receiver
+            android:name=".service.ArenaAutomationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.arena.vpn.AUTOMATION_CONNECT" />
+                <action android:name="com.arena.vpn.AUTOMATION_DISCONNECT" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+
+</manifest>

@@ -1,0 +1,21 @@
+name: "4 • SEO & Public Readiness"
+on:
+  push:
+    branches: [main, "arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  seo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check SEO essentials
+        run: |
+          echo "### SEO Check" >> $GITHUB_STEP_SUMMARY
+          test -f README.md && echo "✓ README exists" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing README" >> $GITHUB_STEP_SUMMARY
+          test -f PRIVACY.md && echo "✓ PRIVACY exists" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing PRIVACY" >> $GITHUB_STEP_SUMMARY
+          test -f user-guide/fa/README.md && echo "✓ fa guide exists" >> $GITHUB_STEP_SUMMARY
+          grep -q "فیلترشکن" README.md && echo "✓ Persian SEO keywords present" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing Persian keywords" >> $GITHUB_STEP_SUMMARY
+          test -f user-guide/fa/16-inspirations.md && echo "✓ Inspirations chapter exists" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing inspirations" >> $GITHUB_STEP_SUMMARY
+          ls user-guide/fa/*.md | wc -l | xargs -I {} echo "fa chapters: {}" >> $GITHUB_STEP_SUMMARY

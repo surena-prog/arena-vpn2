@@ -1,0 +1,84 @@
+name: "3 • Quick Check (Unit Tests & Lint)"
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "scripts/**"
+      - ".github/workflows/quick-check.yml"
+  push:
+    # This gate used to be `pull_request` only, and contributions here arrive as pushes to
+    # `arena/**` (then land on `main`). It was skipped in 7 of 7 runs, so `testReleaseUnitTest`
+    # was never actually a gate. Pushing to these branches now runs the same checks.
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "scripts/**"
+      - ".github/workflows/quick-check.yml"
+  workflow_dispatch:
+    inputs:
+      verify_art:
+        description: "Run pinned release-DEX root-cause experiment instead of JVM checks (no APK rebuild)"
+        type: boolean
+        default: false
+
+concurrency:
+  # A push and its pull request are the same change: key on the branch, not the event, so the PR
+  # run supersedes the push run instead of racing it.
+  group: quick-check-${{ github.head_ref || github.ref_name }}-${{ inputs.verify_art && 'art' || 'jvm' }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Fast JVM Unit Tests & Android Lint (<90s)
+    # The old guard was `!startsWith(github.head_ref, 'arena/')`, which is never true for push
+    # events (`head_ref` is empty outside `pull_request`) and always true for this repository's
+    # PRs — the two cases it was meant to separate were inverted. The push trigger above is the
+    # correct deduplication, so only the manual ART experiment is excluded here.
+    if: ${{ !inputs.verify_art }}
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 with Gradle cache
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Run contracts + Kotlin Compile, Unit Tests & Lint Vital (no NDK needed)
+        run: |
+          chmod +x ./gradlew
+          python3 scripts/check-signing-hygiene.py
+          echo "→ verify-contracts.py (0.6s, no toolchain)"
+          python3 scripts/verify-contracts.py --verbose
+          python3 scripts/sync-kotlin-inventory.py --check
+          set +e
+          ./gradlew testReleaseUnitTest lintVitalRelease \
+            -PallowMissingNativeLibs=true \
+            --stacktrace 2>&1 | tee /tmp/quick-check.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            encoded="$(grep -E -C 4 'error:|FAILURE:| What went wrong|^> |Exception' /tmp/quick-check.log | tail -n 90 | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=QuickCheckError::${encoded}"
+            exit "$rc"
+          fi
+
+  art-experiment:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_art
+    uses: ./.github/workflows/art-regression.yml

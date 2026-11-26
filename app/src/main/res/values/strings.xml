@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Arena</string>
+    <string name="tile_label">Arena VPN</string>
+    <string name="widget_control_title">Arena Control Panel</string>
+    <string name="widget_control_desc">Live tunnel status, active Aether protocol, exit country, and quick toggle</string>
+    <string name="widget_compact_title">Arena Quick Orb</string>
+    <string name="widget_compact_desc">Minimal one-tap orbital VPN toggle</string>
+</resources>

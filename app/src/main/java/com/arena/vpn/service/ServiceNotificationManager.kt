@@ -1,0 +1,124 @@
+package com.arena.vpn.service
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.os.Build
+import android.service.quicksettings.TileService
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import android.content.pm.ServiceInfo
+import com.arena.vpn.ArenaApplication
+import com.arena.vpn.R
+import com.arena.vpn.i18n.stringsFor
+import com.arena.vpn.model.*
+import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.FormatUtils
+import com.arena.vpn.widget.ArenaCompactWidgetProvider
+import com.arena.vpn.widget.ArenaControlWidgetProvider
+
+/**
+ * Sprint 1 Slice 11 — notification/FGS helpers extracted 1:1.
+ * Previously 4 private methods inline in ArenaVpnService (~85 lines).
+ * Service keeps owner fields (lastNotifPhase etc.), manager does I/O.
+ */
+object ServiceNotificationManager {
+
+    fun promoteToForeground(
+        service: ArenaVpnService,
+        telemetry: RuntimeTelemetry,
+        getLastPhase: () -> TunnelPhase,
+        setLastPhase: (TunnelPhase) -> Unit,
+        getLastMs: () -> Long,
+        setLastMs: (Long) -> Unit,
+        getRefusalLogged: () -> Boolean,
+        setRefusalLogged: (Boolean) -> Unit,
+        buildNotif: (RuntimeTelemetry) -> Notification,
+        stopSelf: () -> Unit
+    ) {
+        setLastPhase(telemetry.phase)
+        setLastMs(System.currentTimeMillis())
+        val notif = buildNotif(telemetry)
+        val typed = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(
+                    service, ArenaVpnService.NOTIFICATION_ID, notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                service.startForeground(ArenaVpnService.NOTIFICATION_ID, notif)
+            }
+        }
+        if (typed.isSuccess) return
+        val untyped = runCatching { service.startForeground(ArenaVpnService.NOTIFICATION_ID, notif) }
+        if (untyped.isSuccess) return
+        if (!getRefusalLogged()) {
+            setRefusalLogged(true)
+            val cause = typed.exceptionOrNull()
+            ShroudlyLogBuffer.append("ERROR",
+                "[Service] startForeground refused (${cause?.javaClass?.simpleName}: ${cause?.message}); stopping instead of waiting for the OS kill")
+        }
+        stopSelf()
+    }
+
+    fun updateForegroundNotification(
+        service: ArenaVpnService,
+        telemetry: RuntimeTelemetry,
+        getLastPhase: () -> TunnelPhase,
+        setLastPhase: (TunnelPhase) -> Unit,
+        getLastMs: () -> Long,
+        setLastMs: (Long) -> Unit,
+        isInteractive: () -> Boolean,
+        buildNotif: (RuntimeTelemetry) -> Notification
+    ) {
+        val now = System.currentTimeMillis()
+        val phaseChanged = telemetry.phase != getLastPhase()
+        if (!phaseChanged && (!isInteractive() || now - getLastMs() < 3_000L)) return
+        setLastPhase(telemetry.phase)
+        setLastMs(now)
+        val nm = service.getSystemService(NotificationManager::class.java) ?: return
+        nm.notify(ArenaVpnService.NOTIFICATION_ID, buildNotif(telemetry))
+    }
+
+    fun stopForegroundCompat(service: ArenaVpnService) {
+        ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
+
+    fun buildStatusNotification(service: ArenaVpnService, telemetry: RuntimeTelemetry, cachedLang: AppLanguage): Notification {
+        val lang = cachedLang
+        val strings = stringsFor(lang)
+        val locBadge = if (telemetry.exitCountry.isNotBlank()) " • ${FormatUtils.countryFlag(telemetry.exitCountry)} ${telemetry.exitCountry}" else ""
+        val title = "Arena • ${telemetry.protocolSummary}$locBadge"
+        val body = when {
+            telemetry.phase == TunnelPhase.CONNECTED && telemetry.engineMode == CoreEngineMode.SHROUDLY_DIRECT && telemetry.shroudlyIpBlockService.isNotBlank() ->
+                if (lang == AppLanguage.PERSIAN) "مسدودیت IP در «${telemetry.shroudlyIpBlockService}» — سوییچ به Aether را بزنید" else "IP block on ${telemetry.shroudlyIpBlockService} — tap Switch to Aether"
+            telemetry.phase == TunnelPhase.CONNECTED ->
+                "↓ ${FormatUtils.formatBytes(telemetry.downBytes)} (${FormatUtils.formatSpeed(telemetry.downSpeedBps)})  ↑ ${FormatUtils.formatBytes(telemetry.upBytes)} (${FormatUtils.formatSpeed(telemetry.upSpeedBps)})"
+            telemetry.phase == TunnelPhase.ERROR -> telemetry.lastError.ifBlank { strings.statusError }
+            telemetry.autoPilotStageLabel.isNotBlank() -> telemetry.autoPilotStageLabel
+            else -> strings.phaseLabel(telemetry.phase)
+        }
+        val isShroudlyDirect = telemetry.engineMode == CoreEngineMode.SHROUDLY_DIRECT && telemetry.shroudlyChainMode == ShroudlyChainMode.DIRECT
+        val secondLabel = when {
+            isShroudlyDirect -> if (lang == AppLanguage.PERSIAN) "+ تغییر IP (WARP)" else "+ Chain WARP"
+            telemetry.engineMode == CoreEngineMode.SHROUDLY_DIRECT || telemetry.engineMode == CoreEngineMode.VLESS_ENGINE -> if (lang == AppLanguage.PERSIAN) "سوییچ به Aether" else "Switch to Aether"
+            else -> if (lang == AppLanguage.PERSIAN) "پروفایل بعدی" else "Next Profile"
+        }
+        val secondIntent = when {
+            isShroudlyDirect -> service.chainShroudlyExitPendingIntent
+            telemetry.engineMode == CoreEngineMode.SHROUDLY_DIRECT || telemetry.engineMode == CoreEngineMode.VLESS_ENGINE -> service.switchToAetherPendingIntent
+            else -> service.switchProfilePendingIntent
+        }
+        return NotificationCompat.Builder(service, ArenaApplication.CHANNEL_VPN_STATUS)
+            .setSmallIcon(R.drawable.ic_arena_tile)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(service.openAppPendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, strings.widgetStop, service.stopTunnelPendingIntent)
+            .addAction(0, secondLabel, secondIntent)
+            .build()
+    }
+}

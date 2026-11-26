@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arena VPN — UI Preview</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="stage">
+  <!-- ================= CONTROL PANEL ================= -->
+  <aside class="panel">
+    <h1>Arena UI Preview</h1>
+    <p class="hint">شبیه‌ساز صفحهٔ Orbital Home. تغییر بدهید، ببینید، بدون بیلد.</p>
+
+    <section>
+      <h2>وضعیت اتصال</h2>
+      <div class="radios" id="phasePicker">
+        <label><input type="radio" name="phase" value="DISCONNECTED" checked> قطع</label>
+        <label><input type="radio" name="phase" value="STARTING"> شروع</label>
+        <label><input type="radio" name="phase" value="BOOTSTRAPPING_TOR"> Tor</label>
+        <label><input type="radio" name="phase" value="STARTING_PSIPHON"> Psiphon</label>
+        <label><input type="radio" name="phase" value="STARTING_GEPH"> Geph5</label>
+        <label><input type="radio" name="phase" value="VERIFYING"> تأیید</label>
+        <label><input type="radio" name="phase" value="CONNECTED"> متصل</label>
+        <label><input type="radio" name="phase" value="ERROR"> خطا</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>پیشرفت</h2>
+      <label class="row">درصد پیشرفت <output id="pctOut">-1</output></label>
+      <input type="range" id="pct" min="-1" max="100" value="-1">
+      <p class="mini" style="margin:-6px 0 0">
+        <code>-1</code> یعنی هسته عددی گزارش نکرده — نوار نامعین می‌شود و عددی زیرش چاپ نمی‌شود.
+      </p>
+    </section>
+
+    <section>
+      <h2>ظاهر</h2>
+      <label class="row">پالت
+        <select id="palette">
+          <option value="AETHER_CYAN">Aether Cyan</option>
+          <option value="NEBULA_VIOLET">Nebula Violet</option>
+          <option value="SOLAR_EMERALD">Solar Emerald</option>
+          <option value="CRIMSON_NOVA">Crimson Nova</option>
+          <option value="GOLD_HORIZON">Gold Horizon</option>
+          <option value="DYNAMIC_SYSTEM">Dynamic (fallback)</option>
+        </select>
+      </label>
+      <label class="row">تم
+        <select id="mode">
+          <option value="DARK">Dark</option>
+          <option value="PURE_AMOLED">Pure AMOLED</option>
+          <option value="LIGHT">Light</option>
+        </select>
+      </label>
+      <label class="row">زبان
+        <select id="lang">
+          <option value="fa">فارسی</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label class="row"><input type="checkbox" id="warp"> WARP فعال</label>
+      <label class="row"><input type="checkbox" id="onlyMode"> ONLY-MODE تنظیم روشن</label>
+      <label class="row"><input type="checkbox" id="onlyModeEngine"> موتور آن را اعمال کرده</label>
+    </section>
+
+    <section>
+      <h2>موتور</h2>
+      <div class="radios" id="enginePicker">
+        <label><input type="radio" name="engine" value="AETHER_TUNNEL" checked> Aether</label>
+        <label><input type="radio" name="engine" value="SHROUDLY_DIRECT"> Shroudly</label>
+        <label><input type="radio" name="engine" value="VLESS_ENGINE"> VLESS</label>
+      </div>
+    </section>
+
+    <p class="foot">این ابزار فقط برای دیدنِ چیدمان است. رفتار واقعی را نشان نمی‌دهد.</p>
+  </aside>
+
+  <!-- ================= PHONE ================= -->
+  <main class="phoneWrap">
+    <div class="phone" id="phone">
+
+      <!-- 1. header -->
+      <header class="hdr">
+        <div class="brand">
+          <span class="logo">◈</span>
+          <span class="brandName">Arena</span>
+        </div>
+        <div class="hdrRight">
+          <span class="pill geo" id="geoPill">🇩🇪 DE ▾</span>
+          <span class="pill lang" id="langToggle">EN</span>
+        </div>
+      </header>
+
+      <!-- 2. contextual banner (IP block) -->
+      <div class="banner" id="ctxBanner" hidden>
+        <div class="bannerTitle" id="bannerTitle">مسدودیت IP شناسایی شد</div>
+        <div class="bannerActions">
+          <button class="miniBtn" data-action="relay">زنجیره IP</button>
+          <button class="miniBtn" data-action="aether">Aether</button>
+        </div>
+      </div>
+
+      <!-- 3. orb -->
+      <div class="orbWrap">
+        <div class="orb" id="orb">
+          <div class="ring r1"></div>
+          <div class="ring r2"></div>
+          <div class="ring r3"></div>
+          <div class="core" id="orbCore">⏻</div>
+        </div>
+      </div>
+
+      <!-- status card -->
+      <section class="card statusCard">
+        <div class="statusHead">
+          <span class="dot" id="statusDot"></span>
+          <span class="statusTitle" id="statusTitle">آماده اتصال</span>
+        </div>
+
+        <div class="progressBar" id="progressBar" hidden>
+          <div class="progressFill" id="progressFill"></div>
+        </div>
+        <div class="barPct" id="barPct" hidden></div>
+
+        <div class="hintLine" id="hintLine" hidden></div>
+
+        <div class="recovery" id="recovery" hidden>
+          <div class="recoveryLabel" id="recoveryLabel">یا با موتور دیگری امتحان کنید:</div>
+          <div class="recoveryBtns" id="recoveryBtns"></div>
+        </div>
+
+        <div class="pills" id="statusPills"></div>
+      </section>
+
+      <!-- 4. dock card -->
+      <section class="card dockCard">
+        <div class="dockTop">
+          <div class="dockTitleRow">
+            <span class="dockIcon" id="dockIcon">◈</span>
+            <span class="dockTitle" id="dockTitle">Arena Auto</span>
+          </div>
+          <button class="switchBtn" id="switchBtn">تغییر ▾</button>
+        </div>
+        <div class="engineSeg" id="engineSeg">
+          <button class="segBtn" data-engine="AETHER_TUNNEL">Aether</button>
+          <button class="segBtn" data-engine="SHROUDLY_DIRECT">Shroudly</button>
+          <button class="segBtn" data-engine="VLESS_ENGINE">VLESS</button>
+        </div>
+      </section>
+
+      <!-- 5. telemetry card -->
+      <section class="card teleCard">
+        <div class="teleTop">
+          <div class="teleBox">
+            <div class="teleLabel">↓ دانلود</div>
+            <div class="teleValue" id="downSpeed">0 B/s</div>
+            <div class="teleSub">کل دریافتی: <span id="downTotal">0 B</span></div>
+          </div>
+          <div class="spark" id="spark"></div>
+          <div class="teleBox">
+            <div class="teleLabel">↑ آپلود</div>
+            <div class="teleValue" id="upSpeed">0 B/s</div>
+            <div class="teleSub">کل ارسالی: <span id="upTotal">0 B</span></div>
+          </div>
+        </div>
+        <div class="teleBottom">
+          <span class="exit" id="exitNode">🌐 خروجی آماده اتصال</span>
+          <span class="ping" id="ping">⚡ — ms</span>
+        </div>
+      </section>
+
+      <!-- 6. leak strip -->
+      <section class="leakStrip">
+        <span class="leakItem" id="leakDns">DNS ✓</span>
+        <span class="leakItem" id="leakV4">IPv4 ✓</span>
+        <span class="leakItem" id="leakV6">IPv6 ✓</span>
+        <button class="retest" id="retest">تست مجدد</button>
+      </section>
+
+    </div>
+    <div class="phoneLabel" id="phoneLabel">قط — Aether</div>
+  </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
