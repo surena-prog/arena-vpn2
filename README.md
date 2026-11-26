@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://github.com/surena-prog/arena-vpn/releases"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
-  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/متن%E2%80%8Cباز-100%25-22C55E?style=for-the-badge" alt="متن‌باز"/></a>
+  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/Open Source?style=for-the-badge" alt="متن‌باز"/></a>
   <a href="PRIVACY.md"><img src="https://img.shields.io/badge/لاگ-صفر-0F172A?style=for-the-badge" alt="بدون لاگ"/></a>
 </p>
 
@@ -17,7 +17,7 @@
   <a href="user-guide/fa/README.md">🇮🇷 فارسی — ۱۵ دقیقه تا وصل</a> &nbsp;·&nbsp;
   <a href="https://github.com/surena-prog/arena-vpn/releases">⬇️ دانلود APK</a> &nbsp;·&nbsp;
   <a href="#english">🇬🇧 English</a> &nbsp;·&nbsp;
-  <a href="https://t.me/arena_vpn">✈️ تلگرام</a>
+  <a href="https://t.me/">✈️ تلگرام</a>
 </p>
 
 > [!IMPORTANT]
@@ -26,7 +26,6 @@
 <img src="https://img.shields.io/github/downloads/surena-prog/arena-vpn/total?label=نصب‌ها&style=flat-square&color=6366f1" alt="نصب‌ها"/>
 <img src="https://img.shields.io/github/stars/surena-prog/arena-vpn?label=ستاره&style=flat-square" alt="ستاره"/>
 <img src="https://img.shields.io/badge/Android-10→15-22C55E?style=flat-square" alt="Android"/>
-<img src="https://img.shields.io/badge/حجم-~35MB-0EA5E9?style=flat-square" alt="حجم"/>
 
 </div>
 
