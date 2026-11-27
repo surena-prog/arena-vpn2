@@ -83,31 +83,67 @@ free -m >> "$log" 2>&1 || true
 config="$ANDROID_AVD_HOME/arena-art.avd/config.ini"
 sed -i '/^disk.dataPartition.size[[:space:]]*=/d' "$config"
 printf '\ndisk.dataPartition.size=2048M\n' >> "$config"
-echo '::notice::Booting emulator (bounded to 600 seconds)'
-# OOM fix, layer 2 (guest): 1536MB guest RAM made Android 13's lmkd SIGKILL the
-# shell-launched app_process verifier right after boot (adb prints "Killed", exit 137).
-# 2048MB is the standard CI guest; the host side that motivated the old 1536 reduction
-# is now absorbed by the swapfile added above.
-emulator -avd arena-art -port 5554 -no-window -noaudio -no-boot-anim -no-snapshot -no-metrics \
-  -gpu swiftshader_indirect -feature -Vulkan -accel on -cores 1 -memory 2048 -qemu -m 2048 > "$log" 2>&1 &
-pid=$!
-export ANDROID_SERIAL=emulator-5554
-deadline=$((SECONDS + 600))
-while true; do
-  if ! kill -0 "$pid" 2>/dev/null; then
-    status=0
-    wait "$pid" || status=$?
-    if [ "$status" = 137 ]; then
-      echo "::warning::Emulator killed by OOM (137) — host memory exceeded; host swap + reduced guest memory are already applied, see sdk-install.log/emulator.log"
+echo '::notice::Booting emulator (bounded to 600s first attempt + 2 retries)'
+# Boot resilience: emulator 37.x occasionally exits 1 right after its preflight
+# (disk/GPU checks pass, then a silent qemu/backend startup failure) with nothing
+# actionable in the log. Retry the launch with varied knobs instead of failing the
+# gate on one flaky start, and dump the log tail to the CONSOLE (annotations get
+# truncated) so a persistent failure stays diagnosable.
+boot_emulator() {
+  boot_cores="$1"
+  boot_mem="$2"
+  boot_deadline="$3"
+  rm -f "$log"
+  emulator -avd arena-art -port 5554 -no-window -noaudio -no-boot-anim -no-snapshot -no-metrics \
+    -gpu swiftshader_indirect -feature -Vulkan -accel on -cores "$boot_cores" -memory "$boot_mem" \
+    -qemu -m "$boot_mem" > "$log" 2>&1 &
+  pid=$!
+  attempt_deadline=$((SECONDS + boot_deadline))
+  while true; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid" 2>/dev/null || true
+      return 1
     fi
-    echo "::error::Emulator exited before boot (exit $status); see separate emulator.log"
-    exit 1
+    boot="$((timeout 10 adb shell getprop sys.boot_completed 2>/dev/null) | tr -d '\r' || true)"    [ "$boot" = "1" ] && return 0
+    if [ "$SECONDS" -ge "$attempt_deadline" ]; then
+      echo "::warning::Emulator boot attempt (cores=$boot_cores mem=$boot_mem) exceeded ${boot_deadline}s"
+      return 1
+    fi
+    sleep 3
+  done
+}
+dump_boot_failure() {
+  echo "::warning::Boot attempt $1 failed — last 80 lines of emulator.log follow"
+  tail -n 80 "$log" 2>/dev/null || true
+}
+kill_emulator() {
+  kill "${pid:-}" 2>/dev/null || true
+  wait "${pid:-}" 2>/dev/null || true
+  timeout 10 adb emu kill >/dev/null 2>&1 || true
+  timeout 5 pkill -f qemu-system >/dev/null 2>&1 || true
+  sleep 5
+}
+if boot_emulator 1 2048 600; then
+  echo '::notice::Emulator booted (cores=1, guest=2048M)'
+else
+  dump_boot_failure '1 (cores=1, guest=2048M)'
+  kill_emulator
+  if boot_emulator 2 2048 420; then
+    echo '::notice::Emulator booted on retry (cores=2, guest=2048M)'
+  else
+    dump_boot_failure '2 (cores=2, guest=2048M)'
+    kill_emulator
+    if boot_emulator 2 1536 420; then
+      echo '::notice::Emulator booted on retry (cores=2, guest=1536M)'
+    else
+      dump_boot_failure '3 (cores=2, guest=1536M)'
+      kill_emulator
+      echo '::error::Emulator failed to boot after 3 attempts; see emulator.log annotation/artifact'
+      exit 1
+    fi
   fi
-  boot="$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-  [ "$boot" = 1 ] && break
-  [ "$SECONDS" -lt "$deadline" ] || { echo '::error::Emulator boot exceeded 600 seconds'; exit 1; }
-  sleep 3
-done
+fi
+export ANDROID_SERIAL=emulator-5554
 # OOM fix, layer 3: boot_completed=1 does not mean lmkd pressure has settled — GMS keeps
 # warming for several seconds after the flag flips and that is exactly when it evicts a
 # freshly launched shell process. Give it a bounded settle window before the verifier runs.
