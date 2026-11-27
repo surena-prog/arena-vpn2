@@ -33,11 +33,36 @@ on:
         description: "Run pinned release-DEX root-cause experiment instead of JVM checks (no APK rebuild)"
         type: boolean
         default: false
+      reference_asset_id:
+        description: "verify_art: GitHub release asset ID for the reference APK"
+        type: string
+        required: false
+        default: ""
+      candidate_asset_id:
+        description: "verify_art: GitHub release asset ID for the candidate APK"
+        type: string
+        required: false
+        default: ""
+      reference_sha256:
+        description: "verify_art: SHA-256 checksum of the reference APK"
+        type: string
+        required: false
+        default: ""
+      candidate_sha256:
+        description: "verify_art: SHA-256 checksum of the candidate APK"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   # A push and its pull request are the same change: key on the branch, not the event, so the PR
   # run supersedes the push run instead of racing it.
-  group: quick-check-${{ github.head_ref || github.ref_name }}-${{ inputs.verify_art && 'art' || 'jvm' }}
+  # The ART/JVM split must be read out of `github.event.inputs`, NOT `inputs`: the `inputs` context
+  # is not bound while the top-level concurrency group is evaluated, so every `workflow_dispatch`
+  # of this workflow died with a 2-second `startup_failure` (runs 45795161623 / 45795232188).
+  # `github` is the only context that is always available here; `github.event.inputs.verify_art`
+  # is `"true"`/`"false"` on a dispatch and unset (-> "jvm") on push and pull_request.
+  group: quick-check-${{ github.head_ref || github.ref_name }}-${{ github.event.inputs.verify_art == 'true' && 'art' || 'jvm' }}
   cancel-in-progress: true
 
 jobs:
@@ -82,3 +107,8 @@ jobs:
   art-experiment:
     if: github.event_name == 'workflow_dispatch' && inputs.verify_art
     uses: ./.github/workflows/art-regression.yml
+    with:
+      reference_asset_id: ${{ inputs.reference_asset_id }}
+      candidate_asset_id: ${{ inputs.candidate_asset_id }}
+      reference_sha256: ${{ inputs.reference_sha256 }}
+      candidate_sha256: ${{ inputs.candidate_sha256 }}

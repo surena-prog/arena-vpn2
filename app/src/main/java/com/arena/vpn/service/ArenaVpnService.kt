@@ -1299,48 +1299,85 @@ class ArenaVpnService : VpnService() {
         immediateProcessKill: Boolean = false
     ) {
         val epochAtStop = processActivityEpoch.incrementAndGet()
-        sessionGeneration.incrementAndGet()
-        // Immediately abort any in-flight VLESS / Shroudly probe sockets BEFORE waiting on lifecycleMutex!
-        activeConnectScanCancelFlag.getAndSet(null)?.set(true)
-        inFlightVlessSession.getAndSet(null)?.let { runCatching { it.stop() } }
-        activeVlessSession?.abortOutboundProbes()
-        vlessCleanScanCancelFlag.set(true)
-        connectOrchestratorJob?.cancel()
-        connectOrchestratorJob = null
-        monitorJob?.cancel()
-        monitorJob = null
+        val genAtStop = sessionGeneration.incrementAndGet()
 
+        var supersededByNewerSession = false
         lifecycleMutex.withLock {
-            publishTelemetry(
-                currentTelemetry.copy(phase = TunnelPhase.DISCONNECTING),
-                forceWidgetUpdate = false
-            )
-            // BUG-2026-131: a throw from here used to leave the phase at DISCONNECTING
-            // for the lifetime of the process. `isConnectedOrConnecting` is false for
-            // that phase, so the UI showed a stopped tunnel, but `isActiveOrTransitioning`
-            // is true — so `isTunnelBusyOrActive()` stayed true, the idle reaper never
-            // ran, and the next connect was refused by the busy guard. Disconnect is the
-            // one path that must always finish: swallow the teardown failure, log it, and
-            // still publish DISCONNECTED.
-            runCatching { stopTunnelResourcesOnly(closeTun = true) }
-                .onFailure {
+            // Disconnect→connect race: between the user tapping disconnect and this coroutine
+            // being granted the lifecycle mutex, a newer ACTION_CONNECT / ACTION_RECONNECT may
+            // have bumped the session generation and launched a fresh orchestrator. Tearing down
+            // here would kill that fresh session (its engines, its tun) and stopSelf() the
+            // service out from under it — the user's next connect then fails with a network
+            // error in every engine even though the physical link is fine. The generation is
+            // the ownership token: if it moved on, this stop is obsolete and the newer session
+            // owns the lifecycle now. (BUG-2026-262)
+            if (sessionGeneration.get() != genAtStop) {
+                supersededByNewerSession = true
+                ShroudlyLogBuffer.append(
+                    "INFO",
+                    "[VPN-Safe] Disconnect superseded by a newer connect session " +
+                        "(gen $genAtStop -> ${sessionGeneration.get()}); skipping teardown"
+                )
+            } else {
+                // Abort in-flight probe sockets and cancel the orchestrator this stop owns.
+                // These used to run before waiting on the mutex, which is also how a stale stop
+                // could cancel a newer session's orchestrator (the field is reassigned by every
+                // connect): under the ownership guard they can only ever hit this generation.
+                activeConnectScanCancelFlag.getAndSet(null)?.set(true)
+                inFlightVlessSession.getAndSet(null)?.let { runCatching { it.stop() } }
+                activeVlessSession?.abortOutboundProbes()
+                vlessCleanScanCancelFlag.set(true)
+                connectOrchestratorJob?.cancel()
+                connectOrchestratorJob = null
+                monitorJob?.cancel()
+                monitorJob = null
+
+                publishTelemetry(
+                    currentTelemetry.copy(phase = TunnelPhase.DISCONNECTING),
+                    forceWidgetUpdate = false
+                )
+                // BUG-2026-131: a throw from here used to leave the phase at DISCONNECTING
+                // for the lifetime of the process. `isConnectedOrConnecting` is false for
+                // that phase, so the UI showed a stopped tunnel, but `isActiveOrTransitioning`
+                // is true — so `isTunnelBusyOrActive()` stayed true, the idle reaper never
+                // ran, and the next connect was refused by the busy guard. Disconnect is the
+                // one path that must always finish: swallow the teardown failure, log it, and
+                // still publish DISCONNECTED.
+                runCatching { stopTunnelResourcesOnly(closeTun = true) }
+                    .onFailure {
+                        ShroudlyLogBuffer.append(
+                            "WARN",
+                            "[VPN-Safe] Resource teardown failed during disconnect: " +
+                                "${it.javaClass.simpleName}: ${it.message}"
+                        )
+                    }
+                activeNetworkHash = ""
+                activeNetworkLabel = ""
+                // Second ownership check: the teardown above can take seconds (engine joins,
+                // hev stop). A connect that arrived while it ran bumped the generation; that
+                // session owns the phases now, so this stop must neither publish DISCONNECTED
+                // over it nor stopSelf() the service out from under its orchestrator.
+                if (sessionGeneration.get() != genAtStop) {
+                    supersededByNewerSession = true
                     ShroudlyLogBuffer.append(
-                        "WARN",
-                        "[VPN-Safe] Resource teardown failed during disconnect: " +
-                            "${it.javaClass.simpleName}: ${it.message}"
+                        "INFO",
+                        "[VPN-Safe] Connect arrived during disconnect teardown " +
+                            "(gen $genAtStop -> ${sessionGeneration.get()}); leaving phase to the new session"
                     )
+                } else {
+                    publishTelemetry(
+                        RuntimeTelemetry(phase = TunnelPhase.DISCONNECTED),
+                        forceWidgetUpdate = true
+                    )
+                    runCatching { stopForegroundCompat() }
+                    runCatching { stopSelf() }
                 }
-            activeNetworkHash = ""
-            activeNetworkLabel = ""
-            publishTelemetry(
-                RuntimeTelemetry(phase = TunnelPhase.DISCONNECTED),
-                forceWidgetUpdate = true
-            )
-            runCatching { stopForegroundCompat() }
-            runCatching { stopSelf() }
+            }
         }
 
-        if (recycleProcess && activeBackgroundOps <= 0) {
+        // A superseded stop must not arm the idle process reaper either: the newer session is
+        // busy connecting, and `processActivityEpoch` has moved on anyway.
+        if (!supersededByNewerSession && recycleProcess && activeBackgroundOps <= 0) {
             val graceMs = if (immediateProcessKill) 350L else IDLE_PROCESS_WARM_GRACE_MS
             scheduleIdleProcessReaper(expectedEpoch = epochAtStop, delayMs = graceMs)
         }

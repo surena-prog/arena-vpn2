@@ -325,6 +325,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
             stopHevTunnelVerified("tun-rebuild")
             currentHevSocksPort = -1
             currentHevTcpOnly = false
+            currentHevAuthSig = ""
             runCatching { pfd?.close() }
             tunPfd = null
             pfd = null
@@ -380,6 +381,11 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
         }
         currentHevSocksPort = socksPort
         currentHevTcpOnly = !udpRelay
+        // Keep the auth signature in lockstep with the Aether path (`ensureTunAndHevConfigured`):
+        // it consults `needsHevRestart(port, tcpOnly, authSig)`, so a stale value left behind by
+        // this Shroudly start could convince a later Aether switch that HEV already serves the
+        // right SOCKS credentials and skip a mandatory restart.
+        currentHevAuthSig = socksAuth?.let { "${it.user}:${it.pass}" } ?: ""
     }
 
     /**
@@ -424,6 +430,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
             stopHevTunnelVerified("tun-rebuild")
             currentHevSocksPort = -1
             currentHevTcpOnly = false
+            currentHevAuthSig = ""
             runCatching { pfd?.close() }
             tunPfd = null
             pfd = null
@@ -489,6 +496,10 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
         }
         currentHevSocksPort = socksPort
         currentHevTcpOnly = false
+        // Same lockstep requirement as the Shroudly start above: `needsHevRestart` in the
+        // Aether path compares this signature, so leaving the previous engine's value here
+        // could make an engine switch skip restarting HEV with the new SOCKS credentials.
+        currentHevAuthSig = socksAuth?.let { "${it.user}:${it.pass}" } ?: ""
     }
 
 internal data class ConnectedAetherBridge(
