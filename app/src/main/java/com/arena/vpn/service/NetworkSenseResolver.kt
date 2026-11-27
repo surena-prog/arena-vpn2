@@ -4,6 +4,7 @@ import android.content.Context
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.NetworkSenseSnapshot
 import com.arena.vpn.model.PersistedStore
+import com.arena.vpn.model.SenseIpVerdict
 import com.arena.vpn.shroudly.ShroudlyLogBuffer
 import java.net.DatagramSocket
 import java.net.Socket
