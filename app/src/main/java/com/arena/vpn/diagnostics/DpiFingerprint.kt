@@ -338,7 +338,11 @@ object DpiFingerprintBuilder {
         val totCut = (a.totalCut + b.totalCut).coerceAtMost(totProbed)
         val sniRate = if (totProbed > 0) totBlocked.toFloat() / totProbed.toFloat() else 0f
 
-        val capDetected = totCut >= 2 || (totCut == 1 && sniRate >= 0.3f)
+        // Single-cut cap heuristic must match the direct builders (fromBlockCheck /
+        // fromEngineEvents use 0.5f). With 0.3f here, merging two cap-free observations could
+        // newly set byteCapDetected and flip closestProfile to a capped carrier profile that
+        // neither source fingerprint claimed.
+        val capDetected = totCut >= 2 || (totCut == 1 && sniRate >= 0.5f)
         val capBytes: Int? = when {
             !capDetected -> null
             listOfNotNull(a.byteCapBytes, b.byteCapBytes).maxOrNull() != null -> listOfNotNull(a.byteCapBytes, b.byteCapBytes).maxOrNull()
