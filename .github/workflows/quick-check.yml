@@ -37,7 +37,12 @@ on:
 concurrency:
   # A push and its pull request are the same change: key on the branch, not the event, so the PR
   # run supersedes the push run instead of racing it.
-  group: quick-check-${{ github.head_ref || github.ref_name }}-${{ inputs.verify_art && 'art' || 'jvm' }}
+  # The ART/JVM split must be read out of `github.event.inputs`, NOT `inputs`: the `inputs` context
+  # is not bound while the top-level concurrency group is evaluated, so every `workflow_dispatch`
+  # of this workflow died with a 2-second `startup_failure` (runs 45795161623 / 45795232188).
+  # `github` is the only context that is always available here; `github.event.inputs.verify_art`
+  # is `"true"`/`"false"` on a dispatch and unset (-> "jvm") on push and pull_request.
+  group: quick-check-${{ github.head_ref || github.ref_name }}-${{ github.event.inputs.verify_art == 'true' && 'art' || 'jvm' }}
   cancel-in-progress: true
 
 jobs:
