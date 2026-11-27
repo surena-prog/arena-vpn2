@@ -127,14 +127,28 @@ object ConnectBudgets {
         /** Where this path is, for the failure message. */
         val site: String
     ) {
-        /** `ArenaVpnService:2669`, `runPreparedTunnelCascade`: the number runs unchanged. */
-        MAIN_CASCADE(0L, Long.MAX_VALUE, "ArenaVpnService:2669 runPreparedTunnelCascade"),
-
-        /** `ArenaVpnService:5251`, `startAetherBridgeLeg`: the number runs unchanged. */
-        BRIDGE_LEG(0L, Long.MAX_VALUE, "ArenaVpnService:5251 startAetherBridgeLeg"),
+        /**
+         * `TunnelCascadeOrchestrator.runPreparedTunnelCascadeInternal` (entered from
+         * `ArenaVpnService.runPreparedTunnelCascade`): the number runs unchanged.
+         */
+        MAIN_CASCADE(
+            0L,
+            Long.MAX_VALUE,
+            "TunnelCascadeOrchestrator.runPreparedTunnelCascadeInternal (via ArenaVpnService.runPreparedTunnelCascade)"
+        ),
 
         /**
-         * `ArenaVpnService:5175`, inside the `GEPH_ONLY` branch of `startAetherBridgeLeg`.
+         * `AetherBridgeOrchestrator.startAetherBridgeLegInternal` (entered from
+         * `ArenaVpnService.startAetherBridgeLeg`): the number runs unchanged.
+         */
+        BRIDGE_LEG(
+            0L,
+            Long.MAX_VALUE,
+            "AetherBridgeOrchestrator.startAetherBridgeLegInternal (via ArenaVpnService.startAetherBridgeLeg)"
+        ),
+
+        /**
+         * `AetherBridgeOrchestrator.startAetherBridgeLegInternal`, inside the `GEPH_ONLY` branch.
          *
          * The clamp is `coerceIn(15_000, 50_000)` -- both ends. **Neither end has ever fired, and
          * that is the finding.** The only steps that can reach it are the `GEPH_ONLY` entries of
@@ -145,10 +159,15 @@ object ConnectBudgets {
          * because the dearest is 36 000 too. The clamp is a guard against a future edit, not a
          * rewrite of anything that exists today.
          */
-        SHROUDLY_CARRIER(15_000L, 50_000L, "ArenaVpnService:5175"),
+        SHROUDLY_CARRIER(
+            15_000L,
+            50_000L,
+            "AetherBridgeOrchestrator.startAetherBridgeLegInternal (GEPH_ONLY branch)"
+        ),
 
         /**
-         * `ArenaVpnService:2376`, inside the `GEPH_ONLY` branch of `runPreparedTunnelCascade`.
+         * `TunnelCascadeOrchestrator.runPreparedTunnelCascadeInternal`, inside the `GEPH_ONLY`
+         * branch.
          *
          * Clamp is `coerceIn(25_000, 60_000)`. This is the **only** clamp in the tree that
          * rewrites a declared value today, and it does so exactly once:
@@ -162,10 +181,20 @@ object ConnectBudgets {
          * but the *declaration* should say 25 000 so the number and the behaviour agree. That is
          * a planner edit, not a clamp edit, and it is left for the planner's own review.
          */
-        GEPH_ONLY_CARRIER(25_000L, 60_000L, "ArenaVpnService:2376"),
+        GEPH_ONLY_CARRIER(
+            25_000L,
+            60_000L,
+            "TunnelCascadeOrchestrator.runPreparedTunnelCascadeInternal (GEPH_ONLY branch)"
+        ),
 
-        /** `ArenaVpnService:8126`: a ceiling, on the scanner's temporary Aether only. */
-        SCANNER_TEMP_AETHER(0L, 22_000L, "ArenaVpnService:8126")
+        /**
+         * `ArenaVpnService.startSilentTempAetherForScanner`: a ceiling, on the scanner's
+         * temporary Aether only. The clamp lives in `VlessScanBudget.initialBudgetMs`, which is
+         * `minOf(declared, CAP_MS)` with `CAP_MS = 24_000` -- so the scanner grants at most 24 s
+         * (its `deadlineAfterExtension` can then buy `EXTENSION_MS = 18_000` more, still bounded
+         * by the declaration and `initial + EXTENSION_MS`).
+         */
+        SCANNER_TEMP_AETHER(0L, 24_000L, "ArenaVpnService.startSilentTempAetherForScanner (via VlessScanBudget.initialBudgetMs)")
     }
 
     /** What a path does to a declared budget. */
