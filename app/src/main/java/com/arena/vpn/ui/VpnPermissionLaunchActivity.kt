@@ -101,7 +101,12 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
                 connectOrRequestConsent(
                     profileId = resolvedProfileId,
                     engineMode = resolvedEngine,
-                    isReconnect = false
+                    // ArenaIpc hands off `triggerReconnect` / `triggerSwitchToAetherTunnel` /
+                    // `triggerChainShroudlyExit` through this trampoline when VPN consent is
+                    // still missing. Those paths are keep-TUN reconnects, so after the consent
+                    // dialog completes them as reconnects instead of a full `ACTION_CONNECT`
+                    // rebuild.
+                    isReconnect = incoming?.getBooleanExtra(ArenaIpc.EXTRA_IS_RECONNECT, false) ?: false
                 )
             }
         }
