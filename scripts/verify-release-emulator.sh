@@ -20,6 +20,10 @@ pid=''
 cleanup() {
   status=$?
   timeout 10 adb logcat -d > app/build/reports/art/logcat.txt 2>&1 || true
+  if [ -n "${SWAP_FILE:-}" ]; then
+    sudo swapoff "${SWAP_FILE}" 2>/dev/null || true
+    sudo rm -f "${SWAP_FILE}" 2>/dev/null || true
+  fi
   if [ "$status" -ne 0 ]; then
     python3 - <<'PY'
 from pathlib import Path
@@ -57,24 +61,29 @@ ensure_host_swap() {
   need_kb=$((4 * 1024 * 1024))
   have_kb="$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)"
   if [ "${have_kb:-0}" -ge "$need_kb" ]; then return 0; fi
-  free_mb="$(df -Pm "${RUNNER_TEMP:-/tmp}" 2>/dev/null | awk 'NR==2{print $4}')"
-  if [ "${free_mb:-0}" -lt 6000 ]; then
-    echo "::warning::Only ${free_mb:-0}MB free disk; not adding host swap"
-    return 0
-  fi
-  sf="${RUNNER_TEMP:-/tmp}/arena-ci-swapfile"
-  if ! sudo -n true 2>/dev/null; then
-    echo '::warning::No passwordless sudo; cannot add host swap'
-    return 0
-  fi
-  sudo swapoff "$sf" 2>/dev/null || true
-  sudo rm -f "$sf"
-  if sudo fallocate -l 4096M "$sf" && sudo chmod 600 "$sf" && sudo mkswap -q "$sf" && sudo swapon "$sf"; then
-    echo "::notice::Added 4096M host swap (SwapTotal was ${have_kb}KB)"
-  else
-    echo '::warning::Host swap setup failed; continuing without it'
-  fi
+  # Prefer /mnt: GH runners give it ~65GB, while RUNNER_TEMP lives on the same
+  # ~14GB volume the SDK, gradle caches and the AVD userdata need — a 4G swapfile
+  # there starved the emulator's userdata creation ("need 7372.80 MB"). /mnt
+  # absorbs the swap without touching that budget.
+  for cand in /mnt "${RUNNER_TEMP:-/tmp}"; do
+    free_mb="$(df -Pm "$cand" 2>/dev/null | awk 'NR==2{print $4}')"
+    if [ "${free_mb:-0}" -lt 5000 ]; then continue; fi
+    if ! sudo -n true 2>/dev/null; then
+      echo '::warning::No passwordless sudo; cannot add host swap'
+      return 0
+    fi
+    sf="$cand/arena-ci-swapfile"
+    sudo swapoff "$sf" 2>/dev/null || true
+    sudo rm -f "$sf"
+    if sudo fallocate -l 4096M "$sf" && sudo chmod 600 "$sf" && sudo mkswap -q "$sf" && sudo swapon "$sf"; then
+      SWAP_FILE="$sf"
+      echo "::notice::Added 4096M host swap on $sf (SwapTotal was ${have_kb}KB)"
+      return 0
+    fi
+  done
+  echo '::warning::Host swap setup failed; continuing without it'
 }
+SWAP_FILE=''
 ensure_host_swap
 free -m >> "$log" 2>&1 || true
 
@@ -94,8 +103,12 @@ boot_emulator() {
   boot_mem="$2"
   boot_deadline="$3"
   rm -f "$log"
+  # -partition-size overrides the image's 6G data partition directly on the CLI
+  # (the config.ini edit proved unreliable); 2G is plenty for a link-only test
+  # and cuts the userdata creation requirement ~4.1GB.
   emulator -avd arena-art -port 5554 -no-window -noaudio -no-boot-anim -no-snapshot -no-metrics \
     -gpu swiftshader_indirect -feature -Vulkan -accel on -cores "$boot_cores" -memory "$boot_mem" \
+    -partition-size 2048 \
     -qemu -m "$boot_mem" > "$log" 2>&1 &
   pid=$!
   attempt_deadline=$((SECONDS + boot_deadline))
