@@ -1353,12 +1353,25 @@ class ArenaVpnService : VpnService() {
                     }
                 activeNetworkHash = ""
                 activeNetworkLabel = ""
-                publishTelemetry(
-                    RuntimeTelemetry(phase = TunnelPhase.DISCONNECTED),
-                    forceWidgetUpdate = true
-                )
-                runCatching { stopForegroundCompat() }
-                runCatching { stopSelf() }
+                // Second ownership check: the teardown above can take seconds (engine joins,
+                // hev stop). A connect that arrived while it ran bumped the generation; that
+                // session owns the phases now, so this stop must neither publish DISCONNECTED
+                // over it nor stopSelf() the service out from under its orchestrator.
+                if (sessionGeneration.get() != genAtStop) {
+                    supersededByNewerSession = true
+                    ShroudlyLogBuffer.append(
+                        "INFO",
+                        "[VPN-Safe] Connect arrived during disconnect teardown " +
+                            "(gen $genAtStop -> ${sessionGeneration.get()}); leaving phase to the new session"
+                    )
+                } else {
+                    publishTelemetry(
+                        RuntimeTelemetry(phase = TunnelPhase.DISCONNECTED),
+                        forceWidgetUpdate = true
+                    )
+                    runCatching { stopForegroundCompat() }
+                    runCatching { stopSelf() }
+                }
             }
         }
 
