@@ -104,7 +104,8 @@ boot_emulator() {
       wait "$pid" 2>/dev/null || true
       return 1
     fi
-    boot="$((timeout 10 adb shell getprop sys.boot_completed 2>/dev/null) | tr -d '\r' || true)"    [ "$boot" = "1" ] && return 0
+    boot="$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+    [ "$boot" = "1" ] && return 0
     if [ "$SECONDS" -ge "$attempt_deadline" ]; then
       echo "::warning::Emulator boot attempt (cores=$boot_cores mem=$boot_mem) exceeded ${boot_deadline}s"
       return 1
