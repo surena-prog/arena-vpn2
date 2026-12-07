@@ -4,10 +4,10 @@ package com.arena.vpn.data
  * What to do when the cross-process file lock cannot be taken (`BUG-2026-049`).
  *
  * `withCrossProcessLock()` used to fall through to the block **without any lock** whenever the lock
- * file could not be opened or `FileChannel.lock()` threw — silently, and for every caller. For a
- * read that is survivable (writes go through an atomic rename, so a reader sees either the old or
- * the new file). For a write it is not: two processes could interleave a read-modify-write and one
- * of them would disappear.
+ * file could not be opened or `FileChannel.tryLock()` did not grant a lease — silently,
+ * and for every caller. For a read that is survivable (writes go through an atomic rename, so a
+ * reader sees either the old or new file). For a write, that is not safe: two processes could
+ * interleave a read-modify-write and one update would disappear.
  *
  * The policy splits by direction instead of pretending one answer fits both:
  *

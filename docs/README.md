@@ -29,6 +29,7 @@ It helps contributors understand the main subsystems, locate relevant files, and
 | **[`validation/master-field-test-checklist-fa.md`](validation/master-field-test-checklist-fa.md)** | **Living Master Field-Test & Acceptance Ledger (Persian)**: categorized real-device test checklist (`FT-SH-*`, `FT-SC-*`, `FT-VL-*`, `FT-RS-*`, `FT-AE-*`, `FT-UI-*`, and reserved `FT-NEXT-*` slots for `Flight-Recorder v2`, `Smart Network Sense`, `HYBRID_SMART`, `VLESS ECH`, `Rust Core`, and `Central Smart Auto`) with ISP tags, pass criteria, and session history log. |
 | **[`validation/vless-udp-device-test-report.md`](validation/vless-udp-device-test-report.md)** | **Physical-device and hosted-server UDP checklist**: ADB evidence commands, legacy/persistent UDP v2 matrix, roaming/idle/churn measurements, DNS/MTU/memory tables, explicit TLS and Cloudflare Worker caveats, and release sign-off template. |
 | **[`architecture/dns-tun-traffic-path-map.md`](architecture/dns-tun-traffic-path-map.md)** | **Shared TUN / DNS / MTU / QUIC map across all engines**: `mapdns` semantics verified against upstream `hev-socks5-tunnel` (A-only, synthetic `TTL=1`, no upstream resolver), per-engine resolver vantage (`Aether` exit-side `--dns`, `Shroudly` Multi-Race DoH, `VLESS` server-side), MTU and QUIC policy tables, the real effect matrix of the HD streaming toggle, `OBS-01..10` observations, and the device test plan (`T0..T7`). Source-derived only — no device capture, no confirmed defect. |
+| **[`architecture/project-rewrite-plan.md`](architecture/project-rewrite-plan.md)** | Compatibility-first modernization plan covering persistence, repositories, VPN lifecycle, native protocols, UI/localization, and per-stage validation gates. |
 | **[`../roadmap/README.md`](../roadmap/README.md)** | Phased roadmap (`P1-01` .. `SH-04.1` .. `VL-05` .. `UI-03` .. `P3-04` .. `GP-03.2` in Persian with exact technical file/FFI references), covering smart auto-pilot, clean-IP scanning, Shroudly anti-DPI, standalone VLESS-WS, Geph5 lifeline, Cosmic Aurora / Obsidian Halo UX, and tunnel resilience. |
 | **[`images/README.md`](images/README.md)** | Screenshot placeholders for `README.md` hero row (`home.png`, `profiles.png`, `editor.png`, `global.png`). |
 
@@ -84,12 +85,19 @@ Arena-vpn/
 │       │   │       │   ├── ArenaNative.kt                # JNI external declarations for libarena_jni.so (43 externs)
 │       │   │       │   └── AetherCommandBuilder.kt       # Profile/Settings -> CLI args (112 flags), hev YAML & aether:// URIs
 │       │   │       ├── data/
-│       │   │       │   ├── ArenaRepository.kt            # Atomic multi-process JSON persistence & starter presets
+│       │   │       │   ├── ArenaRepository.kt            # Multi-process JSON persistence & starter presets
+│       │   │       │   ├── AtomicFileWriter.kt           # Shared staged writes, fsync and safe target replacement
+│       │   │       │   ├── CrossProcessFileLock.kt       # Bounded JVM + OS lock lease shared by both JSON stores
 │       │   │       │   ├── NetworkCacheStore.kt          # Per-ISP (Wi-Fi / MCC+MNC) clean endpoint & RTT cache
+│       │   │       │   ├── NetworkFingerprintPolicy.kt   # Pure, length-prefixed physical-link fingerprinting
+│       │   │       │   ├── PhysicalNetworkResolver.kt    # Android connectivity adapter & route identity inputs
+│       │   │       │   ├── PhysicalNetworkSelectionPolicy.kt # Pure, validated/transport-scored stable route ranking
 │       │   │       │   ├── ProfileSubscription.kt        # Subscription parser (SOCKS 127.0.0.1:1819, Ed25519)
 │       │   │       │   ├── StoreCipher.kt                # AES-GCM AndroidKeyStore ENC:v1: encryption
 │       │   │       │   ├── SubscriptionUpdater.kt        # Auto-refresh of profileSubscriptions inside TUN
-│       │   │       │   └── Store*.kt                     # StoreLockPolicy / StoreMergePolicy (dual FileChannel)
+│       │   │       │   ├── StarterProfileFactory.kt      # Pure built-in profile and settings defaults
+│       │   │       │   ├── StoreMigrationPolicy.kt       # Pure, idempotent starter-profile migrations
+│       │   │       │   └── Store*.kt                     # Lock failure policy, JSON merge policy & conflict rules
 │       │   │       ├── diagnostics/
 │       │   │       │   ├── ArenaDiagnostics.kt           # System health + HealthPing 1-RTT Keep-Alive
 │       │   │       │   ├── ArenaFlightRecorder.kt        # Structured STAGE/RTT telemetry logger

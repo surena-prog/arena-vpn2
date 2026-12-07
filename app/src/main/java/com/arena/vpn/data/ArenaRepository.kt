@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.res.Resources
-import android.os.Process
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyLogBuffer
@@ -13,9 +12,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
-import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.nio.channels.FileLock
 import java.util.Locale
 
 /**
@@ -23,8 +19,8 @@ import java.util.Locale
  * AppWidgets, Quick Settings Tile, and the `:vpn` background process.
  *
  * Hardened in `FIX-02` (`BUG-2026-005`, `BUG-2026-008`, `BUG-2026-012`):
- * - Combines JVM synchronization with OS `FileChannel.lock()` across `main` and `:vpn`.
- * - Includes `Process.myPid()` + thread ID in `.tmp` staging files and `fsync`s before rename.
+ * - Combines JVM synchronization with bounded OS `FileChannel.tryLock()` across `main` and `:vpn`.
+ * - Writes through a unique same-directory staging file, syncs it, then safely replaces the target.
  * - Maintains `arena_store_v1.json.bak` on every valid write and self-heals from `.bak` on parse errors
  *   instead of resetting user profiles/configs to factory defaults.
  * - Reconciles ghost `CONNECTED` / `STARTING` states in `arena_runtime_v1.json` if `:vpn` died or APK updated.
@@ -68,7 +64,7 @@ object ArenaRepository {
      * transient filesystem hiccup, and every write goes through an atomic rename, so the file is
      * always either the old or the new version. The lockless read is logged, never silent.
      */
-    private inline fun <T> withCrossProcessLock(
+    private fun <T> withCrossProcessLock(
         jvmMonitor: Any,
         lockFile: File,
         block: () -> T
@@ -86,37 +82,11 @@ object ArenaRepository {
      * which let the UI and the `:vpn` process interleave a read-modify-write and lose one of the
      * two updates (`BUG-2026-049`).
      */
-    private inline fun <T> withCrossProcessLockStrict(
+    private fun <T> withCrossProcessLockStrict(
         jvmMonitor: Any,
         lockFile: File,
         block: () -> T
-    ): T? = synchronized(jvmMonitor) {
-        lockFile.parentFile?.mkdirs()
-        var attempt = 0
-        var held: RandomAccessFile? = null
-        var lock: FileLock? = null
-        while (lock == null) {
-            attempt++
-            val opened = runCatching { RandomAccessFile(lockFile, "rw") }.getOrNull()
-            if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
-                if (acquired != null) {
-                    held = opened
-                    lock = acquired
-                    break
-                }
-                runCatching { opened.close() }
-            }
-            if (!StoreLockPolicy.shouldRetry(attempt)) return@synchronized null
-            runCatching { Thread.sleep(StoreLockPolicy.RETRY_DELAY_MS) }
-        }
-        try {
-            block()
-        } finally {
-            runCatching { lock?.release() }
-            runCatching { held?.close() }
-        }
-    }
+    ): T? = CrossProcessFileLocks.withLock(jvmMonitor, lockFile, block)
 
     /**
      * Pure locale tag evaluator used strictly once on initial app installation:
@@ -176,111 +146,11 @@ object ArenaRepository {
         filesDir: File,
         store: PersistedStore
     ): PersistedStore {
-        var updated = store
-        var dirty = false
-        // `profileSubscriptions` / `automationEnabled` / `automationSecretPin` used to be "consumed"
-        // here by three lines that read them into discarded locals purely to satisfy the contract
-        // gate. Their real consumers are ProfilesScreen/SubscriptionUpdater and
-        // ArenaAutomationReceiver; the gate now rejects a write-only reference, so the shackles are
-        // gone and a future field with no reader fails the check instead of passing it.
-
-        if (!updated.settings.languageInitialized) {
-            updated = updated.copy(settings = updated.settings.copy(languageInitialized = true))
-            dirty = true
+        val migration = StoreMigrationPolicy.migrate(store) { language ->
+            StarterProfileFactory.createGephLifelinePreset(language)
         }
-
-        // Non-destructively append Geph5 Lifeline starter preset on upgrades that still use starter presets,
-        // without changing activeProfileId or polluting custom-only profile stores.
-        val hasStarterPresets = updated.profiles.any { it.id.startsWith("preset-") }
-        val hasGephProfile = updated.profiles.any {
-            it.id == "preset-geph5-lifeline" || it.protocol == AetherProtocol.GEPH_ONLY
-        }
-        if (hasStarterPresets && !hasGephProfile) {
-            updated = updated.copy(
-                profiles = updated.profiles + createGephLifelinePreset(updated.settings.language)
-            )
-            dirty = true
-        }
-
-        // One-time non-destructive upgrade: switch built-in `preset-*` Aether profiles from
-        // legacy factory `IPV4` to `IpStackMode.AUTO` (`Auto-Sense`) and replace `POST_QUANTUM`
-        // on `preset-masque-h3` so first-run WARP API TLS enrollment never fragments into 150+ pieces.
-        if (!updated.settings.starterPresetsMigratedToAutoIp) {
-            val migratedProfiles = updated.profiles.map { prof ->
-                if (prof.id.startsWith("preset-") && !prof.protocol.usesStandaloneOverlay) {
-                    var nextProf = if (prof.ipStack == IpStackMode.IPV4) {
-                        prof.copy(ipStack = IpStackMode.AUTO)
-                    } else {
-                        prof
-                    }
-                    if (nextProf.id == "preset-masque-h3" && nextProf.tlsPreset == TlsFingerprintPreset.POST_QUANTUM) {
-                        nextProf = nextProf.copy(tlsPreset = TlsFingerprintPreset.CHROME_DEFAULT)
-                    }
-                    nextProf
-                } else {
-                    prof
-                }
-            }
-            updated = updated.copy(
-                profiles = migratedProfiles,
-                settings = updated.settings.copy(starterPresetsMigratedToAutoIp = true)
-            )
-            dirty = true
-        }
-
-        // One-time non-destructive upgrade: `preset-tor-bridges` ("Tor with Auto obfs4 Bridges")
-        // starts Pluggable Transport bridges immediately (`FORCED_BRIDGES`) with `IpStackMode.AUTO`
-        // so censored networks never waste startup budget probing unbridged Tor directory guards.
-        if (!updated.settings.starterTorPresetMigratedToForcedBridges) {
-            val migratedTorProfiles = updated.profiles.map { prof ->
-                if (prof.id == "preset-tor-bridges" && prof.protocol == AetherProtocol.TOR_ONLY) {
-                    var nextProf = prof
-                    if (nextProf.torBridgeMode == TorBridgeMode.AUTO) {
-                        nextProf = nextProf.copy(torBridgeMode = TorBridgeMode.FORCED_BRIDGES)
-                    }
-                    if (nextProf.ipStack == IpStackMode.IPV4) {
-                        nextProf = nextProf.copy(ipStack = IpStackMode.AUTO)
-                    }
-                    nextProf
-                } else {
-                    prof
-                }
-            }
-            updated = updated.copy(
-                profiles = migratedTorProfiles,
-                settings = updated.settings.copy(starterTorPresetMigratedToForcedBridges = true)
-            )
-            dirty = true
-        }
-
-        // One-time non-destructive upgrade:
-        // 1. Clear legacy `exitLocSpec = "!IR,RU"` on starter `preset-gool` because Cloudflare `/cdn-cgi/trace`
-        //    reports account registration country `loc=IR` even when `warp=on` exits via DXB/FRA/AMS, which
-        //    previously triggered self-rejection across all Gool and single-hop WARP fallback steps.
-        // 2. Ensure starter `preset-psiphon-rev` & `preset-tor-bridges` carry generous `startupSecs` budgets.
-        if (!updated.settings.starterGoolAndOverlayBudgetsMigrated) {
-            val migratedProfiles = updated.profiles.map { prof ->
-                when {
-                    prof.id == "preset-gool" && prof.exitLocSpec == "!IR,RU" ->
-                        prof.copy(exitLocSpec = "")
-                    prof.id == "preset-psiphon-rev" && prof.startupSecs < 42 ->
-                        prof.copy(startupSecs = 42)
-                    prof.id == "preset-tor-bridges" && prof.startupSecs < 55 ->
-                        prof.copy(startupSecs = 55)
-                    else -> prof
-                }
-            }
-            updated = updated.copy(
-                profiles = migratedProfiles,
-                settings = updated.settings.copy(starterGoolAndOverlayBudgetsMigrated = true)
-            )
-            dirty = true
-        }
-
-        if (dirty) {
-            saveStoreUnlocked(filesDir, updated)
-        }
-        return updated
+        if (migration.changed) saveStoreUnlocked(filesDir, migration.store)
+        return migration.store
     }
 
     private fun loadStoreUnlocked(
@@ -513,30 +383,8 @@ object ArenaRepository {
         }
     }
 
-    private fun currentPidSafe(): Int =
-        runCatching { Process.myPid() }.getOrDefault(0)
-
-    private fun atomicWrite(target: File, content: String): Boolean = runCatching {
-        target.parentFile?.mkdirs()
-        val pid = currentPidSafe()
-        val tid = Thread.currentThread().id
-        val tmp = File(target.parentFile, ".${target.name}.${pid}.${tid}.tmp")
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        FileOutputStream(tmp).use { fos ->
-            fos.write(bytes)
-            fos.flush()
-            runCatching { fos.fd.sync() }
-        }
-        if (!tmp.renameTo(target)) {
-            FileOutputStream(target).use { fos ->
-                fos.write(bytes)
-                fos.flush()
-                runCatching { fos.fd.sync() }
-            }
-            tmp.delete()
-        }
-        true
-    }.getOrDefault(false)
+    private fun atomicWrite(target: File, content: String): Boolean =
+        AtomicFiles.writeUtf8(target, content)
 
     fun resolveActiveProfile(store: PersistedStore): ArenaProfile =
         store.profiles.firstOrNull { it.id == store.activeProfileId }
@@ -869,103 +717,8 @@ object ArenaRepository {
 
     internal fun createStarterStore(
         initialLanguage: AppLanguage = AppLanguage.PERSIAN
-    ): PersistedStore {
-        val isFa = initialLanguage == AppLanguage.PERSIAN
-        val p1 = ArenaProfile(
-            id = "preset-masque-h3",
-            name = if (isFa) "⚡ MASQUE Turbo (پیشنهادی)" else "⚡ MASQUE Turbo (Recommended)",
-            protocol = AetherProtocol.MASQUE_H3,
-            quicV2Opener = true,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.FIREWALL,
-            tlsPreset = TlsFingerprintPreset.CHROME_DEFAULT
-        )
-        val p2 = ArenaProfile(
-            id = "preset-masque-h2-frag",
-            name = if (isFa) "🛡️ ضد فیلترینگ شدید (HTTP/2 + Fragment)" else "🛡️ Heavy Anti-DPI (HTTP/2 + Fragment)",
-            protocol = AetherProtocol.MASQUE_H2,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.GFW,
-            fragmentEnabled = true,
-            fragmentSize = "8-16",
-            fragmentDelay = "2-10",
-            tlsPreset = TlsFingerprintPreset.CHROME_DEFAULT
-        )
-        val p3 = ArenaProfile(
-            id = "preset-gool",
-            name = if (isFa) "🌀 Gool (تغییر IP خروج دو مرحله‌ای)" else "🌀 Gool (Two-Hop Exit Relay)",
-            protocol = AetherProtocol.GOOL,
-            scanMode = ScanMode.VERIFIED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.FIREWALL
-        )
-        val p4 = ArenaProfile(
-            id = "preset-mim",
-            name = if (isFa) "🔗 MASQUE-in-MASQUE (دو هاپ مجزا)" else "🔗 MASQUE-in-MASQUE (Dual-Hop)",
-            protocol = AetherProtocol.MASQUE_IN_MASQUE,
-            scanMode = ScanMode.VERIFIED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.FIREWALL
-        )
-        val p5 = ArenaProfile(
-            id = "preset-wireguard",
-            name = if (isFa) "🚀 WireGuard خالص (پینگ پایین گیمینگ)" else "🚀 Pure WireGuard (Low-Ping Gaming)",
-            protocol = AetherProtocol.WIREGUARD,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.BALANCED,
-            wgKeepaliveSecs = 15
-        )
-        val p6 = ArenaProfile(
-            id = "preset-gool-classic",
-            name = "🧱 Gool Classic (WARP-in-WARP)",
-            protocol = AetherProtocol.GOOL_CLASSIC,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.AGGRESSIVE
-        )
-        val p7 = ArenaProfile(
-            id = "preset-psiphon-rev",
-            name = if (isFa) "🌐 MASQUE → Psiphon CDN" else "🌐 MASQUE → Psiphon CDN",
-            protocol = AetherProtocol.MASQUE_H2,
-            ipStack = IpStackMode.AUTO,
-            psiphonChainMode = PsiphonChainMode.CHAIN_INSIDE_TUNNEL,
-            psiphonFrontingMode = "auto",
-            fragmentEnabled = true,
-            startupSecs = 42
-        )
-        val p8 = ArenaProfile(
-            id = "preset-tor-bridges",
-            name = if (isFa) "🧅 شبکه Tor با پل‌های خودکار obfs4" else "🧅 Tor Network (Auto obfs4 Bridges)",
-            protocol = AetherProtocol.TOR_ONLY,
-            ipStack = IpStackMode.AUTO,
-            torBridgeMode = TorBridgeMode.FORCED_BRIDGES,
-            startupSecs = 55
-        )
-        val p9 = createGephLifelinePreset(initialLanguage)
+    ): PersistedStore = StarterProfileFactory.createStore(initialLanguage)
 
-        return PersistedStore(
-            activeProfileId = p1.id,
-            profiles = listOf(p1, p2, p3, p4, p5, p6, p7, p8, p9),
-            settings = GlobalSettings(
-                language = initialLanguage,
-                languageInitialized = true,
-                starterPresetsMigratedToAutoIp = true,
-                starterTorPresetMigratedToForcedBridges = true,
-                starterGoolAndOverlayBudgetsMigrated = true
-            )
-        )
-    }
-
-    fun createGephLifelinePreset(lang: AppLanguage = AppLanguage.PERSIAN): ArenaProfile {
-        val isFa = lang == AppLanguage.PERSIAN
-        return ArenaProfile(
-            id = "preset-geph5-lifeline",
-            name = if (isFa) "🛡️ Geph5 Lifeline (نجات‌بخش شرایط ملی)" else "🛡️ Geph5 Lifeline (Sosistab3 Multi-Front)",
-            protocol = AetherProtocol.GEPH_ONLY,
-            domesticIrDirect = true
-        )
-    }
+    fun createGephLifelinePreset(lang: AppLanguage = AppLanguage.PERSIAN): ArenaProfile =
+        StarterProfileFactory.createGephLifelinePreset(lang)
 }

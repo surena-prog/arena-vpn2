@@ -1,37 +1,14 @@
 package com.arena.vpn.data
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.LinkProperties
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.wifi.WifiInfo
-import android.os.Build
-import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyLogBuffer
 import kotlinx.serialization.encodeToString
 import java.io.File
-import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.nio.channels.FileLock
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.security.MessageDigest
-
-/** Stable, privacy-preserving inputs to the canonical physical-network fingerprint. */
-internal data class NetworkFingerprintInput(
-    val transport: String,
-    val stableNetworkId: String = "",
-    val interfaceName: String = "",
-    val defaultGateways: List<String> = emptyList(),
-    val dnsServers: List<String> = emptyList(),
-    val linkMtu: Int = 0
-)
 
 /**
  * P1-03: Privacy-preserving, zero-permission Per-ISP / Per-Network Clean Endpoint Cache.
@@ -90,20 +67,17 @@ object NetworkCacheStore {
         // Primary valid → ensure backup exists
         decodeValidCache(file)?.let { valid ->
             if (!backup.isFile) {
-                runCatching { backup.writeText(ArenaRepository.json.encodeToString(valid), Charsets.UTF_8) }
+                runCatching {
+                    AtomicFiles.writeUtf8(backup, ArenaRepository.json.encodeToString(valid))
+                }
             }
             return valid
         }
         // Primary missing/corrupt → self-heal from .bak
         decodeValidCache(backup)?.let { recovered ->
             runCatching {
-                // Restore primary atomically from backup
-                val encoded = ArenaRepository.json.encodeToString(recovered)
-                FileOutputStream(file).use { out ->
-                    out.write(encoded.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    runCatching { out.fd.sync() }
-                }
+                // Restore the primary through the same safe staging path used by normal writes.
+                AtomicFiles.writeUtf8(file, ArenaRepository.json.encodeToString(recovered))
             }
             ShroudlyLogBuffer.append("WARN", "[NetworkCache] restored from .bak after primary corrupt/missing")
             return recovered
@@ -135,32 +109,9 @@ object NetworkCacheStore {
      * object-monitor -> file-lock; taking them in the other order from a nested `load` would
      * deadlock.
      */
-    private fun <T> withWriteLock(filesDir: File, block: () -> T): T? = synchronized(this) {
+    private fun <T> withWriteLock(filesDir: File, block: () -> T): T? {
         filesDir.mkdirs()
-        var attempt = 0
-        var held: RandomAccessFile? = null
-        var lock: FileLock? = null
-        while (lock == null) {
-            attempt++
-            val opened = runCatching { RandomAccessFile(cacheLockFile(filesDir), "rw") }.getOrNull()
-            if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
-                if (acquired != null) {
-                    held = opened
-                    lock = acquired
-                    break
-                }
-                runCatching { opened.close() }
-            }
-            if (!StoreLockPolicy.shouldRetry(attempt)) return@synchronized null
-            runCatching { Thread.sleep(StoreLockPolicy.RETRY_DELAY_MS) }
-        }
-        try {
-            block()
-        } finally {
-            runCatching { lock?.release() }
-            runCatching { held?.close() }
-        }
+        return CrossProcessFileLocks.withLock(this, cacheLockFile(filesDir), block)
     }
 
     private fun warnWriteUnavailable() {
@@ -174,67 +125,17 @@ object NetworkCacheStore {
         ShroudlyLogBuffer.append("WARN", "[NetworkCache] write failed; previous cache kept")
     }
 
-    /**
-     * Caller holds both locks.
-     *
-     * Three separate hazards are handled here and each one was a real way to lose the cache:
-     *  - a *unique* temp name, because the old fixed `$CACHE_FILE_NAME.tmp` meant two concurrent
-     *    writers truncated each other's temp file and one published a half-written JSON;
-     *  - `fsync` before the move, because a rename is atomic with respect to readers but says
-     *    nothing about whether the bytes reached the disk before the process died;
-     *  - `ATOMIC_MOVE` with `REPLACE_EXISTING`, because the old `renameTo` fallback did a
-     *    `copyTo(overwrite = true)` over the live file -- a failed copy truncated the previous
-     *    cache instead of preserving it.
-     *
-     * On any failure the previous file is left exactly as it was and `false` is returned.
-     */
+    /** Caller holds both locks; primary and backup writes share the safe staging implementation. */
     private fun saveUnlocked(filesDir: File, db: NetworkCacheDatabase): Boolean = runCatching {
         filesDir.mkdirs()
-        val target = File(filesDir, CACHE_FILE_NAME)
-        val tmp = File.createTempFile(".$CACHE_FILE_NAME.", ".tmp", filesDir)
-        try {
-            FileOutputStream(tmp).use { out ->
-                out.write(ArenaRepository.json.encodeToString(db.copy(schemaVersion = CACHE_SCHEMA_VERSION)).toByteArray(Charsets.UTF_8))
-                out.flush()
-                runCatching { out.fd.sync() }
-            }
-            // Prefer an atomic move. `ATOMIC_MOVE` is not guaranteed on every filesystem
-            // (and throws rather than silently degrading), so fall back to a same-directory
-            // rename, which is atomic on POSIX for anything but a cross-device move and cannot
-            // truncate the target the way `copyTo(overwrite = true)` could.
-            val moved = runCatching {
-                Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            }.isSuccess
-            if (!moved && !tmp.renameTo(target)) {
-                // Last resort: a plain copy, but only onto a temp target so a partial write can
-                // never replace a good cache.
-                val partial = File.createTempFile(".$CACHE_FILE_NAME.", ".copy", filesDir)
-                try {
-                    tmp.copyTo(partial, overwrite = true)
-                    if (!partial.renameTo(target)) return@runCatching false
-                } finally {
-                    runCatching { partial.delete() }
-                }
-            }
-            // Wave 2: mirror to .bak so next load can self-heal after power loss mid-write
-            runCatching {
-                val backup = cacheBackupFile(filesDir)
-                val encodedBak = ArenaRepository.json.encodeToString(db.copy(schemaVersion = CACHE_SCHEMA_VERSION))
-                FileOutputStream(backup).use { out ->
-                    out.write(encodedBak.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    runCatching { out.fd.sync() }
-                }
-            }
-            true
-        } finally {
-            runCatching { tmp.delete() }
+        val encoded = ArenaRepository.json.encodeToString(db.copy(schemaVersion = CACHE_SCHEMA_VERSION))
+        if (!AtomicFiles.writeUtf8(File(filesDir, CACHE_FILE_NAME), encoded)) {
+            return@runCatching false
         }
+        // Backup refresh is best-effort: a successful primary remains valid if the backup volume
+        // is temporarily unavailable, matching the existing recovery contract.
+        runCatching { AtomicFiles.writeUtf8(cacheBackupFile(filesDir), encoded) }
+        true
     }.getOrDefault(false)
 
     /** Returns whether the write actually landed. Failure is reported, never silent. */
@@ -275,45 +176,31 @@ object NetworkCacheStore {
     }
 
     fun clearAll(context: Context) {
-        val cleared = withWriteLock(context.filesDir) {
-            runCatching {
-                val target = File(context.filesDir, CACHE_FILE_NAME)
-                val legacyTmp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
-                (!target.exists() || target.delete()) && (!legacyTmp.exists() || legacyTmp.delete())
-            }.getOrDefault(false)
-        }
+        val cleared = clearAllFiles(context.filesDir)
         if (cleared == null) warnWriteUnavailable()
         else if (!cleared) warnWriteFailed()
     }
 
-    /** Stable SHA-256 identity shared by Aether, VLESS and Shroudly; no Android Network handle. */
-    internal fun fingerprintNetwork(input: NetworkFingerprintInput): String {
-        val transport = when (input.transport.trim().lowercase()) {
-            "wi-fi", "wifi" -> "wifi"
-            else -> input.transport.trim().lowercase()
+    /** Clears every cache artifact without deleting the lock file that protects this operation. */
+    internal fun clearAllFiles(filesDir: File): Boolean? = withWriteLock(filesDir) {
+        val files = runCatching { filesDir.listFiles() }.getOrNull() ?: return@withWriteLock false
+        val artifacts = files.filter { file ->
+            val name = file.name
+            name == CACHE_FILE_NAME ||
+                name == CACHE_BACKUP_NAME ||
+                name == "$CACHE_FILE_NAME.tmp" ||
+                name == "$CACHE_FILE_NAME.corrupt" ||
+                (name.startsWith(".$CACHE_FILE_NAME.") &&
+                    (name.endsWith(".tmp") || name.endsWith(".copy")))
         }
-        fun canonicalAddressList(values: List<String>): String = values
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .sorted()
-            // Nested length prefixes make list boundaries unambiguous even if an input contains
-            // punctuation that would otherwise be used as a join delimiter.
-            .joinToString(separator = "") { "${it.length}:$it" }
-        val fields = listOf(
-            "arena-network-scope-v2",
-            transport,
-            input.stableNetworkId.trim(),
-            input.interfaceName.trim().lowercase(),
-            canonicalAddressList(input.defaultGateways),
-            canonicalAddressList(input.dnsServers),
-            input.linkMtu.coerceAtLeast(0).toString()
-        )
-        // Length-prefix each field instead of joining with a magic delimiter: SSIDs are user data
-        // and may themselves contain that delimiter, so an unescaped join can alias two links.
-        val signature = fields.joinToString(separator = "") { "${it.length}:$it" }
-        return sha256Short(signature)
+        artifacts.all { file ->
+            runCatching { !file.exists() || file.delete() }.getOrDefault(false)
+        }
     }
+
+    /** Stable SHA-256 identity shared by Aether, VLESS and Shroudly; no Android Network handle. */
+    internal fun fingerprintNetwork(input: NetworkFingerprintInput): String =
+        NetworkFingerprintPolicy.fingerprint(input)
 
     fun isKnownNetworkHash(networkHash: String): Boolean =
         networkHash.isNotBlank() && !networkHash.trim().equals(UNKNOWN_NETWORK_HASH, ignoreCase = true)
@@ -321,242 +208,35 @@ object NetworkCacheStore {
     internal fun unknownNetworkIdentity(
         networkHandle: Long = 0L,
         hasIpv6Route: Boolean = false
-    ) = PhysicalNetworkIdentity(
-        networkHash = UNKNOWN_NETWORK_HASH,
-        displayLabel = "Unknown Link",
-        isCellular = false,
-        hasIpv6Route = hasIpv6Route,
-        physicalNetworkHandle = networkHandle
-    )
+    ): PhysicalNetworkIdentity =
+        PhysicalNetworkResolver.unknownNetworkIdentity(networkHandle, hasIpv6Route)
 
-    /**
-     * During validation/handover, an unvalidated active network must not short-circuit selection
-     * and hide a different validated physical route. It remains a candidate if nothing better exists.
-     */
     internal fun canUseActivePhysicalNetworkImmediately(
         isVpn: Boolean,
         hasInternet: Boolean,
         isValidated: Boolean
-    ): Boolean = !isVpn && hasInternet && isValidated
+    ): Boolean = PhysicalNetworkResolver.canUseActivePhysicalNetworkImmediately(
+        isVpn,
+        hasInternet,
+        isValidated
+    )
 
-    /** LinkProperties route evidence is independent of a transient NetworkCapabilities snapshot. */
     internal fun ipv6RoutePresent(
         linkAddresses: Iterable<InetAddress>,
         hasDefaultV6Gateway: Boolean
-    ): Boolean = hasDefaultV6Gateway || linkAddresses.any { address ->
-        address is Inet6Address &&
-            !address.isLinkLocalAddress && !address.isLoopbackAddress && !address.isMulticastAddress
-    }
+    ): Boolean = PhysicalNetworkResolver.ipv6RoutePresent(
+        linkAddresses,
+        hasDefaultV6Gateway
+    )
 
-    private fun hasIpv6RouteHint(link: LinkProperties?): Boolean = runCatching {
-        ipv6RoutePresent(
-            linkAddresses = link?.linkAddresses.orEmpty().map { it.address },
-            hasDefaultV6Gateway = link?.routes.orEmpty().any { route ->
-                route.isDefaultRoute && route.gateway is Inet6Address
-            }
-        )
-    }.getOrDefault(false)
+    fun findPrimaryPhysicalNetwork(context: Context): Network? =
+        PhysicalNetworkResolver.findPrimaryPhysicalNetwork(context)
 
-    /**
-     * Resolve the actual default physical link when there is no VPN. When a VPN owns Android's
-     * default network, prefer a validated non-VPN link deterministically rather than allowing
-     * `allNetworks` iteration order to decide which ISP's cache is consulted.
-     */
-    @Suppress("DEPRECATION")
-    fun findPrimaryPhysicalNetwork(context: Context): Network? {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        val active = runCatching { cm.activeNetwork }.getOrNull()
-        val activeCaps = active?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() }
-        if (active != null && activeCaps != null && canUseActivePhysicalNetworkImmediately(
-                isVpn = activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-                hasInternet = activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                isValidated = activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            )
-        ) {
-            return active
-        }
+    fun isPhysicalWifiActive(context: Context): Boolean =
+        PhysicalNetworkResolver.isPhysicalWifiActive(context)
 
-        val candidates = buildList {
-            active?.let(::add)
-            addAll(runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList()))
-        }.distinct().mapNotNull { network ->
-            val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return@mapNotNull null
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            ) return@mapNotNull null
-            val transportPriority = when {
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 40
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 30
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 10
-                else -> 5
-            }
-            val score = (if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 1_000 else 0) +
-                transportPriority + if (network == active) 20 else 0
-            network to score
-        }
-        return candidates.maxByOrNull { it.second }?.first
-    }
-
-    /**
-     * Returns true strictly when the selected underlying physical link is Wi-Fi, even while
-     * Android's `tun0` VPN interface is active.
-     */
-    fun isPhysicalWifiActive(context: Context): Boolean {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val physicalNet = findPrimaryPhysicalNetwork(context) ?: return false
-        val caps = runCatching { cm.getNetworkCapabilities(physicalNet) }.getOrNull() ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-            !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-    }
-
-    /**
-     * Returns one canonical, hashed identity for the selected physical route. Wi-Fi SSID/BSSID
-     * are inputs to the digest but never enter the stored label; a carrier name/code may appear
-     * in the human-readable local label. `physicalNetworkHandle` is deliberately separate and
-     * ephemeral so it can detect a handover without changing the persistent key on reconnection.
-     */
-    @Suppress("DEPRECATION")
-    fun identifyPhysicalNetwork(context: Context): PhysicalNetworkIdentity {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return unknownNetworkIdentity()
-        val physicalNet = findPrimaryPhysicalNetwork(context)
-        if (physicalNet == null) {
-            // If the active link is explicitly non-VPN but is not currently advertising Internet,
-            // preserve its route hint while keeping the identity non-cacheable. If capabilities
-            // are unavailable (or identify a VPN), do not attribute that link's routes to a
-            // physical network; Smart Sense still probes the wire independently of this hint.
-            val active = runCatching { cm.activeNetwork }.getOrNull() ?: return unknownNetworkIdentity()
-            val activeCaps = runCatching { cm.getNetworkCapabilities(active) }.getOrNull()
-            if (activeCaps == null || activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                return unknownNetworkIdentity()
-            }
-            val activeHandle = runCatching { active.networkHandle }.getOrDefault(0L)
-            val activeLink = runCatching { cm.getLinkProperties(active) }.getOrNull()
-            return unknownNetworkIdentity(activeHandle, hasIpv6RouteHint(activeLink))
-        }
-        val physicalHandle = runCatching { physicalNet.networkHandle }.getOrDefault(0L)
-        val caps = runCatching { cm.getNetworkCapabilities(physicalNet) }.getOrNull()
-        val link = runCatching { cm.getLinkProperties(physicalNet) }.getOrNull()
-        // Capabilities and LinkProperties can be observed between separate callbacks during a
-        // handover. Keep route evidence even when the capability snapshot is temporarily absent;
-        // callers may run an uncached live probe, but must not treat this as a cache identity.
-        val hasIpv6Route = hasIpv6RouteHint(link)
-        if (caps == null) return unknownNetworkIdentity(physicalHandle, hasIpv6Route)
-        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return unknownNetworkIdentity(physicalHandle)
-        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-            return unknownNetworkIdentity(physicalHandle, hasIpv6Route)
-        }
-
-        val isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-        val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-        val isEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        val isMetered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        val linkMtu = runCatching { link?.mtu ?: 0 }.getOrDefault(0).coerceAtLeast(0)
-        val defaultGateways = link?.routes.orEmpty()
-            .filter { it.isDefaultRoute }
-            .mapNotNull { it.gateway?.hostAddress?.trim()?.takeIf { address -> address.isNotEmpty() && address != "0.0.0.0" && address != "::" } }
-            .distinct().sorted()
-        val dnsList = link?.dnsServers.orEmpty()
-            .mapNotNull { it.hostAddress?.trim()?.takeIf { address -> address.isNotEmpty() } }
-            .distinct().sorted()
-        val interfaceName = link?.interfaceName.orEmpty()
-        val defaultV4Gw = link?.routes.orEmpty()
-            .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
-            ?.gateway?.hostAddress?.takeIf { it.isNotEmpty() && it != "0.0.0.0" }.orEmpty()
-        if (isCellular) {
-            val telephony = context.getSystemService(TelephonyManager::class.java)
-            val operator = runCatching { telephony?.networkOperator.orEmpty().trim() }.getOrDefault("")
-            val operatorName = runCatching { telephony?.networkOperatorName.orEmpty().trim() }.getOrDefault("")
-            val dataSubId = runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }
-                .getOrDefault(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
-            val stableCarrier = buildList {
-                operator.takeIf { it.isNotBlank() }?.let { add("mccmnc=$it") }
-                if (dataSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) add("sub=$dataSubId")
-                if (isEmpty()) operatorName.takeIf { it.isNotBlank() }?.let { add("carrier=$it") }
-            }.joinToString("|")
-            val fallback = stableCarrier.isBlank()
-            if (fallback && interfaceName.isBlank() && defaultGateways.isEmpty() && dnsList.isEmpty()) {
-                return unknownNetworkIdentity(physicalHandle, hasIpv6Route)
-            }
-            val hash = fingerprintNetwork(
-                NetworkFingerprintInput(
-                    transport = "cellular",
-                    stableNetworkId = stableCarrier,
-                    interfaceName = interfaceName.takeIf { fallback }.orEmpty(),
-                    defaultGateways = defaultGateways.takeIf { fallback }.orEmpty(),
-                    dnsServers = dnsList.takeIf { fallback }.orEmpty(),
-                    linkMtu = linkMtu.takeIf { fallback } ?: 0
-                )
-            )
-            val displayCarrier = when {
-                operatorName.isNotBlank() -> operatorName.take(18)
-                operator.isNotBlank() -> operator
-                else -> "#${hash.take(4)}"
-            }
-            return PhysicalNetworkIdentity(
-                networkHash = hash,
-                displayLabel = "Mobile • $displayCarrier",
-                isCellular = true,
-                isWifi = false,
-                isMeteredWifi = false,
-                gatewayIpv4 = defaultV4Gw,
-                linkMtu = linkMtu,
-                hasIpv6Route = hasIpv6Route,
-                physicalNetworkHandle = physicalHandle
-            )
-        }
-
-        val wifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { caps.transportInfo as? WifiInfo }.getOrNull()
-        } else null
-        val ssid = wifiInfo?.ssid.orEmpty().trim().trim('"')
-            .takeUnless { it.isBlank() || it.equals("<unknown ssid>", ignoreCase = true) }
-        val wifiNetworkId = wifiInfo?.networkId?.takeIf { it >= 0 }
-        val bssid = wifiInfo?.bssid.orEmpty().trim()
-            .takeUnless { it.isBlank() || it.equals("02:00:00:00:00:00", ignoreCase = true) }
-        val stableNetworkId = when {
-            ssid != null && wifiNetworkId != null -> "ssid=$ssid|config=$wifiNetworkId"
-            ssid != null -> "ssid=$ssid"
-            wifiNetworkId != null -> "config=$wifiNetworkId"
-            bssid != null -> "bssid=$bssid"
-            else -> ""
-        }
-
-        val kind = when {
-            isWifi -> "wifi"
-            isEthernet -> "ethernet"
-            else -> "other"
-        }
-        if (stableNetworkId.isBlank() && interfaceName.isBlank() &&
-            defaultGateways.isEmpty() && dnsList.isEmpty()
-        ) return unknownNetworkIdentity(physicalHandle, hasIpv6Route)
-        val hash = fingerprintNetwork(
-            NetworkFingerprintInput(
-                transport = kind,
-                stableNetworkId = stableNetworkId,
-                interfaceName = interfaceName,
-                defaultGateways = defaultGateways,
-                dnsServers = dnsList,
-                linkMtu = linkMtu
-            )
-        )
-        val labelPrefix = when {
-            isWifi -> "Wi-Fi"
-            isEthernet -> "Ethernet"
-            else -> "Network"
-        }
-        return PhysicalNetworkIdentity(
-            networkHash = hash,
-            displayLabel = "$labelPrefix • #${hash.take(4)}",
-            isCellular = false,
-            isWifi = isWifi,
-            isMeteredWifi = isWifi && isMetered,
-            gatewayIpv4 = defaultV4Gw.ifEmpty { defaultGateways.firstOrNull { '.' in it }.orEmpty() },
-            dnsServers = dnsList,
-            linkMtu = linkMtu,
-            hasIpv6Route = hasIpv6Route,
-            physicalNetworkHandle = physicalHandle
-        )
-    }
+    fun identifyPhysicalNetwork(context: Context): PhysicalNetworkIdentity =
+        PhysicalNetworkResolver.identifyPhysicalNetwork(context)
 
     fun slotFor(filesDir: File, identity: PhysicalNetworkIdentity): CachedNetworkSlot? =
         if (isKnownNetworkHash(identity.networkHash)) load(filesDir).slots[identity.networkHash] else null
@@ -1472,8 +1152,5 @@ object NetworkCacheStore {
         return mutate(filesDir) { cur -> forgetEnginePresetPure(cur, scopeKey, nowMs) }
     }
 
-    fun sha256Short(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { "%02x".format(it) }
-    }
+    fun sha256Short(input: String): String = NetworkFingerprintPolicy.sha256Short(input)
 }
