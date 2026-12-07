@@ -31,6 +31,7 @@ Modernize Arena without breaking existing users, profiles, engine protocols, or 
 ### 2. Domain and repository boundaries
 
 - Separate profile/settings rules from Android framework access.
+- Starter profile construction and one-time starter migrations now live in pure components with focused tests; continue extracting remaining transformations.
 - Move pure transformations into small, deterministic components and retain golden tests for old persisted fixtures.
 - Keep repository APIs stable while call sites migrate.
 
