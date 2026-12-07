@@ -146,7 +146,9 @@ object ArenaRepository {
         filesDir: File,
         store: PersistedStore
     ): PersistedStore {
-        val migration = StoreMigrationPolicy.migrate(store, ::createGephLifelinePreset)
+        val migration = StoreMigrationPolicy.migrate(store) { language ->
+            StarterProfileFactory.createGephLifelinePreset(language)
+        }
         if (migration.changed) saveStoreUnlocked(filesDir, migration.store)
         return migration.store
     }
@@ -715,103 +717,8 @@ object ArenaRepository {
 
     internal fun createStarterStore(
         initialLanguage: AppLanguage = AppLanguage.PERSIAN
-    ): PersistedStore {
-        val isFa = initialLanguage == AppLanguage.PERSIAN
-        val p1 = ArenaProfile(
-            id = "preset-masque-h3",
-            name = if (isFa) "⚡ MASQUE Turbo (پیشنهادی)" else "⚡ MASQUE Turbo (Recommended)",
-            protocol = AetherProtocol.MASQUE_H3,
-            quicV2Opener = true,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.FIREWALL,
-            tlsPreset = TlsFingerprintPreset.CHROME_DEFAULT
-        )
-        val p2 = ArenaProfile(
-            id = "preset-masque-h2-frag",
-            name = if (isFa) "🛡️ ضد فیلترینگ شدید (HTTP/2 + Fragment)" else "🛡️ Heavy Anti-DPI (HTTP/2 + Fragment)",
-            protocol = AetherProtocol.MASQUE_H2,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.GFW,
-            fragmentEnabled = true,
-            fragmentSize = "8-16",
-            fragmentDelay = "2-10",
-            tlsPreset = TlsFingerprintPreset.CHROME_DEFAULT
-        )
-        val p3 = ArenaProfile(
-            id = "preset-gool",
-            name = if (isFa) "🌀 Gool (تغییر IP خروج دو مرحله‌ای)" else "🌀 Gool (Two-Hop Exit Relay)",
-            protocol = AetherProtocol.GOOL,
-            scanMode = ScanMode.VERIFIED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.FIREWALL
-        )
-        val p4 = ArenaProfile(
-            id = "preset-mim",
-            name = if (isFa) "🔗 MASQUE-in-MASQUE (دو هاپ مجزا)" else "🔗 MASQUE-in-MASQUE (Dual-Hop)",
-            protocol = AetherProtocol.MASQUE_IN_MASQUE,
-            scanMode = ScanMode.VERIFIED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.FIREWALL
-        )
-        val p5 = ArenaProfile(
-            id = "preset-wireguard",
-            name = if (isFa) "🚀 WireGuard خالص (پینگ پایین گیمینگ)" else "🚀 Pure WireGuard (Low-Ping Gaming)",
-            protocol = AetherProtocol.WIREGUARD,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.BALANCED,
-            wgKeepaliveSecs = 15
-        )
-        val p6 = ArenaProfile(
-            id = "preset-gool-classic",
-            name = "🧱 Gool Classic (WARP-in-WARP)",
-            protocol = AetherProtocol.GOOL_CLASSIC,
-            scanMode = ScanMode.BALANCED,
-            ipStack = IpStackMode.AUTO,
-            noizeProfile = NoizeProfile.AGGRESSIVE
-        )
-        val p7 = ArenaProfile(
-            id = "preset-psiphon-rev",
-            name = if (isFa) "🌐 MASQUE → Psiphon CDN" else "🌐 MASQUE → Psiphon CDN",
-            protocol = AetherProtocol.MASQUE_H2,
-            ipStack = IpStackMode.AUTO,
-            psiphonChainMode = PsiphonChainMode.CHAIN_INSIDE_TUNNEL,
-            psiphonFrontingMode = "auto",
-            fragmentEnabled = true,
-            startupSecs = 42
-        )
-        val p8 = ArenaProfile(
-            id = "preset-tor-bridges",
-            name = if (isFa) "🧅 شبکه Tor با پل‌های خودکار obfs4" else "🧅 Tor Network (Auto obfs4 Bridges)",
-            protocol = AetherProtocol.TOR_ONLY,
-            ipStack = IpStackMode.AUTO,
-            torBridgeMode = TorBridgeMode.FORCED_BRIDGES,
-            startupSecs = 55
-        )
-        val p9 = createGephLifelinePreset(initialLanguage)
+    ): PersistedStore = StarterProfileFactory.createStore(initialLanguage)
 
-        return PersistedStore(
-            activeProfileId = p1.id,
-            profiles = listOf(p1, p2, p3, p4, p5, p6, p7, p8, p9),
-            settings = GlobalSettings(
-                language = initialLanguage,
-                languageInitialized = true,
-                starterPresetsMigratedToAutoIp = true,
-                starterTorPresetMigratedToForcedBridges = true,
-                starterGoolAndOverlayBudgetsMigrated = true
-            )
-        )
-    }
-
-    fun createGephLifelinePreset(lang: AppLanguage = AppLanguage.PERSIAN): ArenaProfile {
-        val isFa = lang == AppLanguage.PERSIAN
-        return ArenaProfile(
-            id = "preset-geph5-lifeline",
-            name = if (isFa) "🛡️ Geph5 Lifeline (نجات‌بخش شرایط ملی)" else "🛡️ Geph5 Lifeline (Sosistab3 Multi-Front)",
-            protocol = AetherProtocol.GEPH_ONLY,
-            domesticIrDirect = true
-        )
-    }
+    fun createGephLifelinePreset(lang: AppLanguage = AppLanguage.PERSIAN): ArenaProfile =
+        StarterProfileFactory.createGephLifelinePreset(lang)
 }

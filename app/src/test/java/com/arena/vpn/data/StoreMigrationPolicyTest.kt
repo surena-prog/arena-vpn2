@@ -18,7 +18,7 @@ class StoreMigrationPolicyTest {
     @Test
     fun `legacy starter migrations are non-destructive and idempotent`() {
         val factoryCalls = mutableListOf<AppLanguage>()
-        val starter = ArenaRepository.createStarterStore(AppLanguage.PERSIAN)
+        val starter = StarterProfileFactory.createStore(AppLanguage.PERSIAN)
         val custom = ArenaProfile(
             id = "custom-profile",
             name = "My profile",
