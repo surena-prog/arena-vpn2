@@ -1,13 +1,66 @@
 # 01 — System & Multi-Process Architecture
 
-## 1. Dual-Process Android Design
+## 1. Package Layering (static structure)
+
+All Kotlin under `app/src/main/java/com/arena/vpn` is organized as a **directed
+acyclic graph** of packages. Lower layers never import higher ones; same-rank
+packages (e.g. `vless` ↔ `geph`, `ui.screens` → `ui.theme`) may import each
+other only one-way — a cycle at any rank is a bug.
+
+| Rank | Package(s) | Responsibility | May import |
+| :---: | :--- | :--- | :--- |
+| 0 | `model` | Pure types & enums (`ArenaModels`, `ShroudlyEvent`, `ChainTitles`) | — (leaf) |
+| 1 | `i18n`, `util` | Bilingual strings; shared helpers (`LogBuffer`, `Socks5`, `ModemConcurrencyLimiter`, `SurfaceRefresh`, `FormatUtils`) | `model` |
+| 2 | `core` | JNI bridges (`ArenaNative`) + CLI builders (`AetherCommandBuilder`) | `model`, `util` |
+| 3 | `data`, `diagnostics` | Atomic JSON stores, settings, network cache; flight recorder & DPI fingerprint | `model`, `util`, `core` |
+| 4 | `shroudly` | Host side of the C11 anti-DPI engine (`ShroudlyEngineSession`, `ShroudlyDnsStack`, AdBlock, DoH) | rank ≤ 4 |
+| 5 | `vless`, `geph` | VLESS-WS engine + clean-IP scanner; Geph5 relay session | rank ≤ 5 (incl. `shroudly` primitives) |
+| 6 | `service` | `ArenaVpnService`, orchestrators, `ArenaIpc`, notifications, tiles | rank ≤ 6 + vendored `hev.htproxy` |
+| 7 | `ui` (+ `ui.components`, `ui.screens`, `ui.theme`) | Jetpack Compose screens, theme, activities | rank ≤ 7 |
+| 8 | `widget` | Home-screen widgets (RemoteViews) | rank ≤ 8 |
+| 9 | *root* (`MainActivity`, `ArenaApplication`) | App shell: crash guard, channel/hook registration, composition root | everything |
+
+Two special rules, both enforced:
+
+* **`hev.htproxy`** (vendored tun stack, outside `com.arena.vpn`) is reachable
+  only from rank ≥ 6, and must never import `com.arena.vpn` — external code
+  stays external so it can never close a cycle.
+* **Generated root types** (`R`, `BuildConfig`, `Manifest`) are exempt: they
+  are produced by aapt/kotlinc and are not a layer.
+
+**The gate:** `python3 scripts/check-kotlin-layering.py` (also gate 7 of
+`bash scripts/preflight.sh`, 9 gates total). It checks rank order *and* runs a
+DFS over the full package graph, so a same-rank cycle a rank table cannot
+express (a future `vless` ↔ `geph` pair) still fails the build. Scope is
+`app/src/main` only — tests may cross layers freely.
+
+### Cycles removed by the 2026-12 layering rewrite
+
+These were real, and the rules above exist to keep them dead:
+
+| Cycle | Fix |
+| :--- | :--- |
+| `core` → `shroudly` | `Socks5Auth`/`Socks5Client` → `util/Socks5.kt`; `LogBuffer` → `util/LogBuffer.kt` |
+| `data` ↔ `util` | `BackupVaultManager` → `data/` (it persists `PersistedStore`) |
+| `shroudly` ↔ `service` | `ShroudlyChainPlanner` → `service/`; `NetworkPolicyManager` → `data/` |
+| `shroudly` ↔ `diagnostics` | `ShroudlyEvent` → `model/` (it is a wire contract, not an implementation detail) |
+| `service` → `ui` | Activity launches use `Intent.setClassName(...)` (literal class name, no compile-time edge) |
+| `service`/`ui` ↔ `widget` | Widget refresh goes through the `util/SurfaceRefresh` hook registry, registered once per process by `ArenaApplication` |
+
+Display strings that both `data` and `ui` need (`modeTitle`,
+`detourHelperTitle`) live in `model/ChainTitles.kt` so neither layer has to
+import an engine package for a label.
+
+---
+
+## 2. Dual-Process Android Design
 
 Arena intentionally splits execution across **two OS processes** declared in `app/src/main/AndroidManifest.xml`:
 
 | Process | Components | Responsibilities |
 | :--- | :--- | :--- |
 | **`com.arena.vpn`** (Main Process) | `MainActivity`, `ArenaWidgetConfigActivity`, `VpnPermissionLaunchActivity`, `ArenaControlWidgetProvider`, `ArenaCompactWidgetProvider`, `ArenaTileService`, `ArenaBootReceiver` | Renders 60/120fps Jetpack Compose UI, manages profile & global configuration (`arena_store_v1.json`), updates RemoteViews widgets and Quick Settings tile, and handles Android VPN consent dialogs. **Zero native `.so` libraries are loaded here.** |
-| **`com.arena.vpn:vpn`** (`:vpn` Process) | `ArenaVpnService` (now 2237 lines — was 9531 God Object, decomposed via 37 slices into 49 focused files: `TunManager`, `RoamingCoordinator`, `TunnelOrchestrator`/`TunnelCascadeOrchestrator`, `AetherBridgeOrchestrator`, `VlessStandaloneOrchestrator`, `ShroudlyDirectOrchestrator`, `HybridDetourHelper`, etc.) | Loads `libarena_jni.so`, `libshroudlycore_jni.so`, and `libhev-socks5-tunnel.so`, spawns `libgeph5.so` / `liblyrebird.so` / `libpsiphon.so` child processes when Geph5/Tor/Psiphon is enabled, runs the native `VLESS + WS` engine, establishes the Android `VpnService` TUN interface (via `TunManager.establishAndroidTun()` + `setUnderlyingNetworks` sync), runs the telemetry/exit-probe/AutoPilot loop (`TelemetryLoop`/`TunnelLeakSelfTester`), and handles Smart Scan, Shroudly `BlockCheck`, VLESS Clean IP Scan, Geph5 account pre-minting, Zero Trust enrollment, & WARP key registration. |
+| **`com.arena.vpn:vpn`** (`:vpn` Process) | `ArenaVpnService` (2892 lines — was 9531 as a God Object, decomposed via 37 slices into the 50-file `service/` package: `TunManager`, `RoamingCoordinator`, `TunnelOrchestrator`/`TunnelCascadeOrchestrator`, `AetherBridgeOrchestrator`, `VlessStandaloneOrchestrator`, `ShroudlyDirectOrchestrator`, `HybridDetourHelper`, etc.) | Loads `libarena_jni.so`, `libshroudlycore_jni.so`, and `libhev-socks5-tunnel.so`, spawns `libgeph5.so` / `liblyrebird.so` / `libpsiphon.so` child processes when Geph5/Tor/Psiphon is enabled, runs the native `VLESS + WS` engine, establishes the Android `VpnService` TUN interface (via `TunManager.establishAndroidTun()` + `setUnderlyingNetworks` sync), runs the telemetry/exit-probe/AutoPilot loop (`TelemetryLoop`/`TunnelLeakSelfTester`), and handles Smart Scan, Shroudly `BlockCheck`, VLESS Clean IP Scan, Geph5 account pre-minting, Zero Trust enrollment, & WARP key registration. |
 
 ### Why `:vpn` Runs in Its Own Process and Recycles on Stop
 1. **UI Smoothness & Low Idle RAM**: BoringSSL, Arti (Tor directory consensus + SQLite), smoltcp, and lwIP buffers never contend with Compose UI frame rendering or garbage collection. When disconnected, the `:vpn` process exits completely (`Runtime.getRuntime().exit(0)` once `activeBackgroundOps == 0`), reducing background RAM consumption to zero.
@@ -15,7 +68,7 @@ Arena intentionally splits execution across **two OS processes** declared in `ap
 
 ---
 
-## 2. Loop-Free Zero-Root Android TUN Architecture
+## 3. Loop-Free Zero-Root Android TUN Architecture
 
 On Android, a naive VPN client must call `VpnService.protect(socketFd)` on every outbound socket created by native code—which is impossible for external static child binaries like `libpsiphon.so` (`psiphon-tunnel-core`) and `liblyrebird.so` (`obfs4`/`webtunnel`/`snowflake`).
 
@@ -44,7 +97,7 @@ Arena solves this cleanly at the kernel UID routing table level inside `ArenaVpn
 
 ---
 
-## 3. TUN File Descriptor (`ParcelFileDescriptor`) Ownership
+## 4. TUN File Descriptor (`ParcelFileDescriptor`) Ownership
 
 A subtle native Android hazard exists with `Android` `fdsan` (File Descriptor Sanitizer, enabled by default on Android 10+):
 - When `hev-socks5-tunnel` is started via `TProxyStartService(configPath, tunPfd.fd)` (`extern_tun_fd >= 0`), `hev-socks5-tunnel.c` sets `tun_fd_local = 0` and **does NOT `close(fd)`** when stopping.
@@ -58,11 +111,11 @@ A subtle native Android hazard exists with `Android` `fdsan` (File Descriptor Sa
 
 ---
 
-## 4. Multi-Process Persistence & IPC Protocol
+## 5. Multi-Process Persistence & IPC Protocol
 
 Android's `SharedPreferences` is explicitly documented as unsafe across multiple processes (`MODE_MULTI_PROCESS` was deprecated in API 23 and causes lost writes). Arena uses **atomic file replacement + explicit intra-package broadcasts**:
 
-### Atomic Files (`ArenaRepository.kt`)
+### Atomic Files (`data/ArenaRepository.kt`)
 1. **`filesDir/arena_store_v1.json`** (`PersistedStore`):
    - Stores `activeProfileId`, `profiles: List<ArenaProfile>`, and `settings: GlobalSettings`.
    - Written atomically via `arena_store_v1.json.tmp` + `renameTo` (with copy fallback).
@@ -70,7 +123,7 @@ Android's `SharedPreferences` is explicitly documented as unsafe across multiple
    - Stores current `TunnelPhase`, speeds, cumulative bytes, active endpoint, exit IP/country/colo, RTT, and last error.
    - Allows newly opened UI activities, Home Screen Widgets, and `ArenaTileService` to read the exact connection state synchronously even before the next telemetry broadcast tick.
 
-### Intent Actions & Broadcasts (`ArenaIpc.kt`)
+### Intent Actions & Broadcasts (`service/ArenaIpc.kt`)
 - **Commands sent TO `ArenaVpnService` (`:vpn`)**:
   - `ACTION_CONNECT`, `ACTION_DISCONNECT`, `ACTION_TOGGLE`, `ACTION_CYCLE_PROFILE`
   - `ACTION_PROBE_EXIT` (triggers real end-to-end latency & exit check through SOCKS5)
@@ -81,17 +134,19 @@ Android's `SharedPreferences` is explicitly documented as unsafe across multiple
   - `ACTION_ZT_REQUEST_CODE`, `ACTION_ZT_SUBMIT_CODE`, `ACTION_ZT_SERVICE_SIGNIN`
 - **Broadcasts emitted FROM `ArenaVpnService` (`:vpn`)** (restricted with `Intent.setPackage(packageName)` and received with `ContextCompat.RECEIVER_NOT_EXPORTED`):
   - `BROADCAST_TELEMETRY`: Emitted every ~1 second while active and on every state transition.
-  - `BROADCAST_LOGS`: Merged delta log entries (`seq > since_seq`) from both the Rust `ArenaCore` and C11 `ShroudlyLogBuffer` ring buffers.
+  - `BROADCAST_LOGS`: Merged delta log entries (`seq > since_seq`) from both the Rust `ArenaCore` and shared `util/LogBuffer` ring buffer (fed by the C11 engine).
   - `BROADCAST_SMART_SCAN` / `BROADCAST_SHROUDLY_BLOCKCHECK`: Live per-step / per-host scan progress & final recommendations.
   - `BROADCAST_OPERATION_RESULT`: Async completion results for exit ping, BlockCheck, AdBlock refresh, WARP registration, and Zero Trust OTP enrollment.
+- **Widget/tile refresh** is *not* a broadcast: `service/WidgetRefreshManager`, `ArenaIpc.refreshExternalSurfaces`, `ArenaBootReceiver` and `ui/ArenaViewModel` all call `util/SurfaceRefresh.refreshAll(context)`. `ArenaApplication.onCreate` registers the two widget providers into that registry once per process (main and `:vpn`), so no layer above `service` needs to import `widget/`, and no layer below `ui` needs to import `widget/` either.
 
 ---
 
-## 5. Android 10–15 (API 29–35) Surface Safety
+## 6. Android 10–15 (API 29–35) Surface Safety
 
-1. **First-Run VPN Consent from Background Surfaces (`VpnPermissionLaunchActivity.kt`)**:
+1. **First-Run VPN Consent from Background Surfaces (`ui/VpnPermissionLaunchActivity.kt`)**:
    - Home Screen Widgets, the Quick Settings Tile, and `ArenaBootReceiver` cannot call `startActivityForResult` directly when `VpnService.prepare(context) != null`.
    - `ArenaIpc.triggerConnect()` automatically checks `VpnService.prepare(context)` when `vpnMode == VpnRunMode.TUN_VPN`. If consent is needed, it launches translucent `VpnPermissionLaunchActivity` (`FLAG_ACTIVITY_NEW_TASK`), requests consent, and immediately starts `ArenaVpnService` upon `Activity.RESULT_OK`.
+   - `service/` code reaches this activity (and `MainActivity`) only through `Intent.setClassName(...)` with the literal class name — a deliberate no-import edge that keeps `service → ui` at zero (see §1).
 2. **Android 14+ (`API 34` / `UPSIDE_DOWN_CAKE`) Quick Settings Tile**:
    - `TileService.startActivityAndCollapse(Intent)` throws `UnsupportedOperationException` on API 34+.
    - `ArenaTileService.kt` branches on `Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE` to pass a `PendingIntent` (`PendingIntent.FLAG_IMMUTABLE`) to `startActivityAndCollapse(PendingIntent)`.
@@ -100,7 +155,7 @@ Android's `SharedPreferences` is explicitly documented as unsafe across multiple
 
 ---
 
-## 5. Android OS Resilience, Zero-Wakeup Standby & Leak Verification (`P3-01` .. `P3-03`)
+## 7. Android OS Resilience, Zero-Wakeup Standby & Leak Verification (`P3-01` .. `P3-03`)
 
 1. **Seamless Physical Roaming (`P3-01`, `ArenaVpnService.handlePhysicalNetworkChanged` → `RoamingCoordinator`)**:
    - Monitors non-VPN internet networks via `ConnectivityManager.NetworkCallback`, synchronizes `setUnderlyingNetworks(...)` immediately, and on ISP/network hash change runs a single-flight 2.2s liveness probe (`nativeProbeExit`) so surviving QUIC/MASQUE migrations continue uninterrupted while dead sockets soft-rebind without closing `tun0`.
@@ -110,4 +165,3 @@ Android's `SharedPreferences` is explicitly documented as unsafe across multiple
    - `StandbyPowerController.inspectBatteryOptimization()` surfaces OEM-specific guidance (`HyperOS/MIUI`, `OneUI`, `ColorOS`, `EMUI`, `OriginOS`) and 1-tap `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 3. **Dual-Vantage Post-Connect Leak Self-Test (`P3-03`, `TunnelLeakSelfTester.kt`)**:
    - Runs asynchronously (`<= 2.5s` parallel execution) after `CONNECTED` and on demand (`ACTION_RUN_LEAK_TEST`), comparing the physical `Network.socketFactory` ISP baseline against SOCKS5 egress IPv4/IPv6, executing an encrypted canary DNS query (`www.youtube.com` via `MultiRaceDohForwarder` or RFC 8484 DoH over SOCKS5) checked against bogon/sinkhole ranges (`10.10.34.0/24`, RFC1918, FakeDNS), detecting Android Strict Private DNS conflicts, and reporting OS `VpnService.isAlwaysOn` / `isLockdownEnabled` status.
-
