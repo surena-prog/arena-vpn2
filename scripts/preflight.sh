@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fast local verification gate: C11 test suites, -Werror/-fanalyzer across optimization levels,
 # the cross-layer contract checks (Kotlin <-> Rust <-> C: JNI symbols, CLI flags, session-scoped
-# environment variables, locale parity), the build.gradle.kts canonical Kotlin inventory, and
-# signing-material hygiene.
+# environment variables, locale parity), Kotlin syntax/import gates (tree-sitter + stdlib, no
+# JVM), the build.gradle.kts canonical Kotlin inventory, and signing-material hygiene.
 #
 # Every gate runs even when an earlier one fails, and the failures are reported together at the
 # end. This used to be a plain `set -e` script, which meant the first failing gate silently
@@ -43,6 +43,27 @@ run_gate "C11 -fanalyzer sweep" bash -c '
       -fsyntax-only core/shroudly/src/*.c || exit 1
   done
 '
+
+# Syntax, not semantics: proves every .kt file parses with tree-sitter-kotlin. The other
+# Kotlin gates are regex-based and stay green on code no compiler would accept (a missing
+# brace, a truncated string). Needs `npm install --no-save web-tree-sitter
+# @tree-sitter-grammars/tree-sitter-kotlin`; skipped loudly when node_modules is absent so a
+# bare checkout still runs every other gate.
+if [ -d node_modules ] || [ -d /tmp/ktsyn/node_modules ]; then
+  run_gate "Kotlin syntax (tree-sitter)" node scripts/check-kotlin-syntax.mjs
+else
+  printf '\n=== Kotlin syntax (tree-sitter) ===\nskipped: run `npm install --no-save web-tree-sitter @tree-sitter-grammars/tree-sitter-kotlin` first\n'
+fi
+
+# Renames/deletions a compiler would catch instantly: every `import com.arena.vpn...` must
+# resolve to a declaration that still exists in the tree. Pure stdlib, always runs.
+run_gate "Kotlin import resolution" python3 scripts/check-kotlin-imports.py
+
+# The package graph must stay acyclic and point down the declared layer order
+# (model <- util/i18n <- core <- data/diagnostics <- shroudly <- vless/geph <-
+# service <- ui <- widget <- root). Catches upward edges and same-rank cycles
+# the rank table alone cannot express. Pure stdlib, always runs.
+run_gate "Kotlin package layering" python3 scripts/check-kotlin-layering.py
 
 # One implementation, not two. This used to re-derive the inventory check in a heredoc, which
 # meant the gate in app/build.gradle.kts, this script, and the repair tool could disagree about

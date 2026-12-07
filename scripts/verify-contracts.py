@@ -598,18 +598,23 @@ def shroudly_emitted_flags() -> List[Tuple[str, str, str]]:
         return out
     sources = sorted(glob.glob(os.path.join(SHROUDLY_HOST, "*.kt")))
     # `const val OPTION = "--auth-file"` and friends: a flag the host may only
-    # ever name through a constant, which a literal scan would miss.
+    # ever name through a constant, which a literal scan would miss. The
+    # constant may live outside shroudly/ (util/Socks5.kt after the layering
+    # rewrite), so the map is built from every Kotlin source.
     constants: Dict[str, str] = {}
-    for path in sources:
+    for path in sorted(glob.glob(os.path.join(APP_SRC, "**", "*.kt"), recursive=True)):
         text = strip_comments(read(path))
         for name, value in re.findall(r'const val ([A-Z][A-Z0-9_]*) = "(--[a-z0-9-]+)"', text):
-            constants[name] = value
+            constants.setdefault(name, value)
     for path in sources:
         text = strip_comments(read(path))
         rel = os.path.relpath(path, ROOT)
         for match in re.finditer(r'add\("(--[a-z0-9-]+)"\)', text):
             out.append((match.group(1), f"{rel}:{line_of(text, match.start())}", "literal"))
-        for match in re.finditer(r'add\(([A-Z][A-Z0-9_]*)\)', text):
+        # `add(OPTION)` and the qualified `add(Socks5Auth.OPTION)` that a bare
+        # constant scan used to skip — the qualifier is what made --auth-file
+        # invisible to this check even when the constant lived in shroudly/.
+        for match in re.finditer(r'add\((?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Z][A-Z0-9_]*)\)', text):
             value = constants.get(match.group(1))
             if value:
                 out.append((value, f"{rel}:{line_of(text, match.start())}", match.group(1)))
