@@ -89,6 +89,7 @@ Arena-vpn/
 │       │   │       │   ├── AtomicFileWriter.kt           # Shared staged writes, fsync and safe target replacement
 │       │   │       │   ├── CrossProcessFileLock.kt       # Bounded JVM + OS lock lease shared by both JSON stores
 │       │   │       │   ├── NetworkCacheStore.kt          # Per-ISP (Wi-Fi / MCC+MNC) clean endpoint & RTT cache
+│       │   │       │   ├── NetworkFingerprintPolicy.kt   # Pure, length-prefixed physical-link fingerprinting
 │       │   │       │   ├── ProfileSubscription.kt        # Subscription parser (SOCKS 127.0.0.1:1819, Ed25519)
 │       │   │       │   ├── StoreCipher.kt                # AES-GCM AndroidKeyStore ENC:v1: encryption
 │       │   │       │   ├── SubscriptionUpdater.kt        # Auto-refresh of profileSubscriptions inside TUN
