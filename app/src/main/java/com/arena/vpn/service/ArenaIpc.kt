@@ -12,9 +12,7 @@ import com.arena.vpn.model.RuntimeTelemetry
 import com.arena.vpn.model.ShroudlyChainMode
 import com.arena.vpn.model.TunnelPhase
 import com.arena.vpn.model.VpnRunMode
-import com.arena.vpn.ui.VpnPermissionLaunchActivity
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
+import com.arena.vpn.util.SurfaceRefresh
 
 object ArenaIpc {
     const val ACTION_CONNECT = "com.arena.vpn.action.CONNECT"
@@ -146,7 +144,7 @@ object ArenaIpc {
             VpnService.prepare(context) != null
 
         if (needsVpnConsent) {
-            val permIntent = Intent(context, VpnPermissionLaunchActivity::class.java).apply {
+            val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 if (explicitProfileId != null) putExtra(EXTRA_PROFILE_ID, explicitProfileId)
                 putExtra(EXTRA_ENGINE_MODE, effectiveEngine.name)
@@ -188,7 +186,7 @@ object ArenaIpc {
             VpnService.prepare(context) != null
 
         if (needsVpnConsent) {
-            val permIntent = Intent(context, VpnPermissionLaunchActivity::class.java).apply {
+            val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 if (explicitProfileId != null) putExtra(EXTRA_PROFILE_ID, explicitProfileId)
                 putExtra(EXTRA_ENGINE_MODE, effectiveEngine.name)
@@ -234,8 +232,7 @@ object ArenaIpc {
     }
 
     fun refreshExternalSurfaces(context: Context) {
-        ArenaControlWidgetProvider.updateAllWidgets(context)
-        ArenaCompactWidgetProvider.updateAllWidgets(context)
+        SurfaceRefresh.refreshAll(context)
         runCatching {
             TileService.requestListeningState(
                 context,
@@ -265,7 +262,7 @@ object ArenaIpc {
         val needsVpnConsent = updated.settings.vpnMode == VpnRunMode.TUN_VPN &&
             VpnService.prepare(context) != null
         if (needsVpnConsent) {
-            val permIntent = Intent(context, VpnPermissionLaunchActivity::class.java).apply {
+            val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(EXTRA_ENGINE_MODE, CoreEngineMode.AETHER_TUNNEL.name)
             }
@@ -297,7 +294,7 @@ object ArenaIpc {
         val needsVpnConsent = updated.settings.vpnMode == VpnRunMode.TUN_VPN &&
             VpnService.prepare(context) != null
         if (needsVpnConsent) {
-            val permIntent = Intent(context, VpnPermissionLaunchActivity::class.java).apply {
+            val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(EXTRA_ENGINE_MODE, CoreEngineMode.SHROUDLY_DIRECT.name)
             }

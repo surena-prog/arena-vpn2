@@ -13,7 +13,6 @@ import androidx.core.content.ContextCompat
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.TunnelPhase
-import com.arena.vpn.ui.VpnPermissionLaunchActivity
 import com.arena.vpn.util.FormatUtils
 
 class ArenaTileService : TileService() {
@@ -90,7 +89,7 @@ class ArenaTileService : TileService() {
         // startActivityAndCollapse so Android 12–15 (targetSdk 35) & OEM ROMs (MIUI/HyperOS)
         // grant full foreground privilege to spawn the secondary :vpn process (and show VPN
         // consent dialog if needed) with zero screen flash!
-        val intent = Intent(this, VpnPermissionLaunchActivity::class.java).apply {
+        val intent = Intent().setClassName(this, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
             action = ArenaIpc.ACTION_SURFACE_CONNECT
             data = Uri.parse("arena://qs-tile/connect")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

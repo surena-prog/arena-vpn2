@@ -6,8 +6,7 @@ import android.content.Context
 import android.content.res.Resources
 import android.os.Process
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -57,7 +56,7 @@ object ArenaRepository {
     private fun warnLockUnavailable(stage: StoreLockPolicy.Stage) {
         val outcome = StoreLockPolicy.onUnavailable(stage)
         if (outcome.warn) {
-            ShroudlyLogBuffer.append("WARN", "[Store] ${outcome.message}")
+            LogBuffer.append("WARN", "[Store] ${outcome.message}")
         }
     }
 
@@ -325,7 +324,7 @@ object ArenaRepository {
             // the starter store with *this* process's key and write it over the primary, so the one
             // copy of the user's data that might still be recoverable with the old key would be
             // destroyed. Show the starter store, but do not touch the files (`BUG-2026-258`).
-            com.arena.vpn.shroudly.ShroudlyLogBuffer.append(
+            com.arena.vpn.util.LogBuffer.append(
                 "WARN",
                 "[ArenaRepository] Store is encrypted and unreadable (missing/rotated key). " +
                     "Not overwriting it; the previous file is preserved."
@@ -365,7 +364,7 @@ object ArenaRepository {
             return false
         }
         if (!written) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[Store] write failed; the previous store file is still in place (nothing was lost)"
             )
@@ -402,14 +401,14 @@ object ArenaRepository {
             null
         }
         if (merged == null) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[Store] concurrent-change merge could not run; writing the caller's snapshot"
             )
             return saveStoreUnlocked(filesDir, store)
         }
         if (merged.isConflict) {
-            ShroudlyLogBuffer.append("WARN", "[Store] ${merged.message}")
+            LogBuffer.append("WARN", "[Store] ${merged.message}")
         }
         val mergedStore = runCatching {
             json.decodeFromString<PersistedStore>(merged.merged.toString())
@@ -588,7 +587,7 @@ object ArenaRepository {
                 title to "Shroudly • $badge"
             } else {
                 val activeProf = resolveActiveProfile(store)
-                val title = ShroudlyChainPlanner.modeTitle(
+                val title = ChainTitles.modeTitle(
                     mode = settings.shroudlyChainMode,
                     psiphonRegion = settings.shroudlyChainPsiphonRegion,
                     activeProfileName = activeProf.name,
@@ -928,7 +927,7 @@ object ArenaRepository {
         )
         val p7 = ArenaProfile(
             id = "preset-psiphon-rev",
-            name = if (isFa) "🌐 MASQUE → Psiphon CDN" else "🌐 MASQUE → Psiphon CDN",
+            name = "🌐 MASQUE → Psiphon CDN",
             protocol = AetherProtocol.MASQUE_H2,
             ipStack = IpStackMode.AUTO,
             psiphonChainMode = PsiphonChainMode.CHAIN_INSIDE_TUNNEL,

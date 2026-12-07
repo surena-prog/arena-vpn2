@@ -1114,13 +1114,13 @@ class VlessZeroRttAndObfsTest {
             session.stop()
         }
 
-        assertTrue(com.arena.vpn.shroudly.ShroudlyChainPlanner.isCloudflareHairpinProneVless(cfg, "80.211.207.26"))
+        assertTrue(com.arena.vpn.service.ShroudlyChainPlanner.isCloudflareHairpinProneVless(cfg, "80.211.207.26"))
         val customDomainCfg = VlessWsConfig.parse(
             "vless://$testUuid@edge.mycustomdomain.org:443?security=tls&sni=edge.mycustomdomain.org&type=ws#Custom"
         ).getOrThrow()
-        assertTrue(com.arena.vpn.shroudly.ShroudlyChainPlanner.isCloudflareHairpinProneVless(customDomainCfg, "188.114.98.224"))
-        assertTrue(com.arena.vpn.shroudly.ShroudlyChainPlanner.isCloudflareHairpinProneVless(customDomainCfg, "2606:4700::6810:85e5"))
-        assertFalse(com.arena.vpn.shroudly.ShroudlyChainPlanner.isCloudflareHairpinProneVless(customDomainCfg, "80.211.207.26"))
+        assertTrue(com.arena.vpn.service.ShroudlyChainPlanner.isCloudflareHairpinProneVless(customDomainCfg, "188.114.98.224"))
+        assertTrue(com.arena.vpn.service.ShroudlyChainPlanner.isCloudflareHairpinProneVless(customDomainCfg, "2606:4700::6810:85e5"))
+        assertFalse(com.arena.vpn.service.ShroudlyChainPlanner.isCloudflareHairpinProneVless(customDomainCfg, "80.211.207.26"))
     }
 
     @Test

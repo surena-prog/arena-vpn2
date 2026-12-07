@@ -1,7 +1,7 @@
 package com.arena.vpn.service
 
 import com.arena.vpn.diagnostics.DiagnosticsLogIds
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,7 +102,7 @@ internal class MonitorLoopGuardian(
         val armed = armedAtMs.get()
         if (armed > 0L && now - armed >= HEALTHY_RESET_MS && recoveries.get() != 0L) {
             recoveries.set(0L)
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[Guardian] session healthy for ${HEALTHY_RESET_MS / 1000}s; recovery budget restored"
             )
@@ -116,7 +116,7 @@ internal class MonitorLoopGuardian(
     fun armForSession(sessionKey: String, now: Long = nowMs()) {
         armedAtMs.set(now)
         lastHeartbeatMs.set(now)
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             "[Guardian] session=$sessionKey armed; will flag a monitor loop that goes silent for " +
                 "${STALE_AFTER_MS / 1000}s (recoveries so far: ${recoveries.get()})"
@@ -168,7 +168,7 @@ internal class MonitorLoopGuardian(
                     // the loop. The session is torn down exactly once more so the UI cannot keep
                     // advertising CONNECTED over a TUN nothing is supervising — but no further
                     // rebind is attempted, which is what stops a recover/die spin.
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "ERROR",
                         "[Guardian] id=${DiagnosticsLogIds.MONITOR_LOOP_LOST} monitor loop still silent after " +
                             "$done forced recoveries; tearing the unobserved session down without rebind"
@@ -180,7 +180,7 @@ internal class MonitorLoopGuardian(
                 recoveries.incrementAndGet()
                 staleDetections.incrementAndGet()
                 val silentMs = nowMs() - lastHeartbeatMs.get().coerceAtLeast(armedAtMs.get())
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[Guardian] id=${DiagnosticsLogIds.MONITOR_LOOP_LOST} no telemetry tick for ${silentMs / 1000}s " +
                         "while the session is still up; forcing recovery ${done + 1}/" +

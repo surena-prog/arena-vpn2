@@ -1,11 +1,12 @@
 package com.arena.vpn
 
 import android.app.Application
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.os.Build
 import android.os.Looper
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.service.ServiceNotificationManager
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.SurfaceRefresh
+import com.arena.vpn.widget.ArenaCompactWidgetProvider
+import com.arena.vpn.widget.ArenaControlWidgetProvider
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -15,7 +16,11 @@ class ArenaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashResilienceGuard()
-        createNotificationChannels()
+        ServiceNotificationManager.createChannel(this)
+        // Register widget refresh hooks here (once per process, before any component
+        // runs) so service/ui can trigger SurfaceRefresh without importing widget/.
+        SurfaceRefresh.register { ArenaControlWidgetProvider.updateAllWidgets(it) }
+        SurfaceRefresh.register { ArenaCompactWidgetProvider.updateAllWidgets(it) }
     }
 
     private fun installCrashResilienceGuard() {
@@ -26,8 +31,8 @@ class ArenaApplication : Application() {
                 throwable.printStackTrace(PrintWriter(sw))
                 val trace = sw.toString().take(4096)
                 val summary = "[CrashGuard] Uncaught ${throwable.javaClass.simpleName} on '${thread.name}': ${throwable.message}"
-                ShroudlyLogBuffer.append("ERROR", summary)
-                File(filesDir, LAST_CRASH_FILE).writeText(
+                LogBuffer.append("ERROR", summary)
+                File(filesDir, LogBuffer.LAST_CRASH_FILE).writeText(
                     "ts=${System.currentTimeMillis()} thread=${thread.name}\n$trace"
                 )
             }
@@ -39,23 +44,4 @@ class ArenaApplication : Application() {
         }
     }
 
-    private fun createNotificationChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java) ?: return
-            val channel = NotificationChannel(
-                CHANNEL_VPN_STATUS,
-                "Arena Tunnel Status",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Persistent status and quick controls for the active Aether tunnel"
-                setShowBadge(false)
-            }
-            nm.createNotificationChannel(channel)
-        }
-    }
-
-    companion object {
-        const val CHANNEL_VPN_STATUS = "arena_vpn_tunnel_status"
-        const val LAST_CRASH_FILE = "arena_last_crash.log"
-    }
 }

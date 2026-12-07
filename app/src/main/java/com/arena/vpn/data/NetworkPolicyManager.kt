@@ -1,7 +1,6 @@
-package com.arena.vpn.service
+package com.arena.vpn.data
 
 import android.content.Context
-import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.GlobalSettings
 
 /**

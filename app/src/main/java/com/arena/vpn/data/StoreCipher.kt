@@ -132,7 +132,7 @@ internal object StoreCipher {
 
     private fun warnOnce(tag: String, message: String) {
         if (reported.add(tag)) {
-            com.arena.vpn.shroudly.ShroudlyLogBuffer.append("WARN", message)
+            com.arena.vpn.util.LogBuffer.append("WARN", message)
         }
     }
 }

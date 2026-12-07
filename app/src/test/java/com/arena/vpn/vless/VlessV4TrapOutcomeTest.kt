@@ -1,7 +1,7 @@
 package com.arena.vpn.vless
 
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocks5Client
+import com.arena.vpn.util.Socks5Client
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.net.InetAddress
@@ -182,7 +182,7 @@ class VlessV4TrapOutcomeTest {
             Socket(Proxy.NO_PROXY).use { client ->
                 client.connect(InetSocketAddress("127.0.0.1", socksPort), 3_000)
                 client.soTimeout = 9_000
-                ShroudlySocks5Client.connect(client, "127.0.0.1", server.localPort, session.sessionAuth)
+                Socks5Client.connect(client, "127.0.0.1", server.localPort, session.sessionAuth)
                 client.getOutputStream().write(
                     "GET / HTTP/1.1\r\nHost: target.test\r\nConnection: close\r\n\r\n"
                         .toByteArray(Charsets.ISO_8859_1)

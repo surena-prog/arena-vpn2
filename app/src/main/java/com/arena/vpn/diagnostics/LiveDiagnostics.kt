@@ -51,7 +51,7 @@ data class LiveDiagnostics(
                     "UDP مسدود است — آزمایش فوری با MASQUE H2 (TCP)" to "QUIC handshake timed out"
                 else "UDP blocked — try MASQUE H2 (TCP)" to error
                 "tls" in lower && "handshake" in lower -> if (isFa)
-                    "هندشیک TLS شکست — سوییچ به فرگمنت khác" to error
+                    "هندشیک TLS شکست — سوییچ به فرگمنت دیگر" to error
                 else "TLS handshake failed — try different fragment" to error
                 else -> error to error
             }

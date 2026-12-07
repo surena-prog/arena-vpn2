@@ -1,4 +1,4 @@
-package com.arena.vpn.service
+package com.arena.vpn.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

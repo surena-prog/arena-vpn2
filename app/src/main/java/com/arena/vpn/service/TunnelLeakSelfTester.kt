@@ -13,8 +13,8 @@ import com.arena.vpn.shroudly.AndroidPrivateDnsStatus
 import com.arena.vpn.shroudly.ShroudlyDnsWire
 import com.arena.vpn.shroudly.ShroudlyHttp1
 import com.arena.vpn.shroudly.ShroudlyPrivateDnsDetector
-import com.arena.vpn.shroudly.ShroudlySocks5Client
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Client
+import com.arena.vpn.util.Socks5Auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -410,7 +410,7 @@ object TunnelLeakSelfTester {
         ipv6TunEnabled: Boolean,
         fakeDnsOrDohActive: Boolean,
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?,
+        socksAuth: Socks5Auth?,
         shroudlyDohPort: Int,
         isAlwaysOnEnabled: Boolean,
         isLockdownEnabled: Boolean
@@ -498,7 +498,7 @@ object TunnelLeakSelfTester {
                 ?: fetchCloudflareTraceHttpDirect(sf, "1.1.1.1", "one.one.one.one")?.get("ip")?.takeIf { it.isNotBlank() }
                 ?: fetchHttpIpDirect(sf, "ipinfo.io", "/json")?.get("ip")?.takeIf { it.isNotBlank() }
                 ?: fetchHttpIpDirect(sf, "api.ipify.org", "/?format=json")?.get("ip")?.takeIf { it.isNotBlank() }
-                ?: "".also { com.arena.vpn.shroudly.ShroudlyLogBuffer.append("WARN", "[LeakTest] Physical baseline all probes failed") }
+                ?: "".also { com.arena.vpn.util.LogBuffer.append("WARN", "[LeakTest] Physical baseline all probes failed") }
                 ?: ""
         }
 
@@ -512,7 +512,7 @@ object TunnelLeakSelfTester {
 
     private fun probeTunnelEgress(
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?,
+        socksAuth: Socks5Auth?,
         probeIpv6: Boolean
     ): TunnelEgressSnapshot {
         if (socksPort <= 0) {
@@ -572,7 +572,7 @@ object TunnelLeakSelfTester {
     internal fun probeTunnelDnsIntegrity(
         shroudlyDohPort: Int,
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?
+        socksAuth: Socks5Auth?
     ): DnsIntegritySnapshot {
         val query = runCatching {
             ShroudlyDnsWire.buildQuery(CANARY_DOMAIN, ShroudlyDnsWire.TYPE_A, 0x4152)
@@ -648,7 +648,7 @@ object TunnelLeakSelfTester {
                     Socket(Proxy.NO_PROXY).use { raw ->
                         raw.connect(InetSocketAddress("127.0.0.1", socksPort), TUNNEL_TIMEOUT_MS)
                         raw.soTimeout = TUNNEL_TIMEOUT_MS
-                        ShroudlySocks5Client.connect(raw, dohHost, 443, socksAuth)
+                        Socks5Client.connect(raw, dohHost, 443, socksAuth)
                         val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                             .createSocket(raw, dohHost, 443, true) as SSLSocket
                         ssl.sslParameters = ssl.sslParameters.apply {
@@ -690,7 +690,7 @@ object TunnelLeakSelfTester {
 
     private fun fetchWarmTraceViaSocks(
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?,
+        socksAuth: Socks5Auth?,
         targetHost: String,
         sniHost: String
     ): ArenaVpnService.QuadExitInfo? = runCatching {
@@ -698,7 +698,7 @@ object TunnelLeakSelfTester {
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress("127.0.0.1", socksPort), TUNNEL_TIMEOUT_MS)
             raw.soTimeout = TUNNEL_TIMEOUT_MS
-            ShroudlySocks5Client.connect(raw, targetHost.removePrefix("[").removeSuffix("]"), 443, socksAuth)
+            Socks5Client.connect(raw, targetHost.removePrefix("[").removeSuffix("]"), 443, socksAuth)
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, sniHost, 443, true) as SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply {
@@ -718,13 +718,13 @@ object TunnelLeakSelfTester {
 
     private fun fetchWarmIpinfoViaSocks(
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?
+        socksAuth: Socks5Auth?
     ): ArenaVpnService.QuadExitInfo? = runCatching {
         Socket(Proxy.NO_PROXY).use { raw ->
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress("127.0.0.1", socksPort), TUNNEL_TIMEOUT_MS)
             raw.soTimeout = TUNNEL_TIMEOUT_MS
-            ShroudlySocks5Client.connect(raw, "ipinfo.io", 443, socksAuth)
+            Socks5Client.connect(raw, "ipinfo.io", 443, socksAuth)
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, "ipinfo.io", 443, true) as SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply {
@@ -772,13 +772,13 @@ object TunnelLeakSelfTester {
 
     private fun fetchWarmIpifyViaSocks(
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?
+        socksAuth: Socks5Auth?
     ): ArenaVpnService.QuadExitInfo? = runCatching {
         Socket(Proxy.NO_PROXY).use { raw ->
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress("127.0.0.1", socksPort), TUNNEL_TIMEOUT_MS)
             raw.soTimeout = TUNNEL_TIMEOUT_MS
-            ShroudlySocks5Client.connect(raw, "api.ipify.org", 443, socksAuth)
+            Socks5Client.connect(raw, "api.ipify.org", 443, socksAuth)
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, "api.ipify.org", 443, true) as SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply {
@@ -857,14 +857,14 @@ object TunnelLeakSelfTester {
 
     private fun fetchCloudflareTraceViaSocks(
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?,
+        socksAuth: Socks5Auth?,
         targetHost: String,
         sniHost: String
     ): Map<String, String>? = runCatching {
         Socket(Proxy.NO_PROXY).use { raw ->
             raw.connect(InetSocketAddress("127.0.0.1", socksPort), TUNNEL_TIMEOUT_MS)
             raw.soTimeout = TUNNEL_TIMEOUT_MS
-            ShroudlySocks5Client.connect(raw, targetHost.removePrefix("[").removeSuffix("]"), 443, socksAuth)
+            Socks5Client.connect(raw, targetHost.removePrefix("[").removeSuffix("]"), 443, socksAuth)
             performTlsTrace(raw, sniHost)
         }
     }.getOrNull()

@@ -17,37 +17,14 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
 import com.arena.vpn.core.AetherCommandBuilder
 import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.data.NetworkCacheStore
-import com.arena.vpn.geph.GephRelayEvent
-import com.arena.vpn.geph.GephRelaySession
-import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
-import com.arena.vpn.shroudly.ShroudlyChainTarget
-import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
-import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.vless.VlessCleanIpScanner
-import com.arena.vpn.vless.VlessCleanEndpointMemory
-import com.arena.vpn.vless.VlessNetworkScope
-import com.arena.vpn.vless.VlessWsConfig
-import com.arena.vpn.vless.VlessSessionWatchdog
-import com.arena.vpn.vless.VlessStreamHealth
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -69,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
+import com.arena.vpn.util.ModemConcurrencyLimiter
 
 internal suspend fun ArenaVpnService.startAetherBridgeLegInternal(
         generation: Long,
@@ -191,7 +169,7 @@ internal suspend fun ArenaVpnService.startAetherBridgeLegInternal(
                         tunTargetSocksPort = gephBridge.boundSocksPort,
                         exitIsTcpOnlyOverlay = false
                     )
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[Geph5-Bridge] Connected on 127.0.0.1:${gephBridge.boundSocksPort} via $verifiedEp (${step.id})"
                     )
@@ -312,7 +290,7 @@ internal suspend fun ArenaVpnService.startAetherBridgeLegInternal(
                         )
                     }
 
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[Aether-Bridge] Connected on 127.0.0.1:${plan.tunTargetSocksPort} via $verifiedEp (${step.id})"
                     )

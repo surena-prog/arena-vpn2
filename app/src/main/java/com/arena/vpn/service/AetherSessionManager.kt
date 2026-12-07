@@ -1,7 +1,7 @@
 package com.arena.vpn.service
 
 import com.arena.vpn.core.ArenaNative
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.booleanOrNull
@@ -87,7 +87,7 @@ internal class AetherSessionManager(
             runCatching { effectiveReaper.reap() }
             if (effectiveReaper.unconfirmedExits > before) {
                 com.arena.vpn.diagnostics.HealthPing.recordKeepaliveTimeout()
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[Aether] Teardown without confirmed exit; previous job may still hold sockets"
                 )

@@ -1,6 +1,6 @@
 package com.arena.vpn.vless
 
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import java.net.DatagramSocket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -102,7 +102,7 @@ internal class VlessCandidateManager(
         if (promoted != null) {
             val (fallback, cnt) = promoted
             drainWarm("primary-circuit-breaker")
-            ShroudlyLogBuffer.append("WARN", "[VLESS-WS] Primary endpoint failed ${cnt}x — auto-promoted backup ${fallback.dialHost}:${fallback.dialPort} [${fallback.label}]")
+            LogBuffer.append("WARN", "[VLESS-WS] Primary endpoint failed ${cnt}x — auto-promoted backup ${fallback.dialHost}:${fallback.dialPort} [${fallback.label}]")
             return fallback
         }
         return null

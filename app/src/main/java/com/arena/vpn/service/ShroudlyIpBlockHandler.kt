@@ -17,37 +17,13 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
-import com.arena.vpn.core.AetherCommandBuilder
-import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.data.ArenaRepository
-import com.arena.vpn.data.NetworkCacheStore
-import com.arena.vpn.geph.GephRelayEvent
-import com.arena.vpn.geph.GephRelaySession
-import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
-import com.arena.vpn.shroudly.ShroudlyChainTarget
 import com.arena.vpn.shroudly.ShroudlyEngineSession
 import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
-import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.vless.VlessCleanIpScanner
-import com.arena.vpn.vless.VlessCleanEndpointMemory
-import com.arena.vpn.vless.VlessNetworkScope
-import com.arena.vpn.vless.VlessWsConfig
-import com.arena.vpn.vless.VlessSessionWatchdog
-import com.arena.vpn.vless.VlessStreamHealth
-import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Auth
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -80,7 +56,7 @@ internal fun ArenaVpnService.handleShroudlyIpBlockAlertInternal(generation: Long
             val targetChain = fallbackAction.targetChainModeOrNull()
             sessionAutoRecoveries++
             if (targetChain != null) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[Smart Fallback] IP block detected for ${alert.serviceName} (${alert.sampleEndpoint}) — auto-chaining Shroudly -> ${targetChain.name}"
                 )
@@ -108,7 +84,7 @@ internal fun ArenaVpnService.handleShroudlyIpBlockAlertInternal(generation: Long
                     isWatchdogSoftRebind = true
                 )
             } else {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[Smart Fallback] IP/Stateful block detected for ${alert.serviceName} (${alert.sampleEndpoint}) — auto-switching to Aether Tunnel"
                 )
@@ -152,13 +128,13 @@ internal fun ArenaVpnService.handleShroudlyIpBlockAlertInternal(generation: Long
 
 internal fun ArenaVpnService.probeLocalSocksExit(
     port: Int,
-    auth: ShroudlySocksAuth?,
+    auth: Socks5Auth?,
     timeoutMs: Int = 5500
 ): Result<ArenaVpnService.QuadExitInfo> = probeWarmSocksExitInternal(port, auth, timeoutMs)
 
 internal fun ArenaVpnService.probeWarmSocksExitInternal(
     port: Int,
-    auth: ShroudlySocksAuth?,
+    auth: Socks5Auth?,
     timeoutMs: Int = 5500
 ): Result<ArenaVpnService.QuadExitInfo> = runCatching {
     require(port > 0) { "Local SOCKS5 port not bound" }
@@ -171,7 +147,7 @@ internal fun ArenaVpnService.probeWarmSocksExitInternal(
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
             raw.soTimeout = timeoutMs
-            com.arena.vpn.shroudly.ShroudlySocks5Client.connect(raw, "1.1.1.1", 443, auth)
+            com.arena.vpn.util.Socks5Client.connect(raw, "1.1.1.1", 443, auth)
             val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
                 .createSocket(raw, "one.one.one.one", 443, true) as javax.net.ssl.SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply {
@@ -197,7 +173,7 @@ internal fun ArenaVpnService.probeWarmSocksExitInternal(
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
             raw.soTimeout = timeoutMs
-            com.arena.vpn.shroudly.ShroudlySocks5Client.connect(raw, "ipinfo.io", 443, auth)
+            com.arena.vpn.util.Socks5Client.connect(raw, "ipinfo.io", 443, auth)
             val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
                 .createSocket(raw, "ipinfo.io", 443, true) as javax.net.ssl.SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply {
@@ -252,7 +228,7 @@ internal fun ArenaVpnService.probeWarmSocksExitInternal(
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
             raw.soTimeout = timeoutMs
-            com.arena.vpn.shroudly.ShroudlySocks5Client.connect(raw, "api.ipify.org", 443, auth)
+            com.arena.vpn.util.Socks5Client.connect(raw, "api.ipify.org", 443, auth)
             val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
                 .createSocket(raw, "api.ipify.org", 443, true) as javax.net.ssl.SSLSocket
             ssl.sslParameters = ssl.sslParameters.apply {
@@ -301,7 +277,7 @@ internal fun ArenaVpnService.probeWarmSocksExitInternal(
         raw.tcpNoDelay = true
         raw.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
         raw.soTimeout = timeoutMs
-        com.arena.vpn.shroudly.ShroudlySocks5Client.connect(raw, "www.gstatic.com", 443, auth)
+        com.arena.vpn.util.Socks5Client.connect(raw, "www.gstatic.com", 443, auth)
         val ssl = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
             .createSocket(raw, "www.gstatic.com", 443, true) as javax.net.ssl.SSLSocket
         ssl.sslParameters = ssl.sslParameters.apply {

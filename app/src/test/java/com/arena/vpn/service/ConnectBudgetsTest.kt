@@ -24,7 +24,7 @@ class ConnectBudgetsTest {
             .first { java.io.File(it, "app/src/main/java/com/arena/vpn/service/AutoPilotSupervisor.kt").isFile }
         val files = listOf(
             "app/src/main/java/com/arena/vpn/service/AutoPilotSupervisor.kt",
-            "app/src/main/java/com/arena/vpn/shroudly/ShroudlyChainPlanner.kt",
+            "app/src/main/java/com/arena/vpn/service/ShroudlyChainPlanner.kt",
             "app/src/main/java/com/arena/vpn/service/SmartNetworkSense.kt"
         )
         val re = Regex("""connectBudgetMs\s*=\s*([0-9][0-9_]*)L?\b""")

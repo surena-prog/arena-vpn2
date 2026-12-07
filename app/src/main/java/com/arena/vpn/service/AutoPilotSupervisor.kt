@@ -2,7 +2,7 @@ package com.arena.vpn.service
 
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
@@ -130,11 +130,11 @@ object AutoPilotSupervisor {
 
         val recPart = when (diag.recommendedStrategy) {
             RecommendedStrategy.MASQUE_H3 ->
-                if (isFa) "MASQUE H3" else "MASQUE H3"
+                "MASQUE H3"
             RecommendedStrategy.MASQUE_H2_FRAGMENT ->
-                if (isFa) "HTTP/2 + Fragment" else "HTTP/2 + Fragment"
+                "HTTP/2 + Fragment"
             RecommendedStrategy.WIREGUARD_NOIZE ->
-                if (isFa) "WireGuard + Noize" else "WireGuard + Noize"
+                "WireGuard + Noize"
             RecommendedStrategy.GOOL_TWO_HOP ->
                 if (isFa) "Gool دوهاپ" else "Gool 2-Hop"
             RecommendedStrategy.EMERGENCY_OVERLAY ->
@@ -192,7 +192,7 @@ object AutoPilotSupervisor {
         val effectiveBase = if (learnedV6 &&
             (baseProfile.ipStack == IpStackMode.AUTO || baseProfile.ipStack == IpStackMode.DUAL)
         ) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[AutoPilot] IPv4 trap is armed on this network — carrier leg pinned to IPv6 for this cascade"
             )

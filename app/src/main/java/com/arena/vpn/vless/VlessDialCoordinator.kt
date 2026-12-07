@@ -3,7 +3,7 @@ package com.arena.vpn.vless
 import com.arena.vpn.diagnostics.ArenaFlightRecorder
 import com.arena.vpn.diagnostics.DiagnosticsLogIds
 import com.arena.vpn.diagnostics.HealthPing
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadPoolExecutor
@@ -137,7 +137,7 @@ internal object VlessDialCoordinator {
                         deps.onBackupWin(backupCand)
                         runCatching { abortSock0.get()?.close() }
                         HealthPing.recordVlessStaggeredWin()
-                        ShroudlyLogBuffer.append("DEBUG", "[VLESS-WS] id=${DiagnosticsLogIds.VLESS_STAGGERED_WIN} backup won -> ${backupCand.dialHost}:${backupCand.dialPort} [${backupCand.label}] stagger=${staggerMs}ms")
+                        LogBuffer.append("DEBUG", "[VLESS-WS] id=${DiagnosticsLogIds.VLESS_STAGGERED_WIN} backup won -> ${backupCand.dialHost}:${backupCand.dialPort} [${backupCand.label}] stagger=${staggerMs}ms")
                         ArenaFlightRecorder.appendRaw("DEBUG", "[VLESS] id=${DiagnosticsLogIds.VLESS_STAGGERED_WIN} backup=${backupCand.dialHost}:${backupCand.dialPort}[${backupCand.label}] stagger=${staggerMs}ms")
                         finalDoneLatch.countDown()
                     }
@@ -183,7 +183,7 @@ internal object VlessDialCoordinator {
         runCatching { abortSock1.get()?.close() }
         HealthPing.recordVlessStaggeredTimeout()
         val ex = err0Ref.get() ?: err1Ref.get() ?: java.io.IOException("All staggered VLESS dial candidates timed out")
-        ShroudlyLogBuffer.append("DEBUG", "[VLESS-WS] id=${DiagnosticsLogIds.VLESS_STAGGERED_TIMEOUT} ${ex.message} primary=${primaryCand.dialHost}:${primaryCand.dialPort} backup=${backupCand.dialHost}:${backupCand.dialPort} stagger=${staggerMs}ms")
+        LogBuffer.append("DEBUG", "[VLESS-WS] id=${DiagnosticsLogIds.VLESS_STAGGERED_TIMEOUT} ${ex.message} primary=${primaryCand.dialHost}:${primaryCand.dialPort} backup=${backupCand.dialHost}:${backupCand.dialPort} stagger=${staggerMs}ms")
         ArenaFlightRecorder.appendRaw("DEBUG", "[VLESS] id=${DiagnosticsLogIds.VLESS_STAGGERED_TIMEOUT} primary=${primaryCand.dialHost}:${primaryCand.dialPort} backup=${backupCand.dialHost}:${backupCand.dialPort} stagger=${staggerMs}ms err=${ex.message}")
         throw ex
     }

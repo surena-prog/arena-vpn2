@@ -12,7 +12,6 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.arena.vpn.ArenaApplication
 import com.arena.vpn.BuildConfig
 import com.arena.vpn.core.AetherCommandBuilder
 import com.arena.vpn.data.ArenaRepository
@@ -30,12 +29,10 @@ import com.arena.vpn.service.BatteryOptimizationStatus
 import com.arena.vpn.service.SmartNetworkSense
 import com.arena.vpn.service.StandbyPowerController
 import com.arena.vpn.shroudly.AndroidPrivateDnsStatus
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.shroudly.ShroudlyPrivateDnsDetector
 import com.arena.vpn.vless.VlessWsConfig
 import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +50,7 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
+import com.arena.vpn.util.SurfaceRefresh
 
 data class InstalledAppItem(
     val packageName: String,
@@ -65,7 +63,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
     private val appContext: Context get() = getApplication<Application>().applicationContext
 
     private val vmExceptionHandler = CoroutineExceptionHandler { _, err ->
-        com.arena.vpn.shroudly.ShroudlyLogBuffer.append(
+        com.arena.vpn.util.LogBuffer.append(
             "WARN",
             "[UI-Safe] Handled coroutine exception: ${err.javaClass.simpleName}: ${err.message}"
         )
@@ -459,7 +457,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
      * no newer edit has landed in the meantime.
      */
     private fun onStoreWriteFailed(rejected: PersistedStore) {
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "WARN",
             "[UI] store write was rejected; rolling the in-memory snapshot back to disk"
         )
@@ -593,8 +591,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(safeIo) {
             storeWriteMutex.withLock {
                 if (writeStoreMerged(updated, base)) {
-                    runCatching { ArenaControlWidgetProvider.updateAllWidgets(appContext) }
-                    runCatching { ArenaCompactWidgetProvider.updateAllWidgets(appContext) }
+                    SurfaceRefresh.refreshAll(appContext)
                 } else {
                     onStoreWriteFailed(updated)
                 }
@@ -995,7 +992,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
             ?: current.settings.shroudlyFallbackAction.targetChainModeOrNull()
             ?: ShroudlyChainMode.WARP
         val activeProf = ArenaRepository.resolveActiveProfile(current)
-        val title = com.arena.vpn.shroudly.ShroudlyChainPlanner.modeTitle(
+        val title = ChainTitles.modeTitle(
             mode = targetMode,
             psiphonRegion = current.settings.shroudlyChainPsiphonRegion,
             activeProfileName = activeProf.name,
@@ -1983,13 +1980,13 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
         val settings = effectiveStoreSnap.settings
         val activeProf = ArenaRepository.resolveActiveProfile(effectiveStoreSnap)
 
-        val (_, uiLogs) = ShroudlyLogBuffer.snapshotSince(0L)
+        val (_, uiLogs) = LogBuffer.snapshotSince(0L)
         val mergedLogs: List<CoreLogItem> = (_logs.value + uiLogs)
             .distinctBy { item -> "${item.tsMs}:${item.message}" }
             .sortedWith(compareBy<CoreLogItem> { it.tsMs }.thenBy { it.seq })
 
         val lastCrash = runCatching {
-            val crashFile = File(appContext.filesDir, ArenaApplication.LAST_CRASH_FILE)
+            val crashFile = File(appContext.filesDir, LogBuffer.LAST_CRASH_FILE)
             if (crashFile.exists() && crashFile.isFile) crashFile.readText().take(4_096) else ""
         }.getOrDefault("")
 
@@ -2132,7 +2129,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
             return note + "\n" + parts.joinToString(" ")
         }
         if (s.settings.engineMode == CoreEngineMode.SHROUDLY_DIRECT) {
-            return com.arena.vpn.shroudly.ShroudlyChainPlanner.configurationPreview(s.settings, effectiveProfile)
+            return com.arena.vpn.service.ShroudlyChainPlanner.configurationPreview(s.settings, effectiveProfile)
         }
         if (effectiveProfile.protocol == AetherProtocol.GEPH_ONLY) {
             val st = s.settings
@@ -2485,7 +2482,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
  * Folds one log payload into what the console already shows.
  *
  * The counters that number log lines are per `:vpn` process — `unifiedLogSeq`
- * starts at 0, and `ShroudlyLogBuffer`'s at 500_000, every time that process is
+ * starts at 0, and `LogBuffer`'s at 500_000, every time that process is
  * started, which happens on every disconnect. The console lives in the app
  * process and keeps its list across those restarts, so matching lines by `seq`
  * alone silently dropped everything a *new* service produced: its numbers were

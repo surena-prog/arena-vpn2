@@ -1,7 +1,7 @@
 package com.arena.vpn.vless
 
 import com.arena.vpn.model.GlobalSettings
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,7 +66,7 @@ class VlessPersistentUdpTest {
             persistentUdpEnabled = true,
             dropQuicOnWs = false
         )
-        ShroudlyLogBuffer.clear()
+        LogBuffer.clear()
         try {
             val port = session.start("127.0.0.1", 0, requireSocksAuth = false).getOrThrow()
             VlessUdpTestSupport.openAssociation(port).use { association ->
@@ -82,7 +82,7 @@ class VlessPersistentUdpTest {
                 )
             }
             awaitCondition("intentional reader teardown") { session.persistentUdpActiveReaderCount() == 0 }
-            val udpLogs = ShroudlyLogBuffer.snapshotSince(0L).second
+            val udpLogs = LogBuffer.snapshotSince(0L).second
                 .map { it.message }
                 .filter { it.contains("[VLESS-UDP]") }
             assertTrue(udpLogs.any { it.contains("event=v2-config") })

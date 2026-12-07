@@ -1,21 +1,20 @@
 package com.arena.vpn.service
 
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.content.ComponentName
 import android.os.Build
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import android.content.pm.ServiceInfo
-import com.arena.vpn.ArenaApplication
 import com.arena.vpn.R
 import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 
 /**
  * Sprint 1 Slice 11 — notification/FGS helpers extracted 1:1.
@@ -23,6 +22,25 @@ import com.arena.vpn.widget.ArenaControlWidgetProvider
  * Service keeps owner fields (lastNotifPhase etc.), manager does I/O.
  */
 object ServiceNotificationManager {
+
+    /** Notification channel id for the persistent VPN status notification. */
+    const val CHANNEL_VPN_STATUS = "arena_vpn_tunnel_status"
+
+    /** Creates the status channel (idempotent; called once per process from ArenaApplication). */
+    fun createChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val channel = NotificationChannel(
+                CHANNEL_VPN_STATUS,
+                "Arena Tunnel Status",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Persistent status and quick controls for the active Aether tunnel"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
 
     fun promoteToForeground(
         service: ArenaVpnService,
@@ -55,7 +73,7 @@ object ServiceNotificationManager {
         if (!getRefusalLogged()) {
             setRefusalLogged(true)
             val cause = typed.exceptionOrNull()
-            ShroudlyLogBuffer.append("ERROR",
+            LogBuffer.append("ERROR",
                 "[Service] startForeground refused (${cause?.javaClass?.simpleName}: ${cause?.message}); stopping instead of waiting for the OS kill")
         }
         stopSelf()
@@ -109,7 +127,7 @@ object ServiceNotificationManager {
             telemetry.engineMode == CoreEngineMode.SHROUDLY_DIRECT || telemetry.engineMode == CoreEngineMode.VLESS_ENGINE -> service.switchToAetherPendingIntent
             else -> service.switchProfilePendingIntent
         }
-        return NotificationCompat.Builder(service, ArenaApplication.CHANNEL_VPN_STATUS)
+        return NotificationCompat.Builder(service, CHANNEL_VPN_STATUS)
             .setSmallIcon(R.drawable.ic_arena_tile)
             .setContentTitle(title)
             .setContentText(body)

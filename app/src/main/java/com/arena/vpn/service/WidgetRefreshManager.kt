@@ -3,8 +3,7 @@ package com.arena.vpn.service
 import android.content.ComponentName
 import android.content.Context
 import android.service.quicksettings.TileService
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
+import com.arena.vpn.util.SurfaceRefresh
 
 /**
  * Sprint 1 Slice 7 — widget + QS tile refresh extracted 1:1.
@@ -13,8 +12,7 @@ import com.arena.vpn.widget.ArenaControlWidgetProvider
  */
 object WidgetRefreshManager {
     fun refresh(context: Context) {
-        ArenaControlWidgetProvider.updateAllWidgets(context)
-        ArenaCompactWidgetProvider.updateAllWidgets(context)
+        SurfaceRefresh.refreshAll(context)
         runCatching {
             TileService.requestListeningState(
                 context,
