@@ -24,7 +24,8 @@ Modernize Arena without breaking existing users, profiles, engine protocols, or 
 
 - Centralize cross-process file-lock behavior used by the store and network cache.
 - Bound lock waits, refuse writes without a lock, preserve interrupt state, and test failure/recovery paths.
-- Next, separate JSON encoding, atomic replacement, backup recovery, and schema migration behind small internal components without changing file formats.
+- Centralize staged atomic file replacement for profile, runtime, and network-cache JSON; a failed publish must leave the previous target intact.
+- Next, separate JSON encoding, backup recovery, and schema migration behind small internal components without changing file formats.
 
 ### 2. Domain and repository boundaries
 

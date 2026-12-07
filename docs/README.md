@@ -85,7 +85,8 @@ Arena-vpn/
 │       │   │       │   ├── ArenaNative.kt                # JNI external declarations for libarena_jni.so (43 externs)
 │       │   │       │   └── AetherCommandBuilder.kt       # Profile/Settings -> CLI args (112 flags), hev YAML & aether:// URIs
 │       │   │       ├── data/
-│       │   │       │   ├── ArenaRepository.kt            # Atomic multi-process JSON persistence & starter presets
+│       │   │       │   ├── ArenaRepository.kt            # Multi-process JSON persistence & starter presets
+│       │   │       │   ├── AtomicFileWriter.kt           # Shared staged writes, fsync and safe target replacement
 │       │   │       │   ├── CrossProcessFileLock.kt       # Bounded JVM + OS lock lease shared by both JSON stores
 │       │   │       │   ├── NetworkCacheStore.kt          # Per-ISP (Wi-Fi / MCC+MNC) clean endpoint & RTT cache
 │       │   │       │   ├── ProfileSubscription.kt        # Subscription parser (SOCKS 127.0.0.1:1819, Ed25519)
