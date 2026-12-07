@@ -92,6 +92,7 @@ Arena-vpn/
 │       │   │       │   ├── ProfileSubscription.kt        # Subscription parser (SOCKS 127.0.0.1:1819, Ed25519)
 │       │   │       │   ├── StoreCipher.kt                # AES-GCM AndroidKeyStore ENC:v1: encryption
 │       │   │       │   ├── SubscriptionUpdater.kt        # Auto-refresh of profileSubscriptions inside TUN
+│       │   │       │   ├── StoreMigrationPolicy.kt       # Pure, idempotent starter-profile migrations
 │       │   │       │   └── Store*.kt                     # Lock failure policy, JSON merge policy & conflict rules
 │       │   │       ├── diagnostics/
 │       │   │       │   ├── ArenaDiagnostics.kt           # System health + HealthPing 1-RTT Keep-Alive
