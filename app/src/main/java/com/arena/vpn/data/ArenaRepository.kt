@@ -64,7 +64,7 @@ object ArenaRepository {
      * transient filesystem hiccup, and every write goes through an atomic rename, so the file is
      * always either the old or the new version. The lockless read is logged, never silent.
      */
-    private inline fun <T> withCrossProcessLock(
+    private fun <T> withCrossProcessLock(
         jvmMonitor: Any,
         lockFile: File,
         block: () -> T
