@@ -2,9 +2,9 @@ package com.arena.vpn.vless
 
 import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.shroudly.ShroudlyDnsWire
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlySocks5Client
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Client
+import com.arena.vpn.util.Socks5Auth
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
@@ -484,7 +484,7 @@ internal object VlessTlsSupport {
         cleanSni: String,
         dialHost: String,
         shroudlyFrontPort: Int,
-        upstreamSocksAuth: ShroudlySocksAuth?,
+        upstreamSocksAuth: Socks5Auth?,
         protectSocket: ((Socket) -> Unit)?
     ): String? {
         if (config.echMode == VlessEchMode.DISABLED) return null
@@ -572,7 +572,7 @@ internal object VlessTlsSupport {
         cleanSni: String,
         cacheKey: String,
         shroudlyFrontPort: Int,
-        upstreamSocksAuth: ShroudlySocksAuth?,
+        upstreamSocksAuth: Socks5Auth?,
         protectSocket: ((Socket) -> Unit)?
     ): String? {
         val nowMs = System.currentTimeMillis()
@@ -778,7 +778,7 @@ internal object VlessTlsSupport {
                     verifyDerCertificateChainOrThrow(outerCerts, publicName)
                 }
                 cacheEchConfigBase64(cleanSni, retryB64)
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[VLESS-ECH] Verified outer '$publicName' cert & recovered fresh ECH retry_configs for '$cleanSni'"
                 )
@@ -818,7 +818,7 @@ internal object VlessTlsSupport {
         endpoint: DohEndpoint,
         query: ByteArray,
         shroudlyFrontPort: Int,
-        upstreamSocksAuth: ShroudlySocksAuth?,
+        upstreamSocksAuth: Socks5Auth?,
         protectSocket: ((Socket) -> Unit)?
     ): ByteArray? = runCatching {
         Socket(Proxy.NO_PROXY).use { raw ->
@@ -826,7 +826,7 @@ internal object VlessTlsSupport {
             if (shroudlyFrontPort > 0) {
                 raw.connect(InetSocketAddress("127.0.0.1", shroudlyFrontPort), 2_200)
                 raw.soTimeout = 2_500
-                ShroudlySocks5Client.connect(raw, endpoint.connectHost, 443, upstreamSocksAuth)
+                Socks5Client.connect(raw, endpoint.connectHost, 443, upstreamSocksAuth)
             } else {
                 protectSocket?.invoke(raw)
                 raw.connect(InetSocketAddress(endpoint.connectHost, 443), 1_400)

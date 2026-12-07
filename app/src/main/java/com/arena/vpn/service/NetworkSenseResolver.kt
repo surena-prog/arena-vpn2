@@ -4,7 +4,7 @@ import android.content.Context
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.NetworkSenseSnapshot
 import com.arena.vpn.model.PersistedStore
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import java.net.DatagramSocket
 import java.net.Socket
 
@@ -44,7 +44,7 @@ object NetworkSenseResolver {
                     protectTcp = { sock -> if (isTunActive) protectTcp(sock) else Result.success(Unit) },
                     protectUdp = { dgram -> if (isTunActive) protectUdp(dgram) else Result.success(Unit) }
                 )
-                ShroudlyLogBuffer.append("INFO", SmartNetworkSense.formatCompactLogSummary(measured))
+                LogBuffer.append("INFO", SmartNetworkSense.formatCompactLogSummary(measured))
                 measured
             }
         } else {

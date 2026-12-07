@@ -3,8 +3,7 @@ package com.arena.vpn.diagnostics
 import com.arena.vpn.model.NetworkSenseSnapshot
 import com.arena.vpn.model.ShroudlyBlockCheckHostResult
 import com.arena.vpn.model.ShroudlyBlockCheckPack
-import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyEvent
+import com.arena.vpn.model.ShroudlyEvent
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json

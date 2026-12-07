@@ -10,7 +10,7 @@ import android.os.Build
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import kotlinx.serialization.encodeToString
 import java.io.File
 import java.io.FileOutputStream
@@ -105,7 +105,7 @@ object NetworkCacheStore {
                     runCatching { out.fd.sync() }
                 }
             }
-            ShroudlyLogBuffer.append("WARN", "[NetworkCache] restored from .bak after primary corrupt/missing")
+            LogBuffer.append("WARN", "[NetworkCache] restored from .bak after primary corrupt/missing")
             return recovered
         }
         // No valid file — preserve corrupt for forensics then start fresh v2
@@ -164,14 +164,14 @@ object NetworkCacheStore {
     }
 
     private fun warnWriteUnavailable() {
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "WARN",
             "[NetworkCache] ${StoreLockPolicy.onUnavailable(StoreLockPolicy.Stage.WRITE).message}"
         )
     }
 
     private fun warnWriteFailed() {
-        ShroudlyLogBuffer.append("WARN", "[NetworkCache] write failed; previous cache kept")
+        LogBuffer.append("WARN", "[NetworkCache] write failed; previous cache kept")
     }
 
     /**

@@ -5,10 +5,10 @@ import com.arena.vpn.model.VlessCleanPoolCache
 import com.arena.vpn.model.VlessCleanPoolScope
 import com.arena.vpn.model.VlessCleanScanState
 import com.arena.vpn.model.VlessFeedPoolEntry
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlySocks5Client
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.service.ModemConcurrencyLimiter
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Client
+import com.arena.vpn.util.Socks5Auth
+import com.arena.vpn.util.ModemConcurrencyLimiter
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedInputStream
@@ -208,7 +208,7 @@ object VlessCleanIpScanner {
         cloudFeedEnabled: Boolean = true,
         feedUrl: String = DEFAULT_CLOUD_FEED_URL,
         upstreamSocksPort: Int = 0,
-        upstreamSocksAuth: ShroudlySocksAuth? = null,
+        upstreamSocksAuth: Socks5Auth? = null,
         protectSocket: ((Socket) -> Unit)? = null,
         protectDatagramSocket: ((DatagramSocket) -> Unit)? = null,
         cancelFlag: AtomicBoolean? = null,
@@ -276,7 +276,7 @@ object VlessCleanIpScanner {
                 Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         } catch (t: Throwable) {
-            ShroudlyLogBuffer.append("WARN", "[VLESS-Pool] atomic cross-process save failed: ${t.message}")
+            LogBuffer.append("WARN", "[VLESS-Pool] atomic cross-process save failed: ${t.message}")
         } finally {
             runCatching { fileLock?.release() }
             runCatching { lockFile?.close() }
@@ -381,7 +381,7 @@ object VlessCleanIpScanner {
         filesDir: File,
         feedUrl: String = DEFAULT_CLOUD_FEED_URL,
         upstreamSocksPort: Int = 0,
-        upstreamSocksAuth: ShroudlySocksAuth? = null,
+        upstreamSocksAuth: Socks5Auth? = null,
         timeoutMs: Int = if (upstreamSocksPort > 0) 4_500 else 3_200,
         protectSocket: ((Socket) -> Unit)? = null,
         protectDatagramSocket: ((DatagramSocket) -> Unit)? = null
@@ -405,13 +405,13 @@ object VlessCleanIpScanner {
             entries = topEntries
         )
         saveCachedPool(filesDir, cache)
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             "[VLESS-CleanPool] Updated internal pool from cloud feed: ${topEntries.size} top nodes (out of $totalValid)"
         )
         cache
     }.onFailure { err ->
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "WARN",
             "[VLESS-CleanPool] Cloud feed unreachable (${err.message ?: err.javaClass.simpleName}) — using saved internal pool"
         )
@@ -425,7 +425,7 @@ object VlessCleanIpScanner {
         config: VlessWsConfig,
         endpoint: String,
         upstreamSocksPort: Int = 0,
-        upstreamSocksAuth: ShroudlySocksAuth? = null,
+        upstreamSocksAuth: Socks5Auth? = null,
         timeoutMs: Int = 2_400,
         customSslSocketFactory: SSLSocketFactory? = null,
         protectSocket: ((Socket) -> Unit)? = null,
@@ -726,7 +726,7 @@ object VlessCleanIpScanner {
     fun runScan(
         config: VlessWsConfig,
         upstreamSocksPort: Int = 0,
-        upstreamSocksAuth: ShroudlySocksAuth? = null,
+        upstreamSocksAuth: Socks5Auth? = null,
         routeLabel: String = if (upstreamSocksPort > 0) "Pre-VLESS Tunnel" else "Direct ISP",
         deepMode: Boolean = true,
         poolScope: VlessCleanPoolScope = VlessCleanPoolScope.MULTI_CDN_PRO,
@@ -909,7 +909,7 @@ object VlessCleanIpScanner {
                 runCatching { Thread.sleep(220L) }
                 if (cancelFlag.get()) return wave1State
             }
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 if (wave1HadCloudCandidates) {
                     "[VLESS-CleanScan] Cloud ProxyIPs unreachable on $routeLabel — auto-scanning pure Internal Anycast Pool!"
@@ -1021,7 +1021,7 @@ object VlessCleanIpScanner {
         candidates: List<ScanCandidateSpec>,
         config: VlessWsConfig,
         upstreamSocksPort: Int,
-        upstreamSocksAuth: ShroudlySocksAuth?,
+        upstreamSocksAuth: Socks5Auth?,
         routeLabel: String,
         deepMode: Boolean,
         earlyStopCleanHits: Int,
@@ -1140,7 +1140,7 @@ object VlessCleanIpScanner {
 
         val seq = AtomicInteger(0)
         val safeHandler = Thread.UncaughtExceptionHandler { t, err ->
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[VLESS-CleanScan] Worker throwable on ${t.name}: ${err.message ?: err.javaClass.simpleName}"
             )
@@ -1381,7 +1381,7 @@ object VlessCleanIpScanner {
             snapshotState(runningNow = false, completedNow = true)
         }
 
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             if (finalState.bestEndpoint.isNotEmpty()) "INFO" else "WARN",
             "[VLESS-CleanScan] Route=$routeLabel • Passed=${finalState.passedCount}/${finalState.totalCount} • Best=${finalState.bestEndpoint.ifEmpty { "none" }} (${finalState.bestRttMs}ms) • Failures=[$failureSummary]"
         )
@@ -1396,7 +1396,7 @@ object VlessCleanIpScanner {
     private fun fetchHttpTextResilient(
         urlString: String,
         upstreamSocksPort: Int,
-        upstreamSocksAuth: ShroudlySocksAuth?,
+        upstreamSocksAuth: Socks5Auth?,
         timeoutMs: Int,
         protectSocket: ((Socket) -> Unit)?,
         protectDatagramSocket: ((DatagramSocket) -> Unit)?
@@ -1464,7 +1464,7 @@ object VlessCleanIpScanner {
                     sock.soTimeout = timeoutMs
                     if (upstreamSocksPort > 0) {
                         sock.connect(InetSocketAddress("127.0.0.1", upstreamSocksPort), timeoutMs)
-                        ShroudlySocks5Client.connect(sock, host, port, upstreamSocksAuth)
+                        Socks5Client.connect(sock, host, port, upstreamSocksAuth)
                     } else {
                         val addr = helperSession.resolveDirectSocketAddress(host, port)
                         protectSocket?.invoke(sock)

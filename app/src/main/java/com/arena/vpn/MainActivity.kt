@@ -42,7 +42,6 @@ import com.arena.vpn.model.ArenaProfile
 import com.arena.vpn.model.IpStackMode
 import com.arena.vpn.model.TunnelPhase
 import com.arena.vpn.model.VpnRunMode
-import com.arena.vpn.service.ArenaIpc
 import com.arena.vpn.ui.ArenaViewModel
 import com.arena.vpn.ui.components.ArenaFloatingNavBar
 import com.arena.vpn.ui.components.ArenaNavTabItem

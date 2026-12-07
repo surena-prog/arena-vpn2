@@ -7,10 +7,9 @@ import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.diagnostics.ArenaFlightRecorder
 import com.arena.vpn.diagnostics.DpiFingerprintBuilder
 import com.arena.vpn.diagnostics.DpiFingerprintStore
-import com.arena.vpn.model.CoreLogItem
 import com.arena.vpn.model.NetworkSenseSnapshot
 import com.arena.vpn.model.GlobalSettings
-import com.arena.vpn.service.NetworkPolicyManager
+import com.arena.vpn.data.NetworkPolicyManager
 import com.arena.vpn.model.ShroudlyBlockCheckHostResult
 import com.arena.vpn.model.ShroudlyBlockCheckPack
 import com.arena.vpn.model.ShroudlyBlockCheckState
@@ -18,14 +17,9 @@ import com.arena.vpn.model.ShroudlyDomainConnRow
 import com.arena.vpn.model.ShroudlyLearnedEntry
 import com.arena.vpn.model.ShroudlyDnsMode
 import com.arena.vpn.model.ShroudlyStrategyPreset
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
+import com.arena.vpn.model.ShroudlyEvent
+import com.arena.vpn.model.ShroudlyScope
+import com.arena.vpn.util.LogBuffer
 import java.io.File
 import java.io.OutputStreamWriter
 import java.net.InetAddress
@@ -41,6 +35,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import com.arena.vpn.util.Socks5Auth
 
 /**
  * Modular chain-stage descriptor designed so Phase 1 runs serverless Direct Anti-DPI
@@ -83,176 +78,6 @@ data class ShroudlyIpBlockAlert(
     val sampleEndpoint: String,
     val detectedAtMs: Long = System.currentTimeMillis()
 )
-
-sealed class ShroudlyEvent {
-    data class Ready(val port: Int, val techniques: Int, val pid: Int) : ShroudlyEvent()
-    data class Stats(
-        val connsTotal: Long,
-        val connsActive: Long,
-        val bytesUp: Long,
-        val bytesDown: Long,
-        val desync: Long,
-        val tls: Long,
-        val http: Long,
-        val probeOk: Long,
-        val probeFail: Long,
-        val blocked: Long,
-        val udpDesync: Long = 0L,
-        val domesticBypass: Long = 0L,
-        val kernelStalls: Long = 0L,
-        val forgedRst: Long = 0L,
-        val remoteRst: Long = 0L,
-        val halfOpenThrottled: Long = 0L,
-        val detourRouted: Long = 0L,
-        val userBlocked: Long = 0L
-    ) : ShroudlyEvent()
-
-    data class ConnRow(val row: ShroudlyDomainConnRow) : ShroudlyEvent()
-    data class ConnsEnd(val count: Int, val onlyMode: Boolean) : ShroudlyEvent()
-
-    data class BlockCheck(
-        val stage: String,
-        val index: Int = 0,
-        val total: Int = 0,
-        val host: String = "",
-        val ok: Boolean = false,
-        val strategy: String = "",
-        val rttMs: Int = 0,
-        val dnsBlocked: Boolean = false,
-        val recommended: String = "",
-        val opened: Int = 0,
-        val elapsedMs: Long = 0L,
-        val echless: Boolean = false,
-        val scope: String? = null,
-        val interrupted: Boolean = false,
-        val requestId: Long = 0L,
-        val error: String? = null
-    ) : ShroudlyEvent() {
-        fun belongsToRequest(id: Long): Boolean = id > 0L && requestId == id
-        fun canApplyRecommendation(currentScope: String?, networkChanged: Boolean): Boolean =
-            stage == "done" && !interrupted && !networkChanged && recommended.isNotBlank() &&
-                total > 0 && opened in 1..total && elapsedMs in 0L..35_000L &&
-                ShroudlyLearnedStore.isValidScope(scope) &&
-                ShroudlyLearnedStore.normalizeScope(scope) == ShroudlyLearnedStore.normalizeScope(currentScope)
-    }
-
-    data class HostEvent(
-        val kind: String, // bypass, blocked, cut, unreachable, send_failed
-        val host: String,
-        val strategy: String,
-        val attempts: Int,
-        val stage: String?,
-        val note: String?,
-        val raw: Boolean,
-        val port: Int,
-        val scope: String? = null
-    ) : ShroudlyEvent()
-
-    data class NetDns(val host: String, val addr: String, val stage: String) : ShroudlyEvent()
-    data class AdblockStatus(val on: Boolean, val entries: Long, val error: String?) : ShroudlyEvent()
-    data class AdblockCheck(
-        val ok: Boolean, val entries: Long, val error: String?,
-        val requestId: Long = 0L, val applied: Boolean = false
-    ) : ShroudlyEvent()
-    data class EngineError(val message: String, val code: Int?) : ShroudlyEvent()
-    data object Stopped : ShroudlyEvent()
-    data class RawText(val line: String) : ShroudlyEvent()
-
-    companion object {
-        private val HOST_KINDS = setOf("bypass", "blocked", "cut", "unreachable", "send_failed")
-
-        fun parseLine(line: String): ShroudlyEvent {
-            val trimmed = line.trim()
-            if (!trimmed.startsWith("{")) return RawText(trimmed)
-            val obj: JsonObject = runCatching { Json.parseToJsonElement(trimmed).jsonObject }.getOrNull()
-                ?: return RawText(trimmed)
-            fun str(k: String) = obj[k]?.jsonPrimitive?.contentOrNull
-            fun lng(k: String) = obj[k]?.jsonPrimitive?.longOrNull ?: 0L
-            fun integer(k: String) = obj[k]?.jsonPrimitive?.intOrNull ?: 0
-            fun bool(k: String) = obj[k]?.jsonPrimitive?.booleanOrNull ?: false
-
-            return when (val type = str("type") ?: return RawText(trimmed)) {
-                "ready" -> Ready(integer("port"), integer("techniques"), integer("pid"))
-                "stats" -> Stats(
-                    connsTotal = lng("conns_total"),
-                    connsActive = lng("conns_active"),
-                    bytesUp = lng("bytes_up"),
-                    bytesDown = lng("bytes_down"),
-                    desync = lng("desync"),
-                    tls = lng("tls"),
-                    http = lng("http"),
-                    probeOk = lng("probe_ok"),
-                    probeFail = lng("probe_fail"),
-                    blocked = lng("blocked"),
-                    udpDesync = lng("udp_desync"),
-                    domesticBypass = lng("domestic_bypass"),
-                    kernelStalls = lng("kernel_stalls"),
-                    forgedRst = lng("forged_rst"),
-                    remoteRst = lng("remote_rst"),
-                    halfOpenThrottled = lng("half_open_throttled"),
-                    detourRouted = lng("detour_routed"),
-                    userBlocked = lng("user_blocked")
-                )
-                "conn" -> ConnRow(
-                    ShroudlyDomainConnRow(
-                        host = str("host").orEmpty(),
-                        route = str("route") ?: "direct",
-                        tech = str("tech").orEmpty(),
-                        port = integer("port").takeIf { it > 0 } ?: 443,
-                        active = integer("active"),
-                        conns = lng("conns"),
-                        upBytes = lng("up"),
-                        downBytes = lng("down"),
-                        ageMs = lng("age_ms"),
-                        blocked = bool("blocked"),
-                        detour = bool("detour") || bool("tor"),
-                        only = bool("only"),
-                        error = str("err").orEmpty()
-                    )
-                )
-                "conns_end" -> ConnsEnd(
-                    count = integer("count"),
-                    onlyMode = bool("only_mode")
-                )
-                "blockcheck" -> BlockCheck(
-                    stage = str("stage").orEmpty(),
-                    index = integer("index"),
-                    total = integer("total"),
-                    host = str("host").orEmpty(),
-                    ok = bool("ok"),
-                    strategy = str("strategy").orEmpty(),
-                    rttMs = integer("rtt_ms"),
-                    dnsBlocked = bool("dns_blocked"),
-                    recommended = str("recommended").orEmpty(),
-                    opened = integer("opened"),
-                    elapsedMs = lng("elapsed_ms"),
-                    echless = bool("echless"),
-                    scope = str("scope"),
-                    interrupted = bool("interrupted"), requestId = lng("id"), error = str("error")
-                )
-                "adblock" -> AdblockStatus(bool("on"), lng("entries"), str("error"))
-                "adblock_check", "adblock_apply" -> AdblockCheck(
-                    bool("ok"), lng("entries"), str("error"), lng("id"), type == "adblock_apply"
-                )
-                in HOST_KINDS -> HostEvent(
-                    kind = type,
-                    host = str("host").orEmpty(),
-                    strategy = str("strategy").orEmpty(),
-                    attempts = integer("attempts"),
-                    stage = str("stage"),
-                    note = str("note"),
-                    raw = bool("raw"),
-                    port = integer("port"),
-                    scope = str("scope")
-                )
-                "netdns" -> NetDns(str("host").orEmpty(), str("addr").orEmpty(), str("stage").orEmpty())
-                "error" -> EngineError(str("msg") ?: "Engine error ${integer("code")}", obj["code"]?.jsonPrimitive?.intOrNull)
-                "stopped" -> Stopped
-                else -> RawText(trimmed)
-            }
-        }
-    }
-}
 
 /** A late CHECK/APPLY response must never approve a different staged file. */
 internal class ShroudlyAdblockRequest(val id: Long, val apply: Boolean) {
@@ -334,14 +159,13 @@ internal class ShroudlyNetworkReplay {
 class ShroudlyLearnedStore(private val file: File, private val maxEntries: Int = 300) {
     companion object {
         private const val TTL_MS = 30L * 24 * 60 * 60 * 1000L
-        const val GLOBAL_SCOPE = "*"
+        const val GLOBAL_SCOPE = ShroudlyScope.GLOBAL_SCOPE
         private val HOST_RE = Regex("^[a-zA-Z0-9.:_-]{1,253}$")
         private val TECH_RE = Regex("^[\\w.:(),=+-]{1,63}$")
-        /** The same token the engine accepts: 16 lowercase hex, or `*`. */
-        private val SCOPE_RE = Regex("^(\\*|[0-9a-f]{16})$")
 
-        fun isValidScope(scope: String?): Boolean = scope != null && SCOPE_RE.matches(scope)
-        fun normalizeScope(scope: String?): String = if (isValidScope(scope)) scope!! else GLOBAL_SCOPE
+        /** The same token the engine accepts: 16 lowercase hex, or `*`. */
+        fun isValidScope(scope: String?): Boolean = ShroudlyScope.isValidScope(scope)
+        fun normalizeScope(scope: String?): String = ShroudlyScope.normalizeScope(scope)
     }
 
     data class Entry(val scope: String, val host: String, val technique: String, val ts: Long)
@@ -639,40 +463,6 @@ class ShroudlyIpBlockDetector(rawAppsLines: List<String>) {
 }
 
 /**
- * Thread-safe sequence-numbered ring buffer allowing Shroudly logs to stream into Arena's Live Logs UI.
- */
-object ShroudlyLogBuffer {
-    private const val MAX_ITEMS = 600
-    private val seqGen = AtomicLong(500_000L)
-    private val items = ArrayDeque<CoreLogItem>()
-
-    @Synchronized
-    fun append(level: String, message: String) {
-        if (items.size >= MAX_ITEMS) items.removeFirst()
-        items.addLast(
-            CoreLogItem(
-                seq = seqGen.incrementAndGet(),
-                tsMs = System.currentTimeMillis(),
-                level = level,
-                message = message
-            )
-        )
-    }
-
-    @Synchronized
-    fun snapshotSince(sinceSeq: Long): Pair<Long, List<CoreLogItem>> {
-        val latest = items.lastOrNull()?.seq ?: sinceSeq
-        val filtered = items.filter { it.seq > sinceSeq }
-        return latest to filtered
-    }
-
-    @Synchronized
-    fun clear() {
-        items.clear()
-    }
-}
-
-/**
  * Manages one live `shroudly-core` + `MultiRaceDohForwarder` + `AdBlock` session inside `:vpn`.
  */
 class ShroudlyEngineSession(
@@ -788,7 +578,7 @@ class ShroudlyEngineSession(
             ipv6Tun: Boolean = false,
             udpRelay: Boolean = true,
             mappedRange: String = MAPPED_RANGES[0],
-            socksAuth: ShroudlySocksAuth? = null
+            socksAuth: Socks5Auth? = null
         ): String {
             val authLines = if (socksAuth != null) {
                 "  username: '${socksAuth.user}'\n  password: '${socksAuth.pass}'\n"
@@ -1015,7 +805,7 @@ class ShroudlyEngineSession(
         if (!active) return // READY/startup will enqueue the latest state.
         if (!networkReplay.enqueue(networkScope, refreshCommands, learnedTls, learnedRaw,
                 System.currentTimeMillis(), ::sendCommands)) {
-            ShroudlyLogBuffer.append("WARN", "[Shroudly] Network state was not fully written; replay remains pending")
+            LogBuffer.append("WARN", "[Shroudly] Network state was not fully written; replay remains pending")
         }
     }
 
@@ -1034,7 +824,7 @@ class ShroudlyEngineSession(
     }.getOrNull()
 
     private val dohForwarder = MultiRaceDohForwarder { msg ->
-        ShroudlyLogBuffer.append("INFO", "[DoH] $msg")
+        LogBuffer.append("INFO", "[DoH] $msg")
     }
 
     private val cmdLock = Any()
@@ -1064,7 +854,7 @@ class ShroudlyEngineSession(
         private set
 
     @Volatile
-    var sessionAuth: ShroudlySocksAuth? = null
+    var sessionAuth: Socks5Auth? = null
         private set
 
     @Volatile
@@ -1236,7 +1026,7 @@ class ShroudlyEngineSession(
             enqueueNetworkState(scope, buildPhysicalNetworkRoamCommands(wifiModemGuard))
         }
         ipBlockDetector.resetSession()
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             "[Shroudly] Physical network changed — net-scope=${scopeLabel()}, learned=${learnedCount()}, router-safe=${wifiModemGuard ?: "unchanged"}, v4only=${ipv4Only ?: "unchanged"}"
         )
@@ -1270,7 +1060,7 @@ class ShroudlyEngineSession(
         httpProxyPort: Int = 0,
         preferIpv6: Boolean = false,
         detourSocksEndpoint: String = "",
-        detourSocksAuth: ShroudlySocksAuth? = null,
+        detourSocksAuth: Socks5Auth? = null,
         detourBlackhole: Boolean = true,
         cutNoreplyMs: Int = 0,
         preloadDetourRules: Boolean = false,
@@ -1293,7 +1083,7 @@ class ShroudlyEngineSession(
             netIdentity = null
         )
         if (effectiveWifiGuard && !wifiModemGuard) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[CPE-GUARD] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.CPE_GUARD_AUTO} " +
                     "caller omitted the guard; applying --router-safe from live network policy"
@@ -1336,7 +1126,7 @@ class ShroudlyEngineSession(
             }
 
             val authObj = if (requireSocksAuth) {
-                val a = ShroudlySocksAuth.random()
+                val a = Socks5Auth.random()
                 val authFile = File(shroudlyDir, "socks-auth.secret")
                 a.writeSecureFile(authFile)
                 a
@@ -1381,7 +1171,7 @@ class ShroudlyEngineSession(
                 add("--doh-port"); add(dohPort.toString())
                 if (dnsStrict && customSpec != null) add("--dns-strict")
                 if (authObj != null) {
-                    add(ShroudlySocksAuth.OPTION)
+                    add(Socks5Auth.OPTION)
                     add(File(shroudlyDir, "socks-auth.secret").absolutePath)
                 }
                 add("--fake-net"); add("198.18.0.0/15")
@@ -1531,7 +1321,7 @@ class ShroudlyEngineSession(
                     val rc = ShroudlyNative.nativeRun(argArray, cmdFdNative, evFdNative)
                     if (active && rc != 0) {
                         lastError = "shroudly-core exited with code $rc"
-                        ShroudlyLogBuffer.append("ERROR", "[Shroudly] Engine exited with code $rc")
+                        LogBuffer.append("ERROR", "[Shroudly] Engine exited with code $rc")
                     }
                     active = false
                 }, "shroudly-core-main").apply {
@@ -1603,7 +1393,7 @@ class ShroudlyEngineSession(
                 is ShroudlyChainTarget.PsiphonRelay -> "Chain -> Psiphon (127.0.0.1:${chainTarget.localSocksPort})"
                 is ShroudlyChainTarget.TorRelay -> "Chain -> Tor (127.0.0.1:${chainTarget.localSocksPort})"
             }
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[Shroudly] Ready on $listenHost:$finalPort ($chainLabel, strategy=${strategy.name}, DoH=127.0.0.1:$dohPort, net-scope=${scopeLabel()}, learned=${learnedCount()})"
             )
@@ -1644,7 +1434,7 @@ class ShroudlyEngineSession(
 
     fun updateDetourSocks(
         endpoint: String,
-        auth: ShroudlySocksAuth? = null,
+        auth: Socks5Auth? = null,
         blackholeFallback: Boolean = true
     ): Boolean {
         if (!isRunning) return false
@@ -1870,7 +1660,7 @@ class ShroudlyEngineSession(
         }
         val nativeStillBusy = runCatching { ShroudlyNative.nativeIsBusy() }.getOrDefault(t?.isAlive == true)
         if (nativeStillBusy) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[Shroudly] Stop requested but native workers are still draining; a new session is blocked until they exit"
             )
@@ -1974,7 +1764,7 @@ class ShroudlyEngineSession(
                                 learnedTls.rememberBlockCheckEvent(ev)
                             }
                         }
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             if (ev.ok) "INFO" else "WARN",
                             "[BlockCheck] ${ev.host} -> ${if (ev.ok) "${ev.strategy} (${ev.rttMs}ms)" else "blocked"}"
                         )
@@ -2003,7 +1793,7 @@ class ShroudlyEngineSession(
                             tracker.doneFuture.completeExceptionally(
                                 IllegalStateException("Network changed during BlockCheck; please run scan again")
                             )
-                            ShroudlyLogBuffer.append("WARN", "[BlockCheck] Result not applicable to the current network")
+                            LogBuffer.append("WARN", "[BlockCheck] Result not applicable to the current network")
                             return
                         }
                         val snap = synchronized(tracker.hostsAccumulator) { tracker.hostsAccumulator.toList() }
@@ -2020,7 +1810,7 @@ class ShroudlyEngineSession(
                                 elapsedMs = ev.elapsedMs,
                                 error = "0/${ev.total} hosts opened — destination IPs may be blocked on this ISP (enable Exit Chaining +WARP / +VLESS)"
                             )
-                            ShroudlyLogBuffer.append(
+                            LogBuffer.append(
                                 "WARN",
                                 "[BlockCheck] Done in ${ev.elapsedMs}ms — 0/${ev.total} hosts opened (IP blocked or exit tunnel required)"
                             )
@@ -2033,7 +1823,7 @@ class ShroudlyEngineSession(
                             tracker.doneFuture.completeExceptionally(
                                 IllegalStateException(ev.error ?: "Scan interrupted or network changed during test; please scan again")
                             )
-                            ShroudlyLogBuffer.append("WARN", "[BlockCheck] Result not applicable to the current network")
+                            LogBuffer.append("WARN", "[BlockCheck] Result not applicable to the current network")
                             return
                         }
                         val recPreset = ShroudlyStrategyPreset.fromMeasuredC11Name(ev.recommended)
@@ -2048,7 +1838,7 @@ class ShroudlyEngineSession(
                             ))
                             return
                         }
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "INFO",
                             "[BlockCheck] Done in ${ev.elapsedMs}ms — opened ${ev.opened}/${ev.total}, recommended=${ev.recommended}${if (ev.echless) " [no ECH]" else ""}"
                         )
@@ -2073,9 +1863,9 @@ class ShroudlyEngineSession(
                 if (ev.on && ev.entries > 0L) {
                     latestStats = latestStats.copy(adBlockRules = ev.entries)
                     ShroudlyAdBlocker.recordVerifiedEntries(context, ev.entries)
-                    ShroudlyLogBuffer.append("INFO", "[AdBlock] Active with ${ev.entries} blocked domains")
+                    LogBuffer.append("INFO", "[AdBlock] Active with ${ev.entries} blocked domains")
                 } else if (ev.error != null) {
-                    ShroudlyLogBuffer.append("WARN", "[AdBlock] ${ev.error}")
+                    LogBuffer.append("WARN", "[AdBlock] ${ev.error}")
                 }
             }
             is ShroudlyEvent.AdblockCheck -> {
@@ -2094,14 +1884,14 @@ class ShroudlyEngineSession(
                              * "ech" (this ClientHello carried ECH, so the
                              * ECH-anchored presets were in play). */
                             val tag = ev.note?.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
-                            ShroudlyLogBuffer.append(
+                            LogBuffer.append(
                                 "INFO",
                                 "[DPI Bypass] ${ev.host} -> ${ev.strategy} (${ev.attempts} tries)$tag"
                             )
                         }
                     }
                     "blocked", "unreachable" -> {
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "WARN",
                             "[${ev.kind.uppercase()}] ${ev.host}${if (ev.port > 0) ":${ev.port}" else ""} (${ev.stage ?: "dpi"})"
                         )
@@ -2122,7 +1912,7 @@ class ShroudlyEngineSession(
                         val parts = mutableListOf<String>()
                         if (ev.strategy.isNotBlank()) parts += ev.strategy
                         if (ev.note.orEmpty().isNotBlank()) parts += ev.note.orEmpty()
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "WARN",
                             "[CUT] ${ev.host} (${parts.joinToString(", ")})"
                         )
@@ -2135,18 +1925,18 @@ class ShroudlyEngineSession(
                 }
             }
             is ShroudlyEvent.NetDns -> {
-                ShroudlyLogBuffer.append("INFO", "[NetDNS] ${ev.host} -> ${ev.addr} (${ev.stage})")
+                LogBuffer.append("INFO", "[NetDNS] ${ev.host} -> ${ev.addr} (${ev.stage})")
             }
             is ShroudlyEvent.EngineError -> {
                 lastError = ev.message
-                ShroudlyLogBuffer.append("ERROR", "[Shroudly] ${ev.message}")
+                LogBuffer.append("ERROR", "[Shroudly] ${ev.message}")
             }
             is ShroudlyEvent.Stopped -> {
-                ShroudlyLogBuffer.append("INFO", "[Shroudly] Engine stopped cleanly")
+                LogBuffer.append("INFO", "[Shroudly] Engine stopped cleanly")
             }
             is ShroudlyEvent.RawText -> {
                 if (ev.line.isNotBlank()) {
-                    ShroudlyLogBuffer.append("DEBUG", ev.line)
+                    LogBuffer.append("DEBUG", ev.line)
                 }
             }
         }

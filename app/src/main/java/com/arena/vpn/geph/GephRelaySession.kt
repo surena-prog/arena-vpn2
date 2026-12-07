@@ -10,9 +10,9 @@ import com.arena.vpn.model.ShroudlyChainMode
 import com.arena.vpn.model.VlessAetherHop
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
 import com.arena.vpn.shroudly.ShroudlyDnsWire
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlySocks5Client
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Client
+import com.arena.vpn.util.Socks5Auth
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -216,7 +216,7 @@ class GephRelaySession(
         private set
 
     @Volatile
-    var sessionAuth: ShroudlySocksAuth? = null
+    var sessionAuth: Socks5Auth? = null
         private set
 
     @Volatile
@@ -316,7 +316,7 @@ class GephRelaySession(
             downlinkPool = downPool
 
             if (enableEdgeRouting) {
-                val auth = if (requireSocksAuth) ShroudlySocksAuth.random() else null
+                val auth = if (requireSocksAuth) Socks5Auth.random() else null
                 sessionAuth = auth
 
                 val socksSrv = bindServerSocket(listenHost, preferredPort, reservedPorts)
@@ -405,7 +405,7 @@ class GephRelaySession(
         val downPool = newElasticPool("geph5-down-test")
         workerPool = pool
         downlinkPool = downPool
-        sessionAuth = if (requireSocksAuth) ShroudlySocksAuth.random() else null
+        sessionAuth = if (requireSocksAuth) Socks5Auth.random() else null
 
         val socksSrv = bindServerSocket(listenHost, preferredPort, setOf(upstreamTestSocksPort))
         edgeSocksServer = socksSrv
@@ -593,7 +593,7 @@ class GephRelaySession(
                         val lvl = if (line.contains("[warn]", ignoreCase = true) ||
                             line.contains("error", ignoreCase = true)
                         ) "WARN" else "INFO"
-                        ShroudlyLogBuffer.append(lvl, line)
+                        LogBuffer.append(lvl, line)
                     }
                 }
             }
@@ -615,7 +615,7 @@ class GephRelaySession(
                     phase = ev.phase,
                     detail = ev.detail
                 )
-                ShroudlyLogBuffer.append("INFO", "[Geph5] stage=${ev.phase}: ${ev.detail}")
+                LogBuffer.append("INFO", "[Geph5] stage=${ev.phase}: ${ev.detail}")
             }
             is GephRelayEvent.Pow -> {
                 // A completed/cached puzzle can be reported repeatedly during broker retries.
@@ -637,7 +637,7 @@ class GephRelaySession(
                 }
                 if (milestone > lastLoggedPowMilestone.get()) {
                     lastLoggedPowMilestone.set(milestone)
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[Geph5] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.GEPH_POW_PROGRESS} MelPoW ${pct}% diff=${ev.difficulty} elapsed=${ev.elapsedMs / 1000}s"
                     )
@@ -662,7 +662,7 @@ class GephRelaySession(
                 connectedFlag.set(true)
                 connectedLatch.countDown()
                 val frontingNote = if (ev.bridgeProto.isNotBlank()) " via ${ev.bridgeProto}" else ""
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[Geph5] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.GEPH_FRONTING_RACE} Connected (${ev.tier.uppercase()}) -> ${ev.exitCountry}/${ev.exitCity}$frontingNote (${ev.bridgeAddr})"
                 )
@@ -681,11 +681,11 @@ class GephRelaySession(
                 )
             }
             is GephRelayEvent.Warn -> {
-                ShroudlyLogBuffer.append("WARN", "[Geph5][${ev.code}] ${ev.msg}")
+                LogBuffer.append("WARN", "[Geph5][${ev.code}] ${ev.msg}")
             }
             is GephRelayEvent.Error -> {
                 latestCoreSnap = latestCoreSnap.copy(lastError = ev.msg)
-                ShroudlyLogBuffer.append("ERROR", "[Geph5][${ev.code}] ${ev.msg}")
+                LogBuffer.append("ERROR", "[Geph5][${ev.code}] ${ev.msg}")
                 connectedLatch.countDown()
             }
         }
@@ -850,7 +850,7 @@ class GephRelaySession(
                 }
                 upstream.connect(InetSocketAddress("127.0.0.1", gephPort), 9_000)
                 upstream.soTimeout = 25_000
-                ShroudlySocks5Client.connect(upstream, target.host, target.port, auth = null)
+                Socks5Client.connect(upstream, target.host, target.port, auth = null)
             }
 
             writeSocksReply(out, 0x00)
@@ -1145,7 +1145,7 @@ class GephRelaySession(
                 }
                 sock.connect(InetSocketAddress("127.0.0.1", gephPort), 9_000)
                 sock.soTimeout = 25_000
-                ShroudlySocks5Client.connect(sock, host, port, auth = null)
+                Socks5Client.connect(sock, host, port, auth = null)
             }
             sock
         } catch (_: Throwable) {
@@ -1227,7 +1227,7 @@ class GephRelaySession(
                 raw.tcpNoDelay = true
                 raw.connect(InetSocketAddress("127.0.0.1", gephPort), 5_500)
                 raw.soTimeout = 6_500
-                ShroudlySocks5Client.connect(raw, endpoint.connectHost, 443, auth = null)
+                Socks5Client.connect(raw, endpoint.connectHost, 443, auth = null)
                 val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
                 val ssl = factory.createSocket(raw, endpoint.sniHost, 443, true) as SSLSocket
                 val params: SSLParameters = ssl.sslParameters
@@ -1551,7 +1551,7 @@ class GephRelaySession(
                         detail = "minted 24-digit free_secret",
                         nowMs = System.currentTimeMillis()
                     )
-                    com.arena.vpn.shroudly.ShroudlyLogBuffer.append(
+                    com.arena.vpn.util.LogBuffer.append(
                         "INFO",
                         "[Geph5] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.GEPH_TOKEN_MINT} minted new free_secret (age=0h, 24-digit)"
                     )
@@ -1588,7 +1588,7 @@ class GephRelaySession(
                     val nativeDir = ArenaNative.resolvedLibraryDir(appCtx)
                     val res = prewarmAccountBlocking(nativeDir, appCtx.filesDir)
                     if (res.isSuccess && res.getOrNull()?.isNotEmpty() == true) {
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "INFO",
                             "[Geph5] Background pre-mint complete: 24-digit anonymous account & blind token ready"
                         )

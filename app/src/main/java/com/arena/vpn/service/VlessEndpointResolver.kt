@@ -17,37 +17,16 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
-import com.arena.vpn.core.AetherCommandBuilder
-import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.data.ArenaRepository
-import com.arena.vpn.data.NetworkCacheStore
-import com.arena.vpn.geph.GephRelayEvent
-import com.arena.vpn.geph.GephRelaySession
-import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
-import com.arena.vpn.shroudly.ShroudlyChainTarget
-import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
-import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
 import com.arena.vpn.vless.VlessCleanIpScanner
 import com.arena.vpn.vless.VlessCleanEndpointMemory
 import com.arena.vpn.vless.VlessNetworkScope
 import com.arena.vpn.vless.VlessWsConfig
-import com.arena.vpn.vless.VlessSessionWatchdog
-import com.arena.vpn.vless.VlessStreamHealth
 import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.withContext
@@ -161,7 +140,7 @@ internal suspend fun ArenaVpnService.resolveOrScanOptimalVlessEndpointInternal(
                     if (hit.vlessRttMs <= maxFastRttMs) {
                         cancelHandle?.dispose()
                         activeConnectScanCancelFlag.compareAndSet(cancelFlag, null)
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "INFO",
                             "[VLESS-CleanScan] Verified ${if (viaTunnel) "Post-Tunnel" else "Direct"} destination $candidateEndpoint (${hit.vlessRttMs}ms)"
                         )
@@ -273,7 +252,7 @@ internal suspend fun ArenaVpnService.resolveOrScanOptimalVlessEndpointInternal(
 
         if (!isGenerationCurrent(generation)) return@scan ArenaVpnService.ResolvedVlessCleanEndpoints(savedEndpoint)
         if (VlessNetworkScope.currentRouteToken(self) != networkRouteToken) {
-            ShroudlyLogBuffer.append("WARN", "[VLESS-CleanScan] discarded result: physical network changed during scan")
+            LogBuffer.append("WARN", "[VLESS-CleanScan] discarded result: physical network changed during scan")
             return@scan ArenaVpnService.ResolvedVlessCleanEndpoints("")
         }
         VlessCleanEndpointMemory.rememberVerifiedHits(endpointCacheKey, scanResult.hits, filesDir = filesDir)
@@ -309,7 +288,7 @@ internal suspend fun ArenaVpnService.resolveOrScanOptimalVlessEndpointInternal(
                 expectedBinding = scanBinding
             )
             if (recorded == null) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[VLESS-CleanScan] discarded result: profile, URI or route changed during scan"
                 )

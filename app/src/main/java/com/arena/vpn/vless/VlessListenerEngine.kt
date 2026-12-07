@@ -1,7 +1,7 @@
 package com.arena.vpn.vless
 
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Auth
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -28,7 +28,7 @@ internal object VlessListenerEngine {
     private const val MAX_UDP_PAYLOAD_BYTES = 4_096
 
     private val SAFE_UNCAUGHT_HANDLER = Thread.UncaughtExceptionHandler { t, err ->
-        ShroudlyLogBuffer.append("WARN", "[VLESS-WS] Uncaught worker throwable on ${t.name}: ${err.message ?: err.javaClass.simpleName}")
+        LogBuffer.append("WARN", "[VLESS-WS] Uncaught worker throwable on ${t.name}: ${err.message ?: err.javaClass.simpleName}")
     }
 
     data class ListenerDeps(
@@ -52,7 +52,7 @@ internal object VlessListenerEngine {
         val getBoundSocksPort: () -> Int,
         val setBoundSocksPort: (Int) -> Unit,
         val setServerSocket: (ServerSocket?) -> Unit,
-        val setSessionAuth: (ShroudlySocksAuth?) -> Unit,
+        val setSessionAuth: (Socks5Auth?) -> Unit,
         val setWorkerPool: (ThreadPoolExecutor?) -> Unit,
         val setDownlinkPool: (ThreadPoolExecutor?) -> Unit,
         val setWarmPoolExecutor: (ThreadPoolExecutor?) -> Unit,
@@ -64,7 +64,7 @@ internal object VlessListenerEngine {
         val getClientSocketsAdd: (Socket) -> Unit,
         val getClientSocketsRemove: (Socket) -> Unit,
         val resolvedDialTarget: () -> Pair<String, Int>,
-        val handleClientSocket: (Socket, ShroudlySocksAuth?, ThreadPoolExecutor) -> Unit,
+        val handleClientSocket: (Socket, Socks5Auth?, ThreadPoolExecutor) -> Unit,
         val submitStreamTask: (ThreadPoolExecutor, Runnable) -> Boolean,
         val noteAcceptLoopDied: (String) -> Unit,
         val noteRejectedStream: (String) -> Unit
@@ -78,7 +78,7 @@ internal object VlessListenerEngine {
         httpProxyPort: Int,
         deps: ListenerDeps
     ): Int {
-        val auth = if (requireSocksAuth) ShroudlySocksAuth.random() else null
+        val auth = if (requireSocksAuth) Socks5Auth.random() else null
         deps.setSessionAuth(auth)
         val socksReserved = if (httpProxyPort > 0 && httpProxyPort != preferredPort) {
             reservedPorts + httpProxyPort
@@ -95,7 +95,7 @@ internal object VlessListenerEngine {
         deps.evictedStreams.set(0L)
         deps.streamSlots.clear()
         synchronized(deps.persistentUdpHealthLock) { deps.setLastHealthLine("") }
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             if (deps.persistentUdpEnabled()) {
                 "[VLESS-UDP] event=v2-config enabled=true idleMs=${deps.persistentUdpIdleMs} " +
@@ -166,7 +166,7 @@ internal object VlessListenerEngine {
         } else {
             "direct socket"
         }
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             "[VLESS-WS] Listening on $listenHost:${deps.getBoundSocksPort()} -> $dialHost:$dialPort (${deps.config.summaryBadge()}, $viaLabel)"
         )
@@ -186,7 +186,7 @@ internal object VlessListenerEngine {
                             deps.handleClientSocket(client, auth, downPool)
                         } catch (t: Throwable) {
                             if (deps.running.get()) {
-                                ShroudlyLogBuffer.append("DEBUG", "[VLESS-WS] Stream closed: ${t.message ?: t.javaClass.simpleName}")
+                                LogBuffer.append("DEBUG", "[VLESS-WS] Stream closed: ${t.message ?: t.javaClass.simpleName}")
                             }
                         } finally {
                             deps.getClientSocketsRemove(client)

@@ -17,37 +17,21 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
-import com.arena.vpn.core.AetherCommandBuilder
 import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.data.NetworkCacheStore
-import com.arena.vpn.geph.GephRelayEvent
-import com.arena.vpn.geph.GephRelaySession
-import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyChainTarget
 import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
-import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.vless.VlessCleanIpScanner
-import com.arena.vpn.vless.VlessCleanEndpointMemory
 import com.arena.vpn.vless.VlessNetworkScope
 import com.arena.vpn.vless.VlessWsConfig
 import com.arena.vpn.vless.VlessSessionWatchdog
 import com.arena.vpn.vless.VlessStreamHealth
 import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -400,7 +384,7 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
         // the only place that knows both facts — did the handshake complete, and did any body
         // follow — so this is where "IPv4 is a trap here" is decided.
         if (v4TrapLearned) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[VLESS-WS] IPv4 marked as a trap on this network (handshake completes, no body) — dialling IPv6 first"
             )
@@ -469,14 +453,14 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
                         0L
                     }
                     when {
-                        after > before -> ShroudlyLogBuffer.append(
+                        after > before -> LogBuffer.append(
                             "INFO",
                             "[VLESS-WS] IPv4 trap confirmed on this network — preferring IPv6 for the next ${NetworkCacheStore.V4_TRAP_WINDOW_MS / 60_000} min"
                         )
                         // BUG-2026-136: say when the trap ends, because that is the moment the app
                         // stops steering around IPv4. Silence here made a self-healing window look
                         // identical to a stuck one.
-                        before > 0L && after == 0L -> ShroudlyLogBuffer.append(
+                        before > 0L && after == 0L -> LogBuffer.append(
                             "INFO",
                             "[VLESS-WS] IPv4 carried a real transfer again — IPv4 trap cleared on this network"
                         )
@@ -538,7 +522,7 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
             val downgraded = NetworkCacheStore.downgradeSenseIpv6(filesDir, netIdentity.networkHash)
             if (downgraded != null) {
                 latestNetworkSense = downgraded
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[SENSE] VLESS handshake failed with IPv6 preferred; auto-downgrading network ${netIdentity.networkHash.take(8)} to IPV4_ONLY and retrying"
                 )
@@ -984,19 +968,19 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
                 lastVlessHealthLogMs = nowMs
                 val health = runCatching { vlessSession.healthSnapshot(nowMs) }.getOrNull()
                 if (health != null && health.shouldReport) {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         if (health.acceptAlive) "INFO" else "WARN",
                         VlessStreamHealth.format(health)
                     )
                 }
                 vlessSession.persistentUdpDiagnosticsLine()?.let { line ->
-                    ShroudlyLogBuffer.append("INFO", line)
+                    LogBuffer.append("INFO", line)
                 }
                 // Whole-project health summary every 60s (only when not in standby, privacy-safe)
                 if (!tickPlan.isStandby && nowMs - lastHealthSummaryMs >= 60_000L) {
                     lastHealthSummaryMs = nowMs
                     val summary = com.arena.vpn.diagnostics.HealthPing.formatForLog()
-                    ShroudlyLogBuffer.append("INFO", "[HEALTH] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.HEALTH_SUMMARY} $summary")
+                    LogBuffer.append("INFO", "[HEALTH] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.HEALTH_SUMMARY} $summary")
                     com.arena.vpn.diagnostics.ArenaFlightRecorder.recordHealthSummary(nowMs)
                 }
             }

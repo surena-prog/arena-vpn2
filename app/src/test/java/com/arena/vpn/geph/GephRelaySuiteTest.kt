@@ -5,9 +5,9 @@ import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.model.*
 import com.arena.vpn.service.AutoPilotSupervisor
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
+import com.arena.vpn.service.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyChainTarget
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Auth
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.InputStream
@@ -151,7 +151,7 @@ class GephRelaySuiteTest {
             assertFalse("Geph5 uses unified SOCKS5 UDP ASSOCIATE + MapDNS on both tiers", insidePlan.exitIsTcpOnlyOverlay)
 
             // Verify hev-socks5-tunnel YAML uses isolated RFC 2544 198.19.0.0/16 (never ISP CGNAT 100.64.0.0/10!)
-            val auth = ShroudlySocksAuth.random()
+            val auth = Socks5Auth.random()
             val tcpOverlayYaml = AetherCommandBuilder.buildHevSocks5TunnelYaml(
                 socksPort = 1824,
                 mtu = 1360,
@@ -486,7 +486,7 @@ class GephRelaySuiteTest {
         }
     }
 
-    private fun socks5AuthHandshake(sock: Socket, auth: ShroudlySocksAuth) {
+    private fun socks5AuthHandshake(sock: Socket, auth: Socks5Auth) {
         val out = sock.getOutputStream()
         val inp = sock.getInputStream()
         out.write(byteArrayOf(0x05, 0x01, 0x02))

@@ -1,7 +1,7 @@
 package com.arena.vpn.core
 
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Auth
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -980,7 +980,7 @@ object AetherCommandBuilder {
         enableIpv6: Boolean,
         enableMapDns: Boolean,
         tcpOnlyOverlay: Boolean,
-        socksAuth: ShroudlySocksAuth? = null,
+        socksAuth: Socks5Auth? = null,
         udpRecvBufferSize: Int = 2_097_152,
         udpReadWriteTimeoutMs: Int = 60_000
     ): String {

@@ -20,6 +20,8 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
+import com.arena.vpn.util.Socks5Auth
+import com.arena.vpn.util.Socks5Client
 
 /**
  * Manages Shroudly & VLESS engine-level Ad/Tracker domain rules, `.ir` domestic direct-bypass
@@ -395,7 +397,7 @@ object ShroudlyAdBlocker {
     fun downloadToStaging(
         context: Context,
         socksPort: Int = 0,
-        auth: ShroudlySocksAuth? = null,
+        auth: Socks5Auth? = null,
         httpProxyPort: Int = 0,
         isCancelled: () -> Boolean = { false }
     ): Result<File> = runCatching {
@@ -466,7 +468,7 @@ class ShroudlyHttpProxyBridge(
     private val listenHost: String,
     private val preferredHttpPort: Int,
     private val targetSocksPort: Int,
-    private val socksAuth: ShroudlySocksAuth?
+    private val socksAuth: Socks5Auth?
 ) {
     // A stopped generation must never observe a later start's running flag/sockets.
     private class BridgeRun {
@@ -641,7 +643,7 @@ class ShroudlyHttpProxyBridge(
             upstream.tcpNoDelay = true
             upstream.soTimeout = 45_000
             upstream.connect(InetSocketAddress("127.0.0.1", targetSocksPort), 8_000)
-            ShroudlySocks5Client.connect(upstream, targetHost, targetPort, socksAuth)
+            Socks5Client.connect(upstream, targetHost, targetPort, socksAuth)
 
             if (method == "CONNECT") {
                 clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1))

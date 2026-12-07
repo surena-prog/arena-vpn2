@@ -3,10 +3,10 @@ package com.arena.vpn.vless
 import android.os.Build
 import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocks5Client
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Client
+import com.arena.vpn.util.Socks5Auth
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -97,7 +97,7 @@ class VlessWsEngineSession(
     val config: VlessWsConfig,
     private val shroudlyFrontPort: Int = 0,
     private val upstreamLabel: String = "Shroudly C11",
-    private val upstreamSocksAuth: ShroudlySocksAuth? = null,
+    private val upstreamSocksAuth: Socks5Auth? = null,
     @Volatile private var cleanEndpointOverride: String = "",
     private val dropQuicOnWs: Boolean = true,
     private val connectTimeoutMs: Int = 9_000,
@@ -294,7 +294,7 @@ class VlessWsEngineSession(
                     }
                     startPersistentReader(stream, opened)
                     val openedCount = persistentUdpStreamsOpened.incrementAndGet()
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[VLESS-UDP] event=v2-stream-open association=${stream.associationId} " +
                             "targetKind=${persistentUdpTargetKind(stream.targetHost)} " +
@@ -434,13 +434,13 @@ class VlessWsEngineSession(
     private fun notePersistentUdpResponse() {
         val total = persistentUdpResponses.incrementAndGet()
         if (total == 1L) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[VLESS-UDP] event=v2-first-response responses=1 " +
                     "active=${persistentUdpActiveStreamCount()}"
             )
         } else if (total % 64L == 0L) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "DEBUG",
                 "[VLESS-UDP] event=v2-response-progress responses=$total " +
                     "active=${persistentUdpActiveStreamCount()}"
@@ -452,7 +452,7 @@ class VlessWsEngineSession(
         val total = persistentUdpFailures.incrementAndGet()
         if (total == 1L || total % 8L == 0L) {
             // Exception messages can contain dial targets; the class and local stage are sufficient.
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[VLESS-UDP] event=v2-failure stage=$stage " +
                     "type=${error.javaClass.simpleName} failures=$total " +
@@ -464,7 +464,7 @@ class VlessWsEngineSession(
     private fun notePersistentUdpCapacityDrop(scope: String) {
         val total = persistentUdpCapacityDrops.incrementAndGet()
         if (total == 1L || total % 16L == 0L) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[VLESS-UDP] event=v2-capacity-drop scope=$scope drops=$total " +
                     "active=${persistentUdpActiveStreamCount()}"
@@ -476,7 +476,7 @@ class VlessWsEngineSession(
         if (!stream.idleExpiryRecorded.compareAndSet(false, true)) return
         val total = persistentUdpIdleExpiries.incrementAndGet()
         if (total == 1L || total % 8L == 0L) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[VLESS-UDP] event=v2-idle-expiry expiries=$total " +
                     "idleMs=$persistentUdpIdleMs recovery=next-datagram"
@@ -603,7 +603,7 @@ class VlessWsEngineSession(
         private set
 
     @Volatile
-    var sessionAuth: ShroudlySocksAuth? = null
+    var sessionAuth: Socks5Auth? = null
         private set
 
     @Volatile
@@ -727,7 +727,7 @@ class VlessWsEngineSession(
         val closedPersistent = if (!persistentUdp) closeAllPersistentUdpStreams() else 0
         if (wasPersistentUdp != persistentUdp) {
             synchronized(persistentUdpHealthLock) { lastPersistentUdpHealthLine = "" }
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 if (persistentUdp) {
                     "[VLESS-UDP] event=v2-live-enabled idleMs=$persistentUdpIdleMs " +
@@ -763,7 +763,7 @@ class VlessWsEngineSession(
     private fun notePostPayloadUpstreamClose() {
         val n = postPayloadUpstreamCloses.incrementAndGet()
         if (n == 1 || n % 8 == 0) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "DEBUG",
                 "[VLESS-WS] Upstream closed after payload (post-payload=$n) — endpoint kept " +
                     "(transfer event, not a dial failure)"
@@ -785,7 +785,7 @@ class VlessWsEngineSession(
             runCatching { e.closeUnderlyingOnce() }
         }
         if (closedCount > 0) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "DEBUG",
                 "[VLESS-WS] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.VLESS_WARM_DRAIN} Drained $closedCount warm standby socket(s) ($reason) size=$sizeBefore->0"
             )
@@ -829,7 +829,7 @@ class VlessWsEngineSession(
             if (running.get() && warmPoolEnabled && !standbyMode.get() && verifiedOnce.get()) {
                 triggerWarmReplenishAsync()
             }
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[VLESS-WS] Hot-swapped clean endpoint -> ${parsed.first}:${parsed.second}"
             )
@@ -871,7 +871,7 @@ class VlessWsEngineSession(
             val previousLog = lastPersistentUdpNetworkResetLogMs.get()
             if (closedPersistent > 0 || now - previousLog >= 10_000L) {
                 lastPersistentUdpNetworkResetLogMs.set(now)
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[VLESS-UDP] event=v2-network-reset resets=$resets " +
                         "closedStreams=$closedPersistent recovery=next-datagram"
@@ -882,7 +882,7 @@ class VlessWsEngineSession(
             val staleCount = outboundSockets.size
             abortOutboundProbes()
             if (staleCount > 0) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[VLESS-WS] Physical link changed — reset $staleCount stale direct socket(s) & DNS cache"
                 )
@@ -1173,7 +1173,7 @@ class VlessWsEngineSession(
                 if (warmPoolEnabled && !standbyMode.get()) {
                     triggerWarmReplenishAsync()
                 }
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[VLESS-WS] E2E verified in ${rtt}ms via ${activeCand.dialHost}:${activeCand.dialPort} [${activeCand.label}] (${config.remark})"
                 )
@@ -1200,7 +1200,7 @@ class VlessWsEngineSession(
                 if (warmPoolEnabled && !standbyMode.get()) {
                     triggerWarmReplenishAsync()
                 }
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[VLESS-WS] E2E verified in ${rtt}ms via ${firstCand.dialHost}:${firstCand.dialPort} [${firstCand.label}] (${config.remark})"
                 )
@@ -1272,7 +1272,7 @@ class VlessWsEngineSession(
         if (warmPoolEnabled && !standbyMode.get()) {
             triggerWarmReplenishAsync()
         }
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             "[VLESS-WS] E2E verified in ${rtt}ms via ${bestCand.dialHost}:${bestCand.dialPort} [${bestCand.label}] (${config.remark})"
         )
@@ -1281,9 +1281,9 @@ class VlessWsEngineSession(
         val msg = err.message ?: err.javaClass.simpleName
         lastError = msg
         if (!running.get() || err is InterruptedException) {
-            ShroudlyLogBuffer.append("DEBUG", "[VLESS-WS] Verification cancelled: $msg")
+            LogBuffer.append("DEBUG", "[VLESS-WS] Verification cancelled: $msg")
         } else {
-            ShroudlyLogBuffer.append("ERROR", "[VLESS-WS] Verification failed: $msg")
+            LogBuffer.append("ERROR", "[VLESS-WS] Verification failed: $msg")
         }
     }
 
@@ -1495,12 +1495,12 @@ class VlessWsEngineSession(
         acceptThread = null
         httpAcceptThread?.interrupt()
         httpAcceptThread = null
-        ShroudlyLogBuffer.append("INFO", "[VLESS-WS] Session stopped cleanly")
+        LogBuffer.append("INFO", "[VLESS-WS] Session stopped cleanly")
     }
 
     private fun handleClientSocket(
         client: Socket,
-        auth: ShroudlySocksAuth?,
+        auth: Socks5Auth?,
         downPool: ThreadPoolExecutor
     ) = VlessRelayEngine.handleClientSocket(client, auth, downPool, relayDeps())
 
@@ -1857,7 +1857,7 @@ class VlessWsEngineSession(
      * Logging is throttled to the first occurrence and every 64th after it, so a saturated pool
      * cannot flood the ring buffer while the condition lasts.
      */
-    private fun noteRejectedStream(stage: String) = VlessStreamPoolManager.noteRejected(stage, rejectedStreams, activeStreams) { lvl, msg -> ShroudlyLogBuffer.append(lvl, msg) }
+    private fun noteRejectedStream(stage: String) = VlessStreamPoolManager.noteRejected(stage, rejectedStreams, activeStreams) { lvl, msg -> LogBuffer.append(lvl, msg) }
 
     /**
      * Closes the registered stream that has been silent the longest so its worker thread can serve
@@ -1866,7 +1866,7 @@ class VlessWsEngineSession(
      * Only called under pressure. A stream that moved bytes in either direction within the last
      * [MIN_EVICT_IDLE_NS] is never a candidate, so an active download or upload cannot be reclaimed.
      */
-    private fun reclaimIdleStream(stage: String): Boolean = VlessStreamPoolManager.reclaimIdle(stage, streamSlots, evictedStreams, { lvl, msg -> ShroudlyLogBuffer.append(lvl, msg) }, MIN_EVICT_IDLE_NS)
+    private fun reclaimIdleStream(stage: String): Boolean = VlessStreamPoolManager.reclaimIdle(stage, streamSlots, evictedStreams, { lvl, msg -> LogBuffer.append(lvl, msg) }, MIN_EVICT_IDLE_NS)
 
     /**
      * Hands a freshly accepted local connection to the relay pool.
@@ -1881,7 +1881,7 @@ class VlessWsEngineSession(
      * [MAX_EVICT_WAIT_STEPS] * [EVICT_WAIT_STEP_MS] of waiting, then the previous behaviour
      * (reject + counter) is kept.
      */
-    private fun submitStreamTask(pool: ThreadPoolExecutor, task: Runnable): Boolean = VlessStreamPoolManager.submitWithReclaim(pool, task, streamSlots, evictedStreams, { lvl, msg -> ShroudlyLogBuffer.append(lvl, msg) }, MIN_EVICT_IDLE_NS, MAX_EVICTIONS_PER_CONNECTION, EVICT_WAIT_STEP_MS, MAX_EVICT_WAIT_STEPS)
+    private fun submitStreamTask(pool: ThreadPoolExecutor, task: Runnable): Boolean = VlessStreamPoolManager.submitWithReclaim(pool, task, streamSlots, evictedStreams, { lvl, msg -> LogBuffer.append(lvl, msg) }, MIN_EVICT_IDLE_NS, MAX_EVICTIONS_PER_CONNECTION, EVICT_WAIT_STEP_MS, MAX_EVICT_WAIT_STEPS)
     private fun tryExecute(pool: ThreadPoolExecutor, task: Runnable): Boolean = try { pool.execute(task); true } catch (_: Throwable) { false }
     private fun waitForPoolSpace(pool: ThreadPoolExecutor): Boolean { repeat(MAX_EVICT_WAIT_STEPS) { if (pool.queue.remainingCapacity() > 0 || pool.activeCount < pool.maximumPoolSize) return true; try { Thread.sleep(EVICT_WAIT_STEP_MS) } catch (ie: InterruptedException) { Thread.currentThread().interrupt(); return false } }; return pool.queue.remainingCapacity() > 0 || pool.activeCount < pool.maximumPoolSize }
 
@@ -1892,7 +1892,7 @@ class VlessWsEngineSession(
     private fun noteAcceptLoopDied(stage: String) {
         lastError = "Local VLESS listener closed unexpectedly ($stage)"
         if (acceptLoopDied.compareAndSet(false, true)) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[VLESS-WS] Accept loop died ($stage) while the session is still marked running — " +
                     "new connections will never be served until it is restarted"
@@ -1906,7 +1906,7 @@ class VlessWsEngineSession(
             ageMs < shortHandshakeDetectMs &&
             warmPoolModeRef.compareAndSet(VlessWarmPoolMode.FULL_WS_0RTT, VlessWarmPoolMode.PRE_TLS_WARM)
         ) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[VLESS-WS] Server closed idle WS after ${ageMs}ms — switched warm pool to PRE_TLS_WARM"
             )
@@ -2228,13 +2228,13 @@ class VlessWsEngineSession(
                     retryableTransportFailure = false
                 )
                 if (nativeFirstFlightApplied) {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[VLESS-LN31] Auto verified preset=${ShroudlyNative.desyncPresetName(preset) ?: preset} " +
                             "after ${attemptIndex + 1} trial(s)"
                     )
                 } else {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "WARN",
                         "[VLESS-LN31] Auto fallback succeeded without native first-flight evidence; preset not learned"
                     )
@@ -2256,7 +2256,7 @@ class VlessWsEngineSession(
                 }
                 lastRetryableError = t
                 val hasMoreAttempts = attemptIndex < maxAttempts - 1
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[VLESS-LN31] Auto preset=${ShroudlyNative.desyncPresetName(preset) ?: preset} " +
                         "failed before WebSocket verification (${t.javaClass.simpleName}); " +
@@ -2323,7 +2323,7 @@ class VlessWsEngineSession(
             activeRaw.soTimeout = timeoutOverrideMs
             if (shroudlyFrontPort > 0) {
                 activeRaw.connect(InetSocketAddress("127.0.0.1", shroudlyFrontPort), timeoutOverrideMs)
-                ShroudlySocks5Client.connect(activeRaw, dialHost, dialPort, upstreamSocksAuth)
+                Socks5Client.connect(activeRaw, dialHost, dialPort, upstreamSocksAuth)
             } else {
                 val targetAddr = resolveDirectSocketAddress(dialHost, dialPort)
                 resolvedDirectAddr = targetAddr
@@ -2359,7 +2359,7 @@ class VlessWsEngineSession(
                             fresh.tcpNoDelay = true
                             fresh.soTimeout = remMs
                             fresh.connect(InetSocketAddress("127.0.0.1", shroudlyFrontPort), remMs)
-                            ShroudlySocks5Client.connect(fresh, dialHost, dialPort, upstreamSocksAuth)
+                            Socks5Client.connect(fresh, dialHost, dialPort, upstreamSocksAuth)
                             fresh
                         }
                     )
@@ -2501,7 +2501,7 @@ class VlessWsEngineSession(
                     }
                 }
             )
-            if (config.usesDeception) ShroudlyLogBuffer.append("INFO", "[VLESS-DECEPTION] event=tls-ws-verified")
+            if (config.usesDeception) LogBuffer.append("INFO", "[VLESS-DECEPTION] event=tls-ws-verified")
             val pollTimeoutMs = socketPollTimeoutMs.coerceAtLeast(50)
             finalTransport.soTimeout = pollTimeoutMs
             finalRaw.soTimeout = pollTimeoutMs
@@ -2643,7 +2643,7 @@ class VlessWsEngineSession(
         val socketForTls: Socket = if (config.usesDeception) {
             VlessDeceptionSocket(underlying) { hello ->
                 ShroudlyNative.sendVlessDeception(underlying, hello, config.deceptionDsl, config.desyncFakeSni, config.desyncFakeTtl)
-                ShroudlyLogBuffer.append("INFO", "[VLESS-DECEPTION] event=cover-queued-real-released bytes=${hello.size}")
+                LogBuffer.append("INFO", "[VLESS-DECEPTION] event=cover-queued-real-released bytes=${hello.size}")
             }
         } else if (shroudlyFrontPort > 0) {
             underlying
@@ -3016,7 +3016,7 @@ class VlessWsEngineSession(
             ).toByteArray(Charsets.US_ASCII)
 
         private val SAFE_UNCAUGHT_HANDLER = Thread.UncaughtExceptionHandler { t, err ->
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "WARN",
                 "[VLESS-WS] Uncaught worker throwable on ${t.name}: ${err.message ?: err.javaClass.simpleName}"
             )

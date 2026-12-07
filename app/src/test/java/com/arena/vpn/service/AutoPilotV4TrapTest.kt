@@ -111,7 +111,7 @@ class AutoPilotV4TrapTest {
         // matching on it finds nothing.) They are not necessarily first: with `GEPH_AUTO`
         // a Geph5 lifeline goes first and carries no family at all.
         val now = 1_000_000L
-        val bridge = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridge = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE),
             activeProfile = baseProfile,
             shroudlyFrontPort = 0,
@@ -126,7 +126,7 @@ class AutoPilotV4TrapTest {
     @Test
     fun `the bridge leg leaves an explicit ipv4-only pin alone`() {
         val now = 1_000_000L
-        val bridge = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridge = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(
                 engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE,
                 shroudlyIpv4Only = true
@@ -146,7 +146,7 @@ class AutoPilotV4TrapTest {
         // IPV4_STRICT is a user decision, and it is precisely what makes the sense
         // layer report IpStackMode.IPV4. A learned measurement must not overrule it.
         val now = 1_000_000L
-        val bridge = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridge = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(
                 engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE,
                 globalIpFamilyPolicy = com.arena.vpn.model.GlobalIpFamilyPolicy.IPV4_STRICT
@@ -164,7 +164,7 @@ class AutoPilotV4TrapTest {
     @Test
     fun `the bridge leg is unchanged when no trap is recorded`() {
         val now = 1_000_000L
-        val bridge = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridge = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE),
             activeProfile = baseProfile,
             shroudlyFrontPort = 0,
@@ -182,7 +182,7 @@ class AutoPilotV4TrapTest {
         // `VlessAetherHop.ACTIVE_PROFILE` builds its stack from the active profile, not
         // from the `ipStack` computed for the default path, so it needed asking again.
         val now = 1_000_000L
-        val bridge = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridge = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(
                 engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE,
                 vlessLabAetherHop = com.arena.vpn.model.VlessAetherHop.ACTIVE_PROFILE
@@ -202,7 +202,7 @@ class AutoPilotV4TrapTest {
         // Pre-existing gap found while fixing the trap on this path: the branch built
         // its stack from the active profile and never looked at `shroudlyIpv4Only`.
         val now = 1_000_000L
-        val bridge = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridge = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(
                 engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE,
                 vlessLabAetherHop = com.arena.vpn.model.VlessAetherHop.ACTIVE_PROFILE,
@@ -227,7 +227,7 @@ class AutoPilotV4TrapTest {
         // injection here so the seam cannot be closed again.
         val now = 1_000_000L
         val slot = slotWithTrap(now + 60_000L)
-        val injected = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val injected = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE),
             activeProfile = baseProfile,
             shroudlyFrontPort = 0,
@@ -242,7 +242,7 @@ class AutoPilotV4TrapTest {
         // Same slot, and a clock past the window: the trap must be expired, so the
         // decision falls back to the pre-existing rule. If `nowMs` were ignored, this
         // would still return IPV6 and the assertion below would fail.
-        val expired = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val expired = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(engineMode = com.arena.vpn.model.CoreEngineMode.VLESS_ENGINE),
             activeProfile = baseProfile,
             shroudlyFrontPort = 0,

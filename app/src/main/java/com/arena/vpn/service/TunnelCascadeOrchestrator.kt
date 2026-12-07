@@ -17,37 +17,19 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
 import com.arena.vpn.core.AetherCommandBuilder
 import com.arena.vpn.core.ArenaNative
-import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.geph.GephRelayEvent
 import com.arena.vpn.geph.GephRelaySession
 import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyChainTarget
 import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
-import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.vless.VlessCleanIpScanner
-import com.arena.vpn.vless.VlessCleanEndpointMemory
-import com.arena.vpn.vless.VlessNetworkScope
-import com.arena.vpn.vless.VlessWsConfig
-import com.arena.vpn.vless.VlessSessionWatchdog
-import com.arena.vpn.vless.VlessStreamHealth
-import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Auth
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.withContext
@@ -213,11 +195,11 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                     effectiveCandidateForAether = effectiveCandidateForAether.copy(
                         upstreamProxy = "socks5://127.0.0.1:$port"
                     )
-                    ShroudlyLogBuffer.append("INFO", "[Overlay] Using loopback Shroudly anti-DPI carrier")
+                    LogBuffer.append("INFO", "[Overlay] Using loopback Shroudly anti-DPI carrier")
                     return port
                 } else {
                     front.stop()
-                    ShroudlyLogBuffer.append("WARN", "[Overlay] Shroudly helper unavailable; trying direct: ${result.exceptionOrNull()?.message}")
+                    LogBuffer.append("WARN", "[Overlay] Shroudly helper unavailable; trying direct: ${result.exceptionOrNull()?.message}")
                     return 0
                 }
             }
@@ -329,7 +311,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                     } else {
                         settings.shroudlyStrategy
                     }
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[Geph5] Direct broker/bridge path failed (${gephRes.exceptionOrNull()?.message}); " +
                             "activating loopback Shroudly C11 anti-DPI front-end (${rescueStrategy.badge}) for Geph5 retry"
@@ -725,7 +707,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                             delay(220L)
                             continue
                         }
-                        ShroudlyLogBuffer.append("INFO", "[AutoPilot] inside overlay SOCKS listener is answering; checking tunnel readiness")
+                        LogBuffer.append("INFO", "[AutoPilot] inside overlay SOCKS listener is answering; checking tunnel readiness")
                     }
                     // Core reports connected!
                     // Unless the user explicitly enabled --no-data-check (skipDataCheck), Aether v2.4.0
@@ -813,7 +795,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
 
             if (stepVerified) {
                 var effectivePlan = plan
-                var tunSocksAuth: ShroudlySocksAuth? = null
+                var tunSocksAuth: Socks5Auth? = null
 
                 // ── Topology C: Outer Geph5 Exit inside WARP/MASQUE (`CHAIN_INSIDE_TUNNEL`) ──
                 if (candidate.gephChainMode == GephChainMode.CHAIN_INSIDE_TUNNEL) {
@@ -939,9 +921,9 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 val priorError = lastFailureReason
                 lastFailureReason = "Step ${step.id} timed out after its connection budget" +
                     if (priorError.isNotBlank()) "; last error: $priorError" else ""
-                ShroudlyLogBuffer.append("WARN", "[AutoPilot] $lastFailureReason; stopping step before fallback")
+                LogBuffer.append("WARN", "[AutoPilot] $lastFailureReason; stopping step before fallback")
             } else {
-                ShroudlyLogBuffer.append("WARN", "[AutoPilot] step ${step.id} ended before connection: $lastFailureReason")
+                LogBuffer.append("WARN", "[AutoPilot] step ${step.id} ended before connection: $lastFailureReason")
             }
             // Step failed or timed out -> record cache miss if Step 0, cancel Aether/Geph jobs, advance to next step!
             if (step.cachedEndpointUsed.isNotBlank()) {
@@ -1032,7 +1014,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
         profile: ArenaProfile,
         settings: GlobalSettings,
         plan: AetherCommandBuilder.BuiltTunnelPlan,
-        socksAuth: ShroudlySocksAuth? = null
+        socksAuth: Socks5Auth? = null
     ): Result<Unit> = runCatching {
         val self = this
         if (!TProxyService.ensureLoaded(ArenaNative.resolvedLibraryDir(self))) {
@@ -1120,7 +1102,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
             // rejected DNS server must never take down the whole tunnel bring-up.
             tunDnsServers.forEach { dnsIp ->
                 runCatching { builder.addDnsServer(dnsIp) }.onFailure {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "WARN",
                         "[TUN] addDnsServer rejected '$dnsIp': ${it.javaClass.simpleName}"
                     )
@@ -1246,7 +1228,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                         )
                     }
                     // Note: `GephRelaySession.handleRelayEvent` already records Stage, Pow milestones,
-                    // Connected, Warn, and Error once in `ShroudlyLogBuffer` without duplicate lines.
+                    // Connected, Warn, and Error once in `LogBuffer` without duplicate lines.
                     is GephRelayEvent.Warn,
                     is GephRelayEvent.Error,
                     is GephRelayEvent.Connected,
@@ -1272,7 +1254,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
         )
         if (startRes.isFailure) {
             val cause = startRes.exceptionOrNull()
-            com.arena.vpn.shroudly.ShroudlyLogBuffer.append("WARN", "[Geph] start failed on $listenHost:$preferredPort reserved=$reservedPorts cause=${cause?.message}")
+            com.arena.vpn.util.LogBuffer.append("WARN", "[Geph] start failed on $listenHost:$preferredPort reserved=$reservedPorts cause=${cause?.message}")
             return@gephScan Result.failure(
                 cause ?: IllegalStateException("Could not start Geph5 relay")
             )

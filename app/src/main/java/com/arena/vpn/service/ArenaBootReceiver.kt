@@ -10,8 +10,7 @@ import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.model.RuntimeTelemetry
 import com.arena.vpn.model.TunnelPhase
 import com.arena.vpn.model.VpnRunMode
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
+import com.arena.vpn.util.SurfaceRefresh
 
 class ArenaBootReceiver : BroadcastReceiver() {
 
@@ -23,8 +22,7 @@ class ArenaBootReceiver : BroadcastReceiver() {
                 context,
                 RuntimeTelemetry(phase = TunnelPhase.DISCONNECTED)
             )
-            ArenaControlWidgetProvider.updateAllWidgets(context)
-            ArenaCompactWidgetProvider.updateAllWidgets(context)
+            SurfaceRefresh.refreshAll(context)
             runCatching {
                 TileService.requestListeningState(
                     context,

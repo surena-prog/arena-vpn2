@@ -7,7 +7,7 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.GlobalSettings
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import hev.htproxy.TProxyService
 
 /**
@@ -90,7 +90,7 @@ class TunManager(
         val stillRunning = runCatching { tProxy.TProxyIsRunning() }.getOrDefault(false)
         val outcome = HevStopGuard.evaluate(accepted = accepted, stillRunning = stillRunning)
         if (outcome.warn) {
-            ShroudlyLogBuffer.append("WARN", "[HEV] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.FDSAN_GUARD} ${outcome.message} (stage=$stage)")
+            LogBuffer.append("WARN", "[HEV] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.FDSAN_GUARD} ${outcome.message} (stage=$stage)")
             com.arena.vpn.diagnostics.ArenaFlightRecorder.recordTunEvent(
                 eventId = com.arena.vpn.diagnostics.DiagnosticsLogIds.FDSAN_GUARD,
                 tunSig = currentTunSignature,

@@ -17,37 +17,19 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
 import com.arena.vpn.core.AetherCommandBuilder
 import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.data.NetworkCacheStore
-import com.arena.vpn.geph.GephRelayEvent
 import com.arena.vpn.geph.GephRelaySession
-import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
-import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
-import com.arena.vpn.shroudly.ShroudlyChainTarget
 import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
-import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.vless.VlessCleanIpScanner
-import com.arena.vpn.vless.VlessCleanEndpointMemory
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Auth
 import com.arena.vpn.vless.VlessNetworkScope
 import com.arena.vpn.vless.VlessWsConfig
-import com.arena.vpn.vless.VlessSessionWatchdog
-import com.arena.vpn.vless.VlessStreamHealth
 import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -117,7 +99,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
                             auth = null,
                             blackholeFallback = settings.shroudlyDetourBlackhole
                         )
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "INFO",
                             "[Hybrid Smart] Standby WARP+ detour helper ready on 127.0.0.1:$helperPort ($activeHybridDetourLabel)"
                         )
@@ -128,7 +110,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
                     }
                 } else if (isGenerationCurrent(generation) && activeShroudlySession === shroudlySession) {
                     activeHybridDetourLabel = if (isFa) "کمکی WARP ناموفق" else "WARP helper unavailable"
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "WARN",
                         "[Hybrid Smart] WARP detour helper could not start: ${res.exceptionOrNull()?.message ?: "unknown"}"
                     )
@@ -191,7 +173,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
                             auth = geph.sessionAuth,
                             blackholeFallback = settings.shroudlyDetourBlackhole
                         )
-                        ShroudlyLogBuffer.append(
+                        LogBuffer.append(
                             "INFO",
                             "[Hybrid Smart] Standby Geph5 detour helper ready on 127.0.0.1:$helperPort ($activeHybridDetourLabel)"
                         )
@@ -211,7 +193,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
                 val parsed = VlessWsConfig.parse(rawUri)
                 if (rawUri.isBlank() || parsed.isFailure) {
                     activeHybridDetourLabel = if (isFa) "پروفایل VLESS تنظیم نشده" else "No VLESS URI configured"
-                    ShroudlyLogBuffer.append("WARN", "[Hybrid Smart] VLESS helper selected, but no valid VLESS URI is configured")
+                    LogBuffer.append("WARN", "[Hybrid Smart] VLESS helper selected, but no valid VLESS URI is configured")
                     return
                 }
                 val vlessCfg = parsed.getOrThrow()
@@ -275,7 +257,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
                         auth = vless.sessionAuth,
                         blackholeFallback = settings.shroudlyDetourBlackhole
                     )
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[Hybrid Smart] Standby VLESS WS detour helper ready on 127.0.0.1:$helperPort"
                     )
@@ -300,7 +282,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
     internal fun ArenaVpnService.ensureTunAndHevForLocalSocks(
         settings: GlobalSettings,
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?,
+        socksAuth: Socks5Auth?,
         udpRelay: Boolean,
         sessionLabel: String
     ): Result<Unit> = runCatching {
@@ -391,7 +373,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
     internal fun ArenaVpnService.ensureTunAndHevForVless(
         settings: GlobalSettings,
         socksPort: Int,
-        socksAuth: ShroudlySocksAuth?,
+        socksAuth: Socks5Auth?,
         chainedWithAether: Boolean,
         sessionLabel: String
     ): Result<Unit> = runCatching {
@@ -441,7 +423,7 @@ internal suspend fun ArenaVpnService.startHybridSmartDetourHelperAsyncInternal(
             // visible rather than swallowed into a TUN with no resolver at all.
             tunDnsServers.forEach { dnsIp ->
                 runCatching { builder.addDnsServer(dnsIp) }.onFailure {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "WARN",
                         "[TUN] addDnsServer rejected '$dnsIp': ${it.javaClass.simpleName}"
                     )

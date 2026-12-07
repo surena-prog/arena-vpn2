@@ -971,7 +971,7 @@ class AutoPilotSupervisorTest {
         assertTrue(guarded[1].connectBudgetMs >= 45_000L)
 
         // 4. `AETHER_TO_VLESS` honors `sensedAetherIpStack = IpStackMode.DUAL` and `excludeWarpCarriers = true`
-        val bridgeSteps = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val bridgeSteps = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(engineMode = CoreEngineMode.VLESS_ENGINE, vlessConnectionMode = VlessConnectionMode.AETHER_TO_VLESS),
             activeProfile = starter.profiles.first(),
             shroudlyFrontPort = 0,
@@ -983,7 +983,7 @@ class AutoPilotSupervisorTest {
         )
         assertEquals(IpStackMode.DUAL, bridgeSteps.first().candidateProfile.ipStack)
 
-        val nonWarpBridgeSteps = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
+        val nonWarpBridgeSteps = com.arena.vpn.service.ShroudlyChainPlanner.buildAetherBridgeStepsForVless(
             settings = settings.copy(engineMode = CoreEngineMode.VLESS_ENGINE, vlessConnectionMode = VlessConnectionMode.AETHER_TO_VLESS),
             activeProfile = starter.profiles.first(),
             shroudlyFrontPort = 0,
@@ -992,7 +992,7 @@ class AutoPilotSupervisorTest {
         assertEquals(AetherProtocol.GEPH_ONLY, nonWarpBridgeSteps.first().candidateProfile.protocol)
 
         // 5. `VLESS_TO_AETHER` with `cloudflareHostedVless = true` skips WARP hairpin and starts at Geph5
-        val cfWorkerExitPlan = com.arena.vpn.shroudly.ShroudlyChainPlanner.buildForVlessToAether(
+        val cfWorkerExitPlan = com.arena.vpn.service.ShroudlyChainPlanner.buildForVlessToAether(
             settings = settings.copy(engineMode = CoreEngineMode.VLESS_ENGINE, vlessConnectionMode = VlessConnectionMode.VLESS_TO_AETHER),
             activeProfile = starter.profiles.first(),
             vlessLocalSocksPort = 43210,
