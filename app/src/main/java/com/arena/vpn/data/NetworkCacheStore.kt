@@ -16,17 +16,6 @@ import java.io.File
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.security.MessageDigest
-
-/** Stable, privacy-preserving inputs to the canonical physical-network fingerprint. */
-internal data class NetworkFingerprintInput(
-    val transport: String,
-    val stableNetworkId: String = "",
-    val interfaceName: String = "",
-    val defaultGateways: List<String> = emptyList(),
-    val dnsServers: List<String> = emptyList(),
-    val linkMtu: Int = 0
-)
 
 /**
  * P1-03: Privacy-preserving, zero-permission Per-ISP / Per-Network Clean Endpoint Cache.
@@ -217,33 +206,8 @@ object NetworkCacheStore {
     }
 
     /** Stable SHA-256 identity shared by Aether, VLESS and Shroudly; no Android Network handle. */
-    internal fun fingerprintNetwork(input: NetworkFingerprintInput): String {
-        val transport = when (input.transport.trim().lowercase()) {
-            "wi-fi", "wifi" -> "wifi"
-            else -> input.transport.trim().lowercase()
-        }
-        fun canonicalAddressList(values: List<String>): String = values
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .sorted()
-            // Nested length prefixes make list boundaries unambiguous even if an input contains
-            // punctuation that would otherwise be used as a join delimiter.
-            .joinToString(separator = "") { "${it.length}:$it" }
-        val fields = listOf(
-            "arena-network-scope-v2",
-            transport,
-            input.stableNetworkId.trim(),
-            input.interfaceName.trim().lowercase(),
-            canonicalAddressList(input.defaultGateways),
-            canonicalAddressList(input.dnsServers),
-            input.linkMtu.coerceAtLeast(0).toString()
-        )
-        // Length-prefix each field instead of joining with a magic delimiter: SSIDs are user data
-        // and may themselves contain that delimiter, so an unescaped join can alias two links.
-        val signature = fields.joinToString(separator = "") { "${it.length}:$it" }
-        return sha256Short(signature)
-    }
+    internal fun fingerprintNetwork(input: NetworkFingerprintInput): String =
+        NetworkFingerprintPolicy.fingerprint(input)
 
     fun isKnownNetworkHash(networkHash: String): Boolean =
         networkHash.isNotBlank() && !networkHash.trim().equals(UNKNOWN_NETWORK_HASH, ignoreCase = true)
@@ -1402,8 +1366,5 @@ object NetworkCacheStore {
         return mutate(filesDir) { cur -> forgetEnginePresetPure(cur, scopeKey, nowMs) }
     }
 
-    fun sha256Short(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { "%02x".format(it) }
-    }
+    fun sha256Short(input: String): String = NetworkFingerprintPolicy.sha256Short(input)
 }
