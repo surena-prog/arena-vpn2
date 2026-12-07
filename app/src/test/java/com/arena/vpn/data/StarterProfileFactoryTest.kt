@@ -3,10 +3,12 @@ package com.arena.vpn.data
 import com.arena.vpn.model.AetherProtocol
 import com.arena.vpn.model.AppLanguage
 import com.arena.vpn.model.IpStackMode
+import com.arena.vpn.model.NoizeProfile
+import com.arena.vpn.model.PsiphonChainMode
+import com.arena.vpn.model.ScanMode
 import com.arena.vpn.model.TlsFingerprintPreset
 import com.arena.vpn.model.TorBridgeMode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,21 +38,64 @@ class StarterProfileFactoryTest {
     fun `built in profile contracts remain explicit`() {
         val store = StarterProfileFactory.createStore(AppLanguage.ENGLISH)
         val profiles = store.profiles.associateBy { it.id }
+        assertEquals(
+            listOf(
+                AetherProtocol.MASQUE_H3,
+                AetherProtocol.MASQUE_H2,
+                AetherProtocol.GOOL,
+                AetherProtocol.MASQUE_IN_MASQUE,
+                AetherProtocol.WIREGUARD,
+                AetherProtocol.GOOL_CLASSIC,
+                AetherProtocol.MASQUE_H2,
+                AetherProtocol.TOR_ONLY,
+                AetherProtocol.GEPH_ONLY
+            ),
+            store.profiles.map { it.protocol }
+        )
 
         val masque = profiles.getValue("preset-masque-h3")
-        assertEquals(AetherProtocol.MASQUE_H3, masque.protocol)
+        assertTrue(masque.quicV2Opener)
+        assertEquals(ScanMode.BALANCED, masque.scanMode)
         assertEquals(IpStackMode.AUTO, masque.ipStack)
+        assertEquals(NoizeProfile.FIREWALL, masque.noizeProfile)
         assertEquals(TlsFingerprintPreset.CHROME_DEFAULT, masque.tlsPreset)
 
+        val fragmented = profiles.getValue("preset-masque-h2-frag")
+        assertTrue(fragmented.fragmentEnabled)
+        assertEquals("8-16", fragmented.fragmentSize)
+        assertEquals("2-10", fragmented.fragmentDelay)
+        assertEquals(NoizeProfile.GFW, fragmented.noizeProfile)
+        assertEquals(TlsFingerprintPreset.CHROME_DEFAULT, fragmented.tlsPreset)
+
+        val gool = profiles.getValue("preset-gool")
+        assertEquals(ScanMode.VERIFIED, gool.scanMode)
+        assertEquals(IpStackMode.AUTO, gool.ipStack)
+        assertEquals(NoizeProfile.FIREWALL, gool.noizeProfile)
+
+        val masqueInMasque = profiles.getValue("preset-mim")
+        assertEquals(ScanMode.VERIFIED, masqueInMasque.scanMode)
+        assertEquals(IpStackMode.AUTO, masqueInMasque.ipStack)
+
+        val wireguard = profiles.getValue("preset-wireguard")
+        assertEquals(NoizeProfile.BALANCED, wireguard.noizeProfile)
+        assertEquals(15, wireguard.wgKeepaliveSecs)
+        assertEquals(NoizeProfile.AGGRESSIVE, profiles.getValue("preset-gool-classic").noizeProfile)
+
+        val psiphon = profiles.getValue("preset-psiphon-rev")
+        assertEquals(PsiphonChainMode.CHAIN_INSIDE_TUNNEL, psiphon.psiphonChainMode)
+        assertEquals("auto", psiphon.psiphonFrontingMode)
+        assertTrue(psiphon.fragmentEnabled)
+        assertEquals(42, psiphon.startupSecs)
+
         val tor = profiles.getValue("preset-tor-bridges")
-        assertEquals(AetherProtocol.TOR_ONLY, tor.protocol)
         assertEquals(TorBridgeMode.FORCED_BRIDGES, tor.torBridgeMode)
         assertEquals(55, tor.startupSecs)
 
         val geph = profiles.getValue("preset-geph5-lifeline")
-        assertEquals(AetherProtocol.GEPH_ONLY, geph.protocol)
         assertTrue(geph.domesticIrDirect)
-        assertFalse(geph.id.isBlank())
+        assertTrue(store.settings.starterPresetsMigratedToAutoIp)
+        assertTrue(store.settings.starterTorPresetMigratedToForcedBridges)
+        assertTrue(store.settings.starterGoolAndOverlayBudgetsMigrated)
     }
 
     @Test
