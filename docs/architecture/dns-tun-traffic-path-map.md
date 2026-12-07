@@ -209,7 +209,7 @@ adb shell settings get global private_dns_mode
 adb shell ip link show tun0                          # MTU and state
 ```
 
-Shroudly's own log is surfaced through the in-app core log buffer (`ShroudlyLogBuffer`), not through `ArenaCore`.
+Shroudly's own log is surfaced through the in-app core log buffer (`util.LogBuffer`), not through `ArenaCore`.
 
 For every test, write down which of the following changed: resolution, time-to-first-frame, or only the subjective "looks soft". These are different failure modes and lead to different fixes.
 
