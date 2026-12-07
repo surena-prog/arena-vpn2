@@ -14,8 +14,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.nio.channels.FileLock
 import java.util.Locale
 
 /**
@@ -23,7 +21,7 @@ import java.util.Locale
  * AppWidgets, Quick Settings Tile, and the `:vpn` background process.
  *
  * Hardened in `FIX-02` (`BUG-2026-005`, `BUG-2026-008`, `BUG-2026-012`):
- * - Combines JVM synchronization with OS `FileChannel.lock()` across `main` and `:vpn`.
+ * - Combines JVM synchronization with bounded OS `FileChannel.tryLock()` across `main` and `:vpn`.
  * - Includes `Process.myPid()` + thread ID in `.tmp` staging files and `fsync`s before rename.
  * - Maintains `arena_store_v1.json.bak` on every valid write and self-heals from `.bak` on parse errors
  *   instead of resetting user profiles/configs to factory defaults.
@@ -86,37 +84,11 @@ object ArenaRepository {
      * which let the UI and the `:vpn` process interleave a read-modify-write and lose one of the
      * two updates (`BUG-2026-049`).
      */
-    private inline fun <T> withCrossProcessLockStrict(
+    private fun <T> withCrossProcessLockStrict(
         jvmMonitor: Any,
         lockFile: File,
         block: () -> T
-    ): T? = synchronized(jvmMonitor) {
-        lockFile.parentFile?.mkdirs()
-        var attempt = 0
-        var held: RandomAccessFile? = null
-        var lock: FileLock? = null
-        while (lock == null) {
-            attempt++
-            val opened = runCatching { RandomAccessFile(lockFile, "rw") }.getOrNull()
-            if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
-                if (acquired != null) {
-                    held = opened
-                    lock = acquired
-                    break
-                }
-                runCatching { opened.close() }
-            }
-            if (!StoreLockPolicy.shouldRetry(attempt)) return@synchronized null
-            runCatching { Thread.sleep(StoreLockPolicy.RETRY_DELAY_MS) }
-        }
-        try {
-            block()
-        } finally {
-            runCatching { lock?.release() }
-            runCatching { held?.close() }
-        }
-    }
+    ): T? = CrossProcessFileLocks.withLock(jvmMonitor, lockFile, block)
 
     /**
      * Pure locale tag evaluator used strictly once on initial app installation:

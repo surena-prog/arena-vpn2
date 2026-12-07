@@ -14,8 +14,6 @@ import com.arena.vpn.shroudly.ShroudlyLogBuffer
 import kotlinx.serialization.encodeToString
 import java.io.File
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.nio.channels.FileLock
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.net.Inet4Address
@@ -135,32 +133,9 @@ object NetworkCacheStore {
      * object-monitor -> file-lock; taking them in the other order from a nested `load` would
      * deadlock.
      */
-    private fun <T> withWriteLock(filesDir: File, block: () -> T): T? = synchronized(this) {
+    private fun <T> withWriteLock(filesDir: File, block: () -> T): T? {
         filesDir.mkdirs()
-        var attempt = 0
-        var held: RandomAccessFile? = null
-        var lock: FileLock? = null
-        while (lock == null) {
-            attempt++
-            val opened = runCatching { RandomAccessFile(cacheLockFile(filesDir), "rw") }.getOrNull()
-            if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
-                if (acquired != null) {
-                    held = opened
-                    lock = acquired
-                    break
-                }
-                runCatching { opened.close() }
-            }
-            if (!StoreLockPolicy.shouldRetry(attempt)) return@synchronized null
-            runCatching { Thread.sleep(StoreLockPolicy.RETRY_DELAY_MS) }
-        }
-        try {
-            block()
-        } finally {
-            runCatching { lock?.release() }
-            runCatching { held?.close() }
-        }
+        return CrossProcessFileLocks.withLock(this, cacheLockFile(filesDir), block)
     }
 
     private fun warnWriteUnavailable() {
