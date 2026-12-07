@@ -208,18 +208,26 @@ object NetworkCacheStore {
     internal fun unknownNetworkIdentity(
         networkHandle: Long = 0L,
         hasIpv6Route: Boolean = false
-    ): PhysicalNetworkIdentity = PhysicalNetworkResolver.unknownNetworkIdentity(networkHandle, hasIpv6Route)
+    ): PhysicalNetworkIdentity =
+        PhysicalNetworkResolver.unknownNetworkIdentity(networkHandle, hasIpv6Route)
 
     internal fun canUseActivePhysicalNetworkImmediately(
         isVpn: Boolean,
         hasInternet: Boolean,
         isValidated: Boolean
-    ): Boolean = PhysicalNetworkResolver.canUseActivePhysicalNetworkImmediately(isVpn, hasInternet, isValidated)
+    ): Boolean = PhysicalNetworkResolver.canUseActivePhysicalNetworkImmediately(
+        isVpn,
+        hasInternet,
+        isValidated
+    )
 
     internal fun ipv6RoutePresent(
         linkAddresses: Iterable<InetAddress>,
         hasDefaultV6Gateway: Boolean
-    ): Boolean = PhysicalNetworkResolver.ipv6RoutePresent(linkAddresses, hasDefaultV6Gateway)
+    ): Boolean = PhysicalNetworkResolver.ipv6RoutePresent(
+        linkAddresses,
+        hasDefaultV6Gateway
+    )
 
     fun findPrimaryPhysicalNetwork(context: Context): Network? =
         PhysicalNetworkResolver.findPrimaryPhysicalNetwork(context)

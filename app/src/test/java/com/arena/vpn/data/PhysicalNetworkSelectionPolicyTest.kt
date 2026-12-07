@@ -59,6 +59,9 @@ class PhysicalNetworkSelectionPolicyTest {
 
     @Test
     fun `empty candidate set has no selected network`() {
-        assertEquals(null, PhysicalNetworkSelectionPolicy.select(emptyList<PhysicalNetworkCandidate<String>>()))
+        assertEquals(
+            null,
+            PhysicalNetworkSelectionPolicy.select(emptyList<PhysicalNetworkCandidate<String>>())
+        )
     }
 }
