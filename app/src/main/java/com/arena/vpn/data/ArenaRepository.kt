@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.res.Resources
-import android.os.Process
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyLogBuffer
@@ -13,7 +12,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -22,7 +20,7 @@ import java.util.Locale
  *
  * Hardened in `FIX-02` (`BUG-2026-005`, `BUG-2026-008`, `BUG-2026-012`):
  * - Combines JVM synchronization with bounded OS `FileChannel.tryLock()` across `main` and `:vpn`.
- * - Includes `Process.myPid()` + thread ID in `.tmp` staging files and `fsync`s before rename.
+ * - Writes through a unique same-directory staging file, syncs it, then safely replaces the target.
  * - Maintains `arena_store_v1.json.bak` on every valid write and self-heals from `.bak` on parse errors
  *   instead of resetting user profiles/configs to factory defaults.
  * - Reconciles ghost `CONNECTED` / `STARTING` states in `arena_runtime_v1.json` if `:vpn` died or APK updated.
@@ -485,30 +483,8 @@ object ArenaRepository {
         }
     }
 
-    private fun currentPidSafe(): Int =
-        runCatching { Process.myPid() }.getOrDefault(0)
-
-    private fun atomicWrite(target: File, content: String): Boolean = runCatching {
-        target.parentFile?.mkdirs()
-        val pid = currentPidSafe()
-        val tid = Thread.currentThread().id
-        val tmp = File(target.parentFile, ".${target.name}.${pid}.${tid}.tmp")
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        FileOutputStream(tmp).use { fos ->
-            fos.write(bytes)
-            fos.flush()
-            runCatching { fos.fd.sync() }
-        }
-        if (!tmp.renameTo(target)) {
-            FileOutputStream(target).use { fos ->
-                fos.write(bytes)
-                fos.flush()
-                runCatching { fos.fd.sync() }
-            }
-            tmp.delete()
-        }
-        true
-    }.getOrDefault(false)
+    private fun atomicWrite(target: File, content: String): Boolean =
+        AtomicFiles.writeUtf8(target, content)
 
     fun resolveActiveProfile(store: PersistedStore): ArenaProfile =
         store.profiles.firstOrNull { it.id == store.activeProfileId }

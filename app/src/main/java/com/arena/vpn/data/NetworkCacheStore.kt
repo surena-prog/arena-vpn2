@@ -13,9 +13,6 @@ import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyLogBuffer
 import kotlinx.serialization.encodeToString
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -88,20 +85,17 @@ object NetworkCacheStore {
         // Primary valid → ensure backup exists
         decodeValidCache(file)?.let { valid ->
             if (!backup.isFile) {
-                runCatching { backup.writeText(ArenaRepository.json.encodeToString(valid), Charsets.UTF_8) }
+                runCatching {
+                    AtomicFiles.writeUtf8(backup, ArenaRepository.json.encodeToString(valid))
+                }
             }
             return valid
         }
         // Primary missing/corrupt → self-heal from .bak
         decodeValidCache(backup)?.let { recovered ->
             runCatching {
-                // Restore primary atomically from backup
-                val encoded = ArenaRepository.json.encodeToString(recovered)
-                FileOutputStream(file).use { out ->
-                    out.write(encoded.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    runCatching { out.fd.sync() }
-                }
+                // Restore the primary through the same safe staging path used by normal writes.
+                AtomicFiles.writeUtf8(file, ArenaRepository.json.encodeToString(recovered))
             }
             ShroudlyLogBuffer.append("WARN", "[NetworkCache] restored from .bak after primary corrupt/missing")
             return recovered
@@ -149,67 +143,17 @@ object NetworkCacheStore {
         ShroudlyLogBuffer.append("WARN", "[NetworkCache] write failed; previous cache kept")
     }
 
-    /**
-     * Caller holds both locks.
-     *
-     * Three separate hazards are handled here and each one was a real way to lose the cache:
-     *  - a *unique* temp name, because the old fixed `$CACHE_FILE_NAME.tmp` meant two concurrent
-     *    writers truncated each other's temp file and one published a half-written JSON;
-     *  - `fsync` before the move, because a rename is atomic with respect to readers but says
-     *    nothing about whether the bytes reached the disk before the process died;
-     *  - `ATOMIC_MOVE` with `REPLACE_EXISTING`, because the old `renameTo` fallback did a
-     *    `copyTo(overwrite = true)` over the live file -- a failed copy truncated the previous
-     *    cache instead of preserving it.
-     *
-     * On any failure the previous file is left exactly as it was and `false` is returned.
-     */
+    /** Caller holds both locks; primary and backup writes share the safe staging implementation. */
     private fun saveUnlocked(filesDir: File, db: NetworkCacheDatabase): Boolean = runCatching {
         filesDir.mkdirs()
-        val target = File(filesDir, CACHE_FILE_NAME)
-        val tmp = File.createTempFile(".$CACHE_FILE_NAME.", ".tmp", filesDir)
-        try {
-            FileOutputStream(tmp).use { out ->
-                out.write(ArenaRepository.json.encodeToString(db.copy(schemaVersion = CACHE_SCHEMA_VERSION)).toByteArray(Charsets.UTF_8))
-                out.flush()
-                runCatching { out.fd.sync() }
-            }
-            // Prefer an atomic move. `ATOMIC_MOVE` is not guaranteed on every filesystem
-            // (and throws rather than silently degrading), so fall back to a same-directory
-            // rename, which is atomic on POSIX for anything but a cross-device move and cannot
-            // truncate the target the way `copyTo(overwrite = true)` could.
-            val moved = runCatching {
-                Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            }.isSuccess
-            if (!moved && !tmp.renameTo(target)) {
-                // Last resort: a plain copy, but only onto a temp target so a partial write can
-                // never replace a good cache.
-                val partial = File.createTempFile(".$CACHE_FILE_NAME.", ".copy", filesDir)
-                try {
-                    tmp.copyTo(partial, overwrite = true)
-                    if (!partial.renameTo(target)) return@runCatching false
-                } finally {
-                    runCatching { partial.delete() }
-                }
-            }
-            // Wave 2: mirror to .bak so next load can self-heal after power loss mid-write
-            runCatching {
-                val backup = cacheBackupFile(filesDir)
-                val encodedBak = ArenaRepository.json.encodeToString(db.copy(schemaVersion = CACHE_SCHEMA_VERSION))
-                FileOutputStream(backup).use { out ->
-                    out.write(encodedBak.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    runCatching { out.fd.sync() }
-                }
-            }
-            true
-        } finally {
-            runCatching { tmp.delete() }
+        val encoded = ArenaRepository.json.encodeToString(db.copy(schemaVersion = CACHE_SCHEMA_VERSION))
+        if (!AtomicFiles.writeUtf8(File(filesDir, CACHE_FILE_NAME), encoded)) {
+            return@runCatching false
         }
+        // Backup refresh is best-effort: a successful primary remains valid if the backup volume
+        // is temporarily unavailable, matching the existing recovery contract.
+        runCatching { AtomicFiles.writeUtf8(cacheBackupFile(filesDir), encoded) }
+        true
     }.getOrDefault(false)
 
     /** Returns whether the write actually landed. Failure is reported, never silent. */
@@ -250,15 +194,26 @@ object NetworkCacheStore {
     }
 
     fun clearAll(context: Context) {
-        val cleared = withWriteLock(context.filesDir) {
-            runCatching {
-                val target = File(context.filesDir, CACHE_FILE_NAME)
-                val legacyTmp = File(context.filesDir, "$CACHE_FILE_NAME.tmp")
-                (!target.exists() || target.delete()) && (!legacyTmp.exists() || legacyTmp.delete())
-            }.getOrDefault(false)
-        }
+        val cleared = clearAllFiles(context.filesDir)
         if (cleared == null) warnWriteUnavailable()
         else if (!cleared) warnWriteFailed()
+    }
+
+    /** Clears every cache artifact without deleting the lock file that protects this operation. */
+    internal fun clearAllFiles(filesDir: File): Boolean? = withWriteLock(filesDir) {
+        val files = runCatching { filesDir.listFiles() }.getOrNull() ?: return@withWriteLock false
+        val artifacts = files.filter { file ->
+            val name = file.name
+            name == CACHE_FILE_NAME ||
+                name == CACHE_BACKUP_NAME ||
+                name == "$CACHE_FILE_NAME.tmp" ||
+                name == "$CACHE_FILE_NAME.corrupt" ||
+                (name.startsWith(".$CACHE_FILE_NAME.") &&
+                    (name.endsWith(".tmp") || name.endsWith(".copy")))
+        }
+        artifacts.all { file ->
+            runCatching { !file.exists() || file.delete() }.getOrDefault(false)
+        }
     }
 
     /** Stable SHA-256 identity shared by Aether, VLESS and Shroudly; no Android Network handle. */

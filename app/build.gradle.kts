@@ -210,6 +210,7 @@ val canonicalMainKt = setOf(
     "com/arena/vpn/core/AetherCommandBuilder.kt",
     "com/arena/vpn/core/ArenaNative.kt",
     "com/arena/vpn/data/ArenaRepository.kt",
+    "com/arena/vpn/data/AtomicFileWriter.kt",
     "com/arena/vpn/data/CrossProcessFileLock.kt",
     "com/arena/vpn/data/NetworkCacheStore.kt",
     "com/arena/vpn/data/StoreLockPolicy.kt",
@@ -333,6 +334,7 @@ val canonicalMainKt = setOf(
 val canonicalTestKt = setOf(
     "com/arena/vpn/ShroudlySuiteTest.kt",
     "com/arena/vpn/core/AetherCommandBuilderTest.kt",
+    "com/arena/vpn/data/AtomicFileWriterTest.kt",
     "com/arena/vpn/data/CrossProcessFileLockTest.kt",
     "com/arena/vpn/data/NetworkCacheScopedEndpointTest.kt",
     "com/arena/vpn/data/NetworkCacheStoreV4TrapTest.kt",
