@@ -33,6 +33,7 @@ Modernize Arena without breaking existing users, profiles, engine protocols, or 
 - Separate profile/settings rules from Android framework access.
 - Starter profile construction and one-time starter migrations now live in pure components with focused tests; continue extracting remaining transformations.
 - Physical-network cache key canonicalization is isolated from Android APIs and covered by normalization, collision-boundary, and digest tests.
+- Android route discovery sits behind a dedicated adapter while the legacy repository APIs remain stable. Equal-score route candidates previously depended on `allNetworks` iteration order; selection now has a deterministic handle tie-break with pure regression tests.
 - Move pure transformations into small, deterministic components and retain golden tests for old persisted fixtures.
 - Keep repository APIs stable while call sites migrate.
 
