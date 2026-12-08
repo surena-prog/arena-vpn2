@@ -654,6 +654,32 @@ fun OrbitalHomeScreen(
                     }
                 }
 
+                // Manual-scan policy: one quiet line showing scan status with a tap-through to
+                // the scanner (product decision: scanning is user-initiated, never automatic).
+                if (isVlessMode && settings.vlessScanPolicy == VlessCleanScanPolicy.MANUAL_ONLY) {
+                    val lastScanEpoch = settings.lastVlessScanEpochMsForContext(vlessMode.hasPreVlessTunnel)
+                    val scanHint = when {
+                        vlessCleanScanState.running -> if (isFa) "🧹 در حال اسکن IP تمیز..." else "🧹 Scanning clean IPs..."
+                        activeCleanIp.isBlank() ->
+                            if (isFa) "✨ IP تمیز اسکن نشده — برای کیفیت بهتر اسکن کنید"
+                            else "✨ No clean IP yet — tap to scan for better quality"
+                        lastScanEpoch > 0L ->
+                            (if (isFa) "🧹 آخرین اسکن IP تمیز: " else "🧹 Last clean-IP scan: ") +
+                                formatRelativeScanAge(lastScanEpoch, isFa)
+                        else ->
+                            (if (isFa) "🧹 IP تمیز ذخیره‌شده: " else "🧹 Saved clean IP: ") + activeCleanIp
+                    }
+                    Text(
+                        text = scanHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenVlessCleanScanner() }
+                            .padding(top = 2.dp)
+                    )
+                }
+
                 // Compact Live Protocol / IPv6 / Smart Sense / Watchdog / Auto-Heal Telemetry Strip
                 val liveSense = telemetry.networkSense ?: currentSenseSnapshot
                 val effectiveHomeSettings = remember(settings, liveSense) {
