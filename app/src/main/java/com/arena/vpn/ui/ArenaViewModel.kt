@@ -1889,6 +1889,11 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
         startVlessCleanScan(deepMode = false)
     }
 
+    /** One-time welcome sheet: mark the intro seen (language may have been picked on it). */
+    fun completeOnboarding() {
+        updateSettings(markNeedsReconnect = false) { it.copy(onboardingDone = true) }
+    }
+
     fun disconnectActiveEngine() {
         markOptimisticDisconnecting()
         disconnectWatchdogJob?.cancel()
