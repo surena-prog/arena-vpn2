@@ -28,7 +28,9 @@ with zipfile.ZipFile(apk) as z:
             for method in cls.get_methods():
                 desc = method.get_descriptor().replace(' ', '')
                 original_signature = desc.startswith('(JLjava/lang/String;Lcom/arena/vpn/model/CoreEngineMode;ZZ')
-                if not original_signature and method.get_name() != 'runPreparedTunnelCascade':
+                # `internal` funs are mangled with a `$module` suffix in the DEX, so the name
+                # comparison must be a prefix match (same reason as ReleaseVerifier, BUG-2026-249).
+                if not original_signature and not method.get_name().startswith('runPreparedTunnelCascade'):
                     continue
                 code = method.get_code()
                 if code is None:
