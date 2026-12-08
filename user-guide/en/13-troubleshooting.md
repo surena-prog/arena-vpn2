@@ -71,7 +71,7 @@
 2. Then **Install anyway** ✅
 3. If no button → `Play Store → Play Protect → Settings` → toggle **Scan apps** OFF → install → toggle ON 🔄
 
-> It means **“outside Store”**, not “virus” — every healthy sideloaded VPN triggers it. Only download from `github.com/surena-prog/arena-vpn/releases` and verify SHA-256.
+> It means **“outside Store”**, not “virus” — every healthy sideloaded VPN triggers it. Only download from `github.com/surena-prog/arena-vpn2/releases` and verify SHA-256.
 
 </div>
 

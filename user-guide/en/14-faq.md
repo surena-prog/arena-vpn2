@@ -56,7 +56,7 @@ Exit is yours (Aether / VLESS / Geph5) — we have no server; app is a client. O
 <details>
 <summary>🔒 Is Install anyway safe?</summary>
 
-Yes — if downloaded from this repo (`github.com/surena-prog/arena-vpn/releases`). Builds are open-source & inspectable; Play Protect stays on after — only this file excepted.
+Yes — if downloaded from this repo (`github.com/surena-prog/arena-vpn2/releases`). Builds are open-source & inspectable; Play Protect stays on after — only this file excepted.
 
 </details>
 

@@ -8,14 +8,15 @@
 </p>
 
 <p>
-  <a href="https://github.com/surena-prog/arena-vpn/releases"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/releases/latest"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn2?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/releases/latest"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn2?include_prereleases=false&label=آخرین%20نسخه&style=for-the-badge&color=22C55E" alt="Latest verified release"/></a>
   <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/Open%20Source%20%2F%20متن%E2%80%8Cباز-Yes-22C55E?style=for-the-badge" alt="Open Source / متن‌باز"/></a>
   <a href="PRIVACY.md"><img src="https://img.shields.io/badge/No%20Server--Side%20Logs%20%2F%20بدون%20لاگ%20سروری-Yes-0F172A?style=for-the-badge" alt="No server-side logs / بدون لاگ سروری"/></a>
 </p>
 
 <p>
   <a href="user-guide/fa/README.md">🇮🇷 فارسی — ۱۵ دقیقه تا وصل</a> &nbsp;·&nbsp;
-  <a href="https://github.com/surena-prog/arena-vpn/releases">⬇️ دانلود APK</a> &nbsp;·&nbsp;
+  <a href="https://github.com/surena-prog/arena-vpn2/releases/latest">⬇️ دانلود آخرین نسخه</a> &nbsp;·&nbsp;
   <a href="#english">🇬🇧 English</a> &nbsp;·&nbsp;
   <a href="https://t.me/arena_vpn">✈️ تلگرام</a>
 </p>
@@ -23,8 +24,8 @@
 > [!IMPORTANT]
 > 🔒 **حریم خصوصی:** همهٔ داده فقط روی گوشی شما می‌ماند — هیچ کپی در جای دیگر ذخیره نمی‌شود. Arena فقط یک اپلیکیشن است، نه سرویس سروری.
 
-<img src="https://img.shields.io/github/downloads/surena-prog/arena-vpn/total?label=نصب‌ها&style=flat-square&color=6366f1" alt="نصب‌ها"/>
-<img src="https://img.shields.io/github/stars/surena-prog/arena-vpn?label=ستاره&style=flat-square" alt="ستاره"/>
+<img src="https://img.shields.io/github/downloads/surena-prog/arena-vpn2/total?label=نصب‌ها&style=flat-square&color=6366f1" alt="نصب‌ها"/>
+<img src="https://img.shields.io/github/stars/surena-prog/arena-vpn2?label=ستاره&style=flat-square" alt="ستاره"/>
 <img src="https://img.shields.io/badge/Android-10→15-22C55E?style=flat-square" alt="Android"/>
 <img src="https://img.shields.io/badge/App%20Size%20%2F%20اندازه%20برنامه-~35MB-0EA5E9?style=flat-square" alt="App size / اندازه برنامه"/>
 
@@ -101,7 +102,7 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 
 <div align="center">
 
-### [**📥 آخرین APK را از Releases بگیر**](https://github.com/surena-prog/arena-vpn/releases)
+### [**📥 آخرین APK را از Releases بگیر**](https://github.com/surena-prog/arena-vpn2/releases/latest)
 
 `Arena-v1.0.0-arm64-v8a.apk` — App size / اندازه برنامه: حدود ۳۵ مگابایت؛ یا `universal` برای گوشی قدیمی
 
@@ -150,7 +151,7 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 2. **وصل:** `خانه → دکمه ⭕` → پاد شیشه‌ای: وضعیت + تایمر ⏱ + IP خروج (بزن کپی)
 3. **چک:** `خانه → تست نشت` → `DNS ✓ IPv4 ✓ IPv6 ✓` → تبریک، تو آزادی
 
-نتوانستی؟ `Global → BlockCheck → Copy` + `Console → Copy` را در [Issue](https://github.com/surena-prog/arena-vpn/issues/new) بگذار — با تگ `FT-SH-*` در ۲۴ ساعت تست می‌کنیم.
+نتوانستی؟ `Global → BlockCheck → Copy` + `Console → Copy` را در [Issue](https://github.com/surena-prog/arena-vpn2/issues/new) بگذار — با تگ `FT-SH-*` در ۲۴ ساعت تست می‌کنیم.
 
 **راهنمای کامل با عکس فارسی:** [📘 user-guide/fa/README.md](user-guide/fa/README.md) — ۱۷ فصل، ۴ فاز، هر فصل ۳-۸ دقیقه
 
@@ -206,7 +207,7 @@ flowchart TB
 
 > **Proven on Iranian networks** — per-network memory, BlockCheck 5 packs, clean-IP scanner, 0-RTT warm pool. No centralized server-side logs are collected; diagnostic logs stay on-device. / لاگ سروری جمع‌آوری نمی‌شود و گزارش‌های تشخیصی روی دستگاه می‌مانند.
 
-**Install in 30s:** [Releases](https://github.com/surena-prog/arena-vpn/releases) → `Arena-v1.0.0-*.apk` → Allow VPN → Hit orbital button → `198.18.0.1` alive.
+**Install in 30s:** [Releases](https://github.com/surena-prog/arena-vpn2/releases/latest) → `Arena-arm64-v8a-release.apk` → Allow VPN → Hit orbital button → `198.18.0.1` alive.
 
 **Build:** `./scripts/fetch-native.sh && ./gradlew assembleRelease` — verify: `python3 scripts/verify-contracts.py --verbose`
 

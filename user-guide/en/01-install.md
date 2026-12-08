@@ -34,7 +34,7 @@
 
 ### ① Go to Releases
 
-<a href="https://github.com/surena-prog/arena-vpn/releases">Releases</a> → grab `Arena-v1.0.0-*-arm64-v8a.apk`.
+<a href="https://github.com/surena-prog/arena-vpn2/releases">Releases</a> → grab `Arena-arm64-v8a-release.apk`.
 If unsure about architecture, take `universal` — works everywhere.
 
 > [!TIP]
@@ -196,7 +196,7 @@ The same 4 reasons trigger the warning for **any** healthy sideloaded VPN — Mu
 
 <div style="background:#F0FDF4; border-left:4px solid #22C55E; padding:12px 14px; border-radius:10px;">
 
-- Only from here: `github.com/surena-prog/arena-vpn/releases` → latest `Arena-v1.0.0-*.apk` 📦
+- Only from here: `github.com/surena-prog/arena-vpn2/releases` → latest `Arena-arm64-v8a-release.apk` 📦
 - Each Release lists its **SHA-256** — compare with your downloaded file
 - In-app updater only accepts that hash — tampered file won't install 🔒
 

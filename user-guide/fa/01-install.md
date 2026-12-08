@@ -14,7 +14,7 @@
 
 ### ① برو به صفحهٔ انتشار
 
-<a href="https://github.com/surena-prog/arena-vpn/releases">Releases</a> → آخرین فایل با نام Arena-v1.0.0-*-arm64-v8a.apk را بگیر.<br>
+<a href="https://github.com/surena-prog/arena-vpn2/releases">Releases</a> → آخرین فایل با نام Arena-arm64-v8a-release.apk را بگیر.<br>
 اگر مطمئن نیستی کدام معماری، نسخهٔ universal را دانلود کن — روی همه کار می‌کند.
 
 > [!TIP]
@@ -116,7 +116,7 @@ Play Protect warning → More details → Install anyway · `images/play-protect
 ### 🔍 از کجا بفهمم فایلِ اصلی را گرفتم؟
 
 > [!TIP]
-> - فقط از همین‌جا بگیر: `github.com/surena-prog/arena-vpn/releases` → آخرین Arena-v1.0.0-*.apk 📦
+> - فقط از همین‌جا بگیر: `github.com/surena-prog/arena-vpn2/releases` → آخرین Arena-arm64-v8a-release.apk 📦
 - هر Release هشِ SHA-256 دارد — در توضیحاتِ انتشار ببین و با هشِ فایلِ دانلودی مقایسه کن
 - به‌روزرسانیِ داخلِ برنامه هم فقط همین هش را قبول می‌کند — فایلِ دست‌کاری‌شده نصب نمی‌شود 🔒
 

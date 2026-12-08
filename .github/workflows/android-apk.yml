@@ -699,20 +699,27 @@ jobs:
           if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
             TAG="arena-crash-candidate"
             TITLE="UNVERIFIED crash-fix candidate ${VNAME} (${SHORT_SHA})"
-          elif [[ "${GITHUB_REF_NAME}" == "main" || "${GITHUB_REF_NAME}" == v* ]]; then
+            # A candidate must never steal the GitHub "Latest" flag from the verified alias.
+            RELEASE_FLAGS="--prerelease"
+            BADGE_DISPLAY="🧪 کاندید بدون تأیید / Unverified candidate"
+            EFFECTIVE_PRERELEASE="true"
+          else
+            # Every ART-verified build — main, v* tag, or arena/* branch — advances the single
+            # canonical `arena-latest` alias so /releases/latest and the in-app updater
+            # (arena-update.json) always resolve to the newest verified APK.
             TAG="arena-latest"
             TITLE="Arena VPN ${VNAME} (${SHORT_SHA})"
-          else
-            TAG="arena-vless-lab"
-            TITLE="Arena VPN Lab [Standalone VLESS + Direct / Aether / Shroudly] ${VNAME} (${SHORT_SHA})"
+            RELEASE_FLAGS="--latest --prerelease=false"
+            BADGE_DISPLAY="✅ آخرین نسخهٔ تأییدشده (Latest • ART-verified)"
+            EFFECTIVE_PRERELEASE="false"
           fi
 
           NOTES="$(cat <<EOF
-          <!-- arena-meta: version_code=${VCODE} version_name=${VNAME} commit=${SHORT_SHA} native=${NSTAMP} release=${IS_PRERELEASE} -->
-          ### ${BADGE} Arena VPN — بیلد خودکار سریع (\`${VNAME}\` • کد \`${VCODE}\`)
+          <!-- arena-meta: version_code=${VCODE} version_name=${VNAME} commit=${SHORT_SHA} native=${NSTAMP} release=${EFFECTIVE_PRERELEASE} -->
+          ### ${BADGE_DISPLAY} Arena VPN — بیلد خودکار سریع (\`${VNAME}\` • کد \`${VCODE}\`)
           - **کامیت فعلی**: \`${SHORT_SHA}\` روی شاخه \`${GITHUB_REF_NAME}\`
           - **شناسنامه هسته نیتیو**: \`${NSTAMP}\` (از کش آماده بدون کامپایل مجدد)
-          - **حالت بیلد**: \`${SCOPE}\` • **کانال انتشار**: \`${REASON}\` (\`is_prerelease=${IS_PRERELEASE}\`)
+          - **حالت بیلد**: \`${SCOPE}\` • **کانال انتشار**: \`${REASON}\` (\`is_prerelease=${EFFECTIVE_PRERELEASE}\`)
           - این بیلد در بخش **Releases** منتشر شد — [مشاهده ریلیزها](https://github.com/${GITHUB_REPOSITORY}/releases)
 
           ### 📱 راهنمای نصب روی گوشی
@@ -724,7 +731,7 @@ jobs:
           )"
 
           if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
-            NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest or arena-vless-lab.\n\n'"$NOTES"
+            NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest.\n\n'"$NOTES"
           fi
           # Never overwrite this run's test identity when another branch updates a shared alias.
           PINNED_TAG="arena-build-${SHORT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -740,7 +747,7 @@ jobs:
               done
             fi
             # shellcheck disable=SC2086
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $EDIT_FLAGS
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $RELEASE_FLAGS
             gh release upload "$TAG" dist-apks/* --clobber
           else
             # shellcheck disable=SC2086
@@ -748,7 +755,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "$TITLE" \
               --notes "$NOTES" \
-              $CREATE_FLAGS
+              $RELEASE_FLAGS
           fi
 
           # Also publish a permanent versioned release when pushing a v* tag

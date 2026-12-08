@@ -62,7 +62,7 @@ val computedVersionName = if (ciRunNumber != null) "1.0.0-r$ciRunNumber" else "1
 val gitCommitShort = (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
     .replace("\\", "").replace("\"", "")
 val githubRepoSlug = (System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() }
-    ?: "surena-prog/arena-vpn")
+    ?: "surena-prog/arena-vpn2")
     .replace("\\", "").replace("\"", "")
 val buildTimeUtc = Instant.now().toString().take(16).replace('T', ' ') + " UTC"
 val nativeCoreStamp = (System.getenv("ARENA_NATIVE_STAMP")?.takeIf { it.isNotBlank() }
