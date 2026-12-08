@@ -109,6 +109,9 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
     private val _showBatteryOptPrompt = MutableStateFlow(false)
     val showBatteryOptPrompt: StateFlow<Boolean> = _showBatteryOptPrompt.asStateFlow()
 
+    private val _showCleanScanPrompt = MutableStateFlow(false)
+    val showCleanScanPrompt: StateFlow<Boolean> = _showCleanScanPrompt.asStateFlow()
+
     private val _diagnosingNetwork = MutableStateFlow(false)
     val diagnosingNetwork: StateFlow<Boolean> = _diagnosingNetwork.asStateFlow()
 
@@ -1845,6 +1848,17 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connectActiveEngine() {
+        // MANUAL_ONLY policy with no saved Clean IP: offer an explicit "scan now?" choice
+        // instead of silently falling back to the profile's own host. Every prompt path
+        // resolves through the handlers below, so the connect flow is never left hanging.
+        if (_store.value.settings.vlessCleanScanPromptNeeded()) {
+            _showCleanScanPrompt.value = true
+            return
+        }
+        proceedConnectActiveEngine()
+    }
+
+    private fun proceedConnectActiveEngine() {
         markOptimisticConnecting()
         viewModelScope.launch(safeIo) {
             storeWriteMutex.withLock {
@@ -1856,6 +1870,23 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /** Back/outside dismiss: drop the offer without connecting. */
+    fun dismissCleanScanPrompt() {
+        _showCleanScanPrompt.value = false
+    }
+
+    /** User picked "Connect without scan": proceed with the profile host as-is. */
+    fun cleanScanPromptConnectWithoutScan() {
+        _showCleanScanPrompt.value = false
+        proceedConnectActiveEngine()
+    }
+
+    /** User picked "Scan now": start the quick Clean-IP scan (UI also opens the scanner). */
+    fun cleanScanPromptScanNow() {
+        _showCleanScanPrompt.value = false
+        startVlessCleanScan(deepMode = false)
     }
 
     fun disconnectActiveEngine() {
