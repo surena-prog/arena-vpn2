@@ -35,7 +35,7 @@ Arena operates **no exit servers**. Each user's exit is their own Aether/VLESS/G
 - No analytics SDK — logs only when you tap "Copy"
 - On-device only: profiles, settings, per-network cache (30d)
 
-Contact: [GitHub Issues](https://github.com/surena-prog/arena-vpn/issues)
+Contact: [GitHub Issues](https://github.com/surena-prog/arena-vpn2/issues)
 
 ---
 

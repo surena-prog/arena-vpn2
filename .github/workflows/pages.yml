@@ -62,7 +62,7 @@ jobs:
           </head><body>
           <h1>🛡️ Arena VPN</h1>
           <p>در حال انتقال به <a href="user-guide/fa/README.html">راهنمای فارسی</a> ...</p>
-          <p><a href="user-guide/en/README.html">English Guide</a> · <a href="https://github.com/surena-prog/arena-vpn/releases">⬇️ دانلود APK</a></p>
+          <p><a href="user-guide/en/README.html">English Guide</a> · <a href="https://github.com/surena-prog/arena-vpn2/releases">⬇️ دانلود APK</a></p>
           </body></html>
           HTML
           echo "✅ Pages site ready — $(find user-guide -name '*.md' | wc -l) pages + sitemap" >> $GITHUB_STEP_SUMMARY

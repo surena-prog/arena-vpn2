@@ -12,7 +12,7 @@
 
 ### From Releases (recommended)
 
-1. Open **[Releases](https://github.com/surena-prog/arena-vpn/releases)** → download the latest `Arena-v1.0.0-*-arm64-v8a.apk` (or `universal` if unsure).
+1. Open **[Releases](https://github.com/surena-prog/arena-vpn2/releases)** → download the latest `Arena-arm64-v8a-release.apk` (or `universal` if unsure).
 2. Android will ask **Install unknown apps** for your browser — allow it → **Install**.
 3. Open Arena → **Allow VPN** (system dialog, once) → you are ready.
 
