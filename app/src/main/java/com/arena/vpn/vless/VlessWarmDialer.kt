@@ -1,6 +1,6 @@
 package com.arena.vpn.vless
 
-import com.arena.vpn.shroudly.ShroudlySocks5Client
+import com.arena.vpn.util.Socks5Client
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -60,7 +60,7 @@ internal object VlessWarmDialer {
             if (deps.shroudlyPort > 0) {
                 activeRaw.connect(InetSocketAddress("127.0.0.1", deps.shroudlyPort), deps.connectTimeoutMs)
                 @Suppress("UNCHECKED_CAST")
-                ShroudlySocks5Client.connect(activeRaw, cand.dialHost, cand.dialPort, deps.upstreamAuth as com.arena.vpn.shroudly.ShroudlySocksAuth?)
+                Socks5Client.connect(activeRaw, cand.dialHost, cand.dialPort, deps.upstreamAuth as com.arena.vpn.util.Socks5Auth?)
             } else {
                 val targetAddr = deps.resolveDirectAddr(cand.dialHost, cand.dialPort)
                 resolvedDirectAddr = targetAddr
@@ -75,7 +75,7 @@ internal object VlessWarmDialer {
                         deps.outboundSockets.remove(activeRaw)
                         runCatching { activeRaw.close() }
                         if (deps.probeEpoch() != dialEpoch || !deps.isLive()) throw SocketException("Outbound dial aborted")
-                        val fresh = Socket(Proxy.NO_PROXY).also { deps.outboundSockets.add(it); it.tcpNoDelay = true; it.soTimeout = remMs; it.connect(InetSocketAddress("127.0.0.1", deps.shroudlyPort), remMs); ShroudlySocks5Client.connect(it, cand.dialHost, cand.dialPort, deps.upstreamAuth as com.arena.vpn.shroudly.ShroudlySocksAuth?) }
+                        val fresh = Socket(Proxy.NO_PROXY).also { deps.outboundSockets.add(it); it.tcpNoDelay = true; it.soTimeout = remMs; it.connect(InetSocketAddress("127.0.0.1", deps.shroudlyPort), remMs); Socks5Client.connect(it, cand.dialHost, cand.dialPort, deps.upstreamAuth as com.arena.vpn.util.Socks5Auth?) }
                         activeRaw = fresh; transportSocket = fresh; fresh
                     }
                     activeRaw = updatedRaw; transportSocket = tlsSock

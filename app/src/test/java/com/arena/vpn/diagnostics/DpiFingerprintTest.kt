@@ -5,7 +5,7 @@ import com.arena.vpn.model.SenseQuicVerdict
 import com.arena.vpn.model.SenseRouterVerdict
 import com.arena.vpn.model.ShroudlyBlockCheckHostResult
 import com.arena.vpn.model.ShroudlyBlockCheckPack
-import com.arena.vpn.shroudly.ShroudlyEvent
+import com.arena.vpn.model.ShroudlyEvent
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File

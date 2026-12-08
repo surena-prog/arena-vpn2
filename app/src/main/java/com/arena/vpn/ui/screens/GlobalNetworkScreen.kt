@@ -398,7 +398,7 @@ fun GlobalNetworkScreen(
                 val diagBadge = when {
                     diag.stage == LiveDiagnostics.Stage.TUN_ACTIVE && diag.packetLossPct == 0 -> if (isFa) "پایدار • ${diag.avgRttMs}ms" else "Stable • ${diag.avgRttMs}ms"
                     diag.stage != LiveDiagnostics.Stage.IDLE -> diag.stage.name
-                    diag.probesMs.isNotEmpty() -> if (isFa) "${diag.avgRttMs}ms • loss ${diag.packetLossPct}%" else "${diag.avgRttMs}ms • loss ${diag.packetLossPct}%"
+                    diag.probesMs.isNotEmpty() -> "${diag.avgRttMs}ms • loss ${diag.packetLossPct}%"
                     else -> if (isFa) "آماده" else "Ready"
                 }
                 ArenaHubCard(
@@ -1103,10 +1103,10 @@ fun GlobalNetworkScreen(
                                 listOf(
                                     ShroudlyChainMode.DIRECT to (if (isFa) "⚡ مستقیم" else "⚡ Direct"),
                                     ShroudlyChainMode.HYBRID_SMART to (if (isFa) "🧠 هیبرید هوشمند" else "🧠 Hybrid Smart"),
-                                    ShroudlyChainMode.WARP to (if (isFa) "☁️ + WARP" else "☁️ + WARP"),
-                                    ShroudlyChainMode.GEPH to (if (isFa) "🛡️ + Geph5" else "🛡️ + Geph5"),
+                                    ShroudlyChainMode.WARP to ("☁️ + WARP"),
+                                    ShroudlyChainMode.GEPH to ("🛡️ + Geph5"),
                                     ShroudlyChainMode.PSIPHON to (if (isFa) "🌐 + سایفون" else "🌐 + Psiphon"),
-                                    ShroudlyChainMode.TOR to (if (isFa) "🧅 + Tor" else "🧅 + Tor"),
+                                    ShroudlyChainMode.TOR to ("🧅 + Tor"),
                                     ShroudlyChainMode.ACTIVE_AETHER_PROFILE to (if (isFa) "🔗 + پروفایل فعال" else "🔗 + Active Profile")
                                 ).forEach { (cm, lbl) ->
                                     FilterChip(
@@ -1581,10 +1581,10 @@ fun GlobalNetworkScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     listOf(
-                                        ShroudlyFallbackAction.CHAIN_WARP to (if (isFa) "+ WARP" else "+ WARP"),
-                                        ShroudlyFallbackAction.CHAIN_GEPH to (if (isFa) "+ Geph5" else "+ Geph5"),
+                                        ShroudlyFallbackAction.CHAIN_WARP to ("+ WARP"),
+                                        ShroudlyFallbackAction.CHAIN_GEPH to ("+ Geph5"),
                                         ShroudlyFallbackAction.CHAIN_PSIPHON to (if (isFa) "+ سایفون" else "+ Psiphon"),
-                                        ShroudlyFallbackAction.CHAIN_TOR to (if (isFa) "+ Tor" else "+ Tor"),
+                                        ShroudlyFallbackAction.CHAIN_TOR to ("+ Tor"),
                                         ShroudlyFallbackAction.SWITCH_TO_AETHER to (if (isFa) "تونل Aether" else "Aether Tunnel")
                                     ).forEach { (act, lbl) ->
                                         FilterChip(

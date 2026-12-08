@@ -1,8 +1,8 @@
 package com.arena.vpn.vless
 
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.LogBuffer
+import com.arena.vpn.util.Socks5Auth
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -80,7 +80,7 @@ internal object VlessRelayEngine {
 
     fun handleClientSocket(
         client: Socket,
-        auth: ShroudlySocksAuth?,
+        auth: Socks5Auth?,
         downPool: ThreadPoolExecutor,
         deps: RelayDeps
     ) {
@@ -103,7 +103,7 @@ internal object VlessRelayEngine {
         client: Socket,
         clientIn: BufferedInputStream,
         clientOut: OutputStream,
-        auth: ShroudlySocksAuth?,
+        auth: Socks5Auth?,
         downPool: ThreadPoolExecutor,
         deps: RelayDeps
     ) {
@@ -553,7 +553,7 @@ internal object VlessRelayEngine {
                     }
                     if (!gotVlessResponseHeader && deps.isRunning() && initialAppBytes.isNotEmpty()) {
                         if (acquired.earlyDataSent && deps.earlyDataFrozen.compareAndSet(false, true)) {
-                            ShroudlyLogBuffer.append("WARN", "[VLESS-WS] 0-RTT upgrade header stalled post-101 — switching cold streams to sliced WS burst framing")
+                            LogBuffer.append("WARN", "[VLESS-WS] 0-RTT upgrade header stalled post-101 — switching cold streams to sliced WS burst framing")
                         }
                         if (movedBytes) {
                             deps.notePostPayload()

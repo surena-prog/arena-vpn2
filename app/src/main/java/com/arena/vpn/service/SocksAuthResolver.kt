@@ -2,7 +2,7 @@ package com.arena.vpn.service
 
 import com.arena.vpn.geph.GephRelaySession
 import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Auth
 import com.arena.vpn.vless.VlessWsEngineSession
 
 /**
@@ -18,7 +18,7 @@ object SocksAuthResolver {
         activeVlessSession: VlessWsEngineSession?,
         activeGephSession: GephRelaySession?,
         activeShroudlySession: ShroudlyEngineSession?
-    ): ShroudlySocksAuth? {
+    ): Socks5Auth? {
         if (port <= 0) return null
         activeVlessSession?.takeIf { it.isRunning && it.boundSocksPort == port }?.let { return it.sessionAuth }
         activeGephSession?.takeIf { it.isRunning && it.boundSocksPort == port }?.let { return it.sessionAuth }

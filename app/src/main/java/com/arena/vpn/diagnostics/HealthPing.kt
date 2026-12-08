@@ -176,7 +176,7 @@ object HealthPing {
             "tun=${d.tunCreates}/${d.tunCloses}/${d.tunMtuUpdates} fdsan=${d.fdsanGuards} geph=${d.gephPowMilestones}/${d.gephFrontingRaces}/${d.gephTokenMints} warmDrain=${d.vlessWarmDrains} warmRepl=${d.vlessWarmReplenishes} wave2=${d.vlessScannerWave2s} dpiFp=${d.dpiFingerprints}/${d.dpiFingerprintMerges} " +
             // `BUG-2026-252`: live modem-governor evidence, so a field report can show whether
             // Arena was actually pacing itself when the CPE fell over.
-            com.arena.vpn.service.ModemConcurrencyLimiter.snapshot().let {
+            com.arena.vpn.util.ModemConcurrencyLimiter.snapshot().let {
                 "dialPace=${it.pacedDials} cpeThrottle=${it.throttledEvents} cpeOpenSockets=${it.openSockets}/${it.socketHighWater} "
             } +
             "uptime=${d.uptimeMs / 1000}s"

@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.arena.vpn.data.NetworkPolicyManager
 
 /**
  * Sprint 1 Slice 22 — Physical network roaming & rebind coordinator extracted 1:1 from ArenaVpnService.

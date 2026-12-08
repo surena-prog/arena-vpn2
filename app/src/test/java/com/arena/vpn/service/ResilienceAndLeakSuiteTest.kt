@@ -7,7 +7,7 @@ import com.arena.vpn.shroudly.ShroudlyAdBlocker
 import com.arena.vpn.shroudly.ShroudlyDnsWire
 import com.arena.vpn.shroudly.ShroudlyEngineSession
 import com.arena.vpn.shroudly.ShroudlyHttpProxyBridge
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Auth
 import com.arena.vpn.ui.AppUpdateParser
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
@@ -899,7 +899,7 @@ class ResilienceAndLeakSuiteTest {
     fun `FIX-02 BUG-2026-011 ShroudlyHttpProxyBridge bridges unauthenticated HTTP proxy to authenticated SOCKS5`() {
         val originServer = ServerSocket(0, 16, java.net.InetAddress.getByName("127.0.0.1"))
         val socksServer = ServerSocket(0, 16, java.net.InetAddress.getByName("127.0.0.1"))
-        val auth = ShroudlySocksAuth.random()
+        val auth = Socks5Auth.random()
 
         val originThread = Thread({
             runCatching {

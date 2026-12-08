@@ -24,17 +24,17 @@ import kotlinx.serialization.json.Json
 import com.arena.vpn.shroudly.MultiRaceDohForwarder
 import com.arena.vpn.ui.LogStreamMerger
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
+import com.arena.vpn.service.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyCustomDnsClient
 import com.arena.vpn.shroudly.ShroudlyCustomDnsSpec
 import com.arena.vpn.shroudly.ShroudlyDnsCache
 import com.arena.vpn.shroudly.ShroudlyDnsWire
 import com.arena.vpn.shroudly.ShroudlyEngineSession
-import com.arena.vpn.shroudly.ShroudlyEvent
+import com.arena.vpn.model.ShroudlyEvent
 import com.arena.vpn.shroudly.ShroudlyIpBlockDetector
 import com.arena.vpn.shroudly.ShroudlyLearnedStore
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Auth
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1162,7 +1162,7 @@ class ShroudlySuiteTest {
 
     @Test
     fun shroudlyHevYamlRotatesMappedDnsQuartersAndSerializesSocksAuth() {
-        val auth = ShroudlySocksAuth("deadbeef01234567", "0123456789abcdef0123456789abcdef")
+        val auth = Socks5Auth("deadbeef01234567", "0123456789abcdef0123456789abcdef")
         val q1 = ShroudlyEngineSession.nextMappedQuarterRange()
         val q2 = ShroudlyEngineSession.nextMappedQuarterRange()
         assertTrue(q1 in ShroudlyEngineSession.MAPPED_RANGES)

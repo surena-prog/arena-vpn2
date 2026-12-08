@@ -17,37 +17,23 @@ import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arena.vpn.ArenaApplication
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
 import com.arena.vpn.core.AetherCommandBuilder
 import com.arena.vpn.core.ArenaNative
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.data.NetworkCacheStore
-import com.arena.vpn.geph.GephRelayEvent
 import com.arena.vpn.geph.GephRelaySession
-import com.arena.vpn.geph.GephRelaySnapshot
-import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyChainTarget
 import com.arena.vpn.shroudly.ShroudlyEngineSession
 import com.arena.vpn.shroudly.ShroudlyIpBlockAlert
 import com.arena.vpn.shroudly.VlessScanBudget
-import com.arena.vpn.shroudly.ShroudlyLogBuffer
+import com.arena.vpn.util.LogBuffer
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocksAuth
-import com.arena.vpn.util.FormatUtils
-import com.arena.vpn.vless.VlessCleanIpScanner
-import com.arena.vpn.vless.VlessCleanEndpointMemory
-import com.arena.vpn.vless.VlessNetworkScope
+import com.arena.vpn.util.Socks5Auth
 import com.arena.vpn.vless.VlessWsConfig
-import com.arena.vpn.vless.VlessSessionWatchdog
-import com.arena.vpn.vless.VlessStreamHealth
 import com.arena.vpn.vless.VlessWsEngineSession
-import com.arena.vpn.widget.ArenaCompactWidgetProvider
-import com.arena.vpn.widget.ArenaControlWidgetProvider
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -69,11 +55,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
+import com.arena.vpn.data.NetworkPolicyManager
 
 class ArenaVpnService : VpnService() {
 
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, err ->
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "WARN",
             "[VPN-Safe] Handled service coroutine exception: ${err.javaClass.simpleName}: ${err.message}"
         )
@@ -192,7 +179,7 @@ class ArenaVpnService : VpnService() {
      * of what the old code did — nothing at all.
      */
     private suspend fun forceRecoveryForSilentMonitorLoop(reason: String) {
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "WARN",
             "[Guardian] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.MONITOR_LOOP_LOST} " +
                 "forcing teardown+rebind (reason=$reason)"
@@ -329,7 +316,7 @@ class ArenaVpnService : VpnService() {
         PendingIntent.getActivity(
             this,
             10,
-            Intent(this, MainActivity::class.java),
+            Intent().setClassName(this, "com.arena.vpn.MainActivity"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
     }
@@ -520,7 +507,7 @@ class ArenaVpnService : VpnService() {
                     }
                 }
             } catch (t: Throwable) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[Teardown] onDestroy teardown failed: ${t.javaClass.simpleName}"
                 )
@@ -544,7 +531,7 @@ class ArenaVpnService : VpnService() {
         tunPfd = null
         runCatching { pfd?.close() }
         if (outcome.warn) {
-            ShroudlyLogBuffer.append("WARN", "[Teardown] ${outcome.message}")
+            LogBuffer.append("WARN", "[Teardown] ${outcome.message}")
         }
     }
 
@@ -767,7 +754,7 @@ class ArenaVpnService : VpnService() {
 
             ArenaIpc.ACTION_CLEAR_LOGS -> {
                 serviceScope.launch {
-                    ShroudlyLogBuffer.clear()
+                    LogBuffer.clear()
                     lastAetherLogSeq = 0L
                     lastShroudlyLogSeq = 0L
                     unifiedLogSeq.set(0L)
@@ -988,7 +975,7 @@ class ArenaVpnService : VpnService() {
                 sendBroadcast(Intent(ArenaIpc.BROADCAST_STORE_UPDATED).setPackage(packageName))
 
                 val activeProf = ArenaRepository.resolveActiveProfile(store)
-                val chainTitle = ShroudlyChainPlanner.modeTitle(
+                val chainTitle = ChainTitles.modeTitle(
                     mode = requestedChain,
                     psiphonRegion = store.settings.shroudlyChainPsiphonRegion,
                     activeProfileName = activeProf.name,
@@ -1164,7 +1151,7 @@ class ArenaVpnService : VpnService() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Throwable) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "WARN",
                     "[VPN-Safe] Connect orchestration failed: " +
                         "${e.javaClass.simpleName}: ${e.message}"
@@ -1243,7 +1230,7 @@ class ArenaVpnService : VpnService() {
             diag = AutoPilotSupervisor.reconcileDiagnosisWithMidSniProbe(diag, midSniHit)
         }
         if (diag != null) {
-            ShroudlyLogBuffer.append(
+            LogBuffer.append(
                 "INFO",
                 "[AutoPilot-Diag] udpQuic=${diag.udpQuicReachable}(${diag.udpRttMs}ms) " +
                     "tcpFrag=${diag.tcpTlsFragmentReachable}(${diag.tcpRttMs}ms) " +
@@ -1324,7 +1311,7 @@ class ArenaVpnService : VpnService() {
             // still publish DISCONNECTED.
             runCatching { stopTunnelResourcesOnly(closeTun = true) }
                 .onFailure {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "WARN",
                         "[VPN-Safe] Resource teardown failed during disconnect: " +
                             "${it.javaClass.simpleName}: ${it.message}"
@@ -1361,7 +1348,7 @@ class ArenaVpnService : VpnService() {
             // error first if the teardown will not cooperate.
             runCatching { stopTunnelResourcesOnly(closeTun = true) }
                 .onFailure {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "WARN",
                         "[VPN-Safe] Resource teardown failed while aborting connect: " +
                             "${it.javaClass.simpleName}: ${it.message}"
@@ -1620,7 +1607,7 @@ class ArenaVpnService : VpnService() {
             }
         }
 
-        val (latestShroudly, shroudlyItems) = ShroudlyLogBuffer.snapshotSince(lastShroudlyLogSeq)
+        val (latestShroudly, shroudlyItems) = LogBuffer.snapshotSince(lastShroudlyLogSeq)
         if (latestShroudly > lastShroudlyLogSeq) lastShroudlyLogSeq = latestShroudly
         for (item in shroudlyItems) {
             freshItems += PendingLog(
@@ -1768,7 +1755,7 @@ class ArenaVpnService : VpnService() {
         )
         publishTelemetry(connectedTel, forceWidgetUpdate = true)
         updateForegroundNotification(connectedTel)
-        ShroudlyLogBuffer.append("INFO", "[Auto-Heal] Substituted live $chainPrefix tunnel (${bridge.candidate.summaryBadge()})")
+        LogBuffer.append("INFO", "[Auto-Heal] Substituted live $chainPrefix tunnel (${bridge.candidate.summaryBadge()})")
 
         val activeProf = ArenaRepository.resolveActiveProfile(store)
         val liveGephForHeal = activeGephSession
@@ -1996,7 +1983,7 @@ class ArenaVpnService : VpnService() {
     }
 
     /** Returns credentials only when [port] is the exact listener owned by a live local session. */
-    internal fun socksAuthForActiveEndpoint(port: Int): ShroudlySocksAuth? = SocksAuthResolver.socksAuthForActiveEndpoint(
+    internal fun socksAuthForActiveEndpoint(port: Int): Socks5Auth? = SocksAuthResolver.socksAuthForActiveEndpoint(
         port = port,
         activeVlessSession = activeVlessSession,
         activeGephSession = activeGephSession,
@@ -2259,7 +2246,7 @@ class ArenaVpnService : VpnService() {
                 forceWidgetUpdate = false
             )
         }
-        ShroudlyLogBuffer.append(
+        LogBuffer.append(
             "INFO",
             "[WARP-Bootstrap] Missing '$which' identity file(s); starting resilient Anti-DPI enrollment"
         )
@@ -2296,7 +2283,7 @@ class ArenaVpnService : VpnService() {
             )
             val stage0Res = executeRegisterCoreCall(stage0Args, timeoutMs = 18_000L, generation = generation)
             if (stage0Res.isSuccess) {
-                ShroudlyLogBuffer.append("INFO", "[WARP-Bootstrap] Provisioned '$which' identity via active upstream")
+                LogBuffer.append("INFO", "[WARP-Bootstrap] Provisioned '$which' identity via active upstream")
                 return Result.success(Unit)
             }
             lastErr = stage0Res.exceptionOrNull()?.message ?: lastErr
@@ -2325,7 +2312,7 @@ class ArenaVpnService : VpnService() {
                     generation = generation
                 )
                 if (stage1Res.isSuccess) {
-                    ShroudlyLogBuffer.append(
+                    LogBuffer.append(
                         "INFO",
                         "[WARP-Bootstrap] Provisioned '$which' identity via ephemeral Shroudly (${strat.badge})"
                     )
@@ -2357,7 +2344,7 @@ class ArenaVpnService : VpnService() {
             )
             val stage2Res = executeRegisterCoreCall(stage2Args, timeoutMs = 11_000L, generation = generation)
             if (stage2Res.isSuccess) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[WARP-Bootstrap] Provisioned '$which' identity via clean WARP API edge $edge"
                 )
@@ -2376,7 +2363,7 @@ class ArenaVpnService : VpnService() {
                 baseTel = baseTel
             )
             if (stage3Res.isSuccess) {
-                ShroudlyLogBuffer.append(
+                LogBuffer.append(
                     "INFO",
                     "[WARP-Bootstrap] Provisioned '$which' identity via emergency Geph5 lifeline"
                 )
@@ -2385,7 +2372,7 @@ class ArenaVpnService : VpnService() {
             lastErr = stage3Res.exceptionOrNull()?.message ?: lastErr
         }
 
-        ShroudlyLogBuffer.append("WARN", "[WARP-Bootstrap] All registration stages failed for '$which': $lastErr")
+        LogBuffer.append("WARN", "[WARP-Bootstrap] All registration stages failed for '$which': $lastErr")
         return Result.failure(IllegalStateException(lastErr))
     }
 

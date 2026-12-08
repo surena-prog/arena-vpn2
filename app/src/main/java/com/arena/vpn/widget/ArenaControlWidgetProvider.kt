@@ -9,7 +9,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.RemoteViews
-import com.arena.vpn.MainActivity
 import com.arena.vpn.R
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.i18n.stringsFor
@@ -116,7 +115,7 @@ class ArenaControlWidgetProvider : AppWidgetProvider() {
             }
 
             // Open App click on brand/header/status text
-            val openIntent = Intent(context, MainActivity::class.java).apply {
+            val openIntent = Intent().setClassName(context, "com.arena.vpn.MainActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 data = Uri.parse("arena://widget/open/$widgetId")
             }

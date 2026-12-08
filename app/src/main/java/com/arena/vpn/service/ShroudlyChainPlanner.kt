@@ -1,8 +1,10 @@
-package com.arena.vpn.shroudly
+package com.arena.vpn.service
 
 import com.arena.vpn.data.NetworkCacheStore
+import com.arena.vpn.shroudly.ShroudlyChainTarget
+import com.arena.vpn.shroudly.ShroudlyCustomDnsSpec
+import com.arena.vpn.shroudly.ShroudlyEngineSession
 import com.arena.vpn.model.*
-import com.arena.vpn.service.AutoPilotSupervisor
 import com.arena.vpn.vless.VlessWsConfig
 
 /**
@@ -50,7 +52,7 @@ object ShroudlyChainPlanner {
         val isFa = settings.language == AppLanguage.PERSIAN
         return buildList {
             add(if (isFa) "پیش‌نمایش تنظیمات؛ فرمان زنده یا قابل اجرا نیست" else "Configuration preview; not a live or executable command")
-            add("topology: " + modeTitle(mode, settings.shroudlyChainPsiphonRegion, activeProfile.name,
+            add("topology: " + ChainTitles.modeTitle(mode, settings.shroudlyChainPsiphonRegion, activeProfile.name,
                 AppLanguage.ENGLISH, settings.shroudlyChainGephRegion, settings.shroudlyDetourHelper))
             add("strategy: ${custom ?: settings.shroudlyStrategy.spec} (native validates at startup)")
             add("domestic-direct: ${if (domestic) "on" else "off"}; owner: ${if (chained) "exit engine" else if (mode == ShroudlyChainMode.VLESS_WS) "VLESS" else "Shroudly"}")
@@ -58,7 +60,7 @@ object ShroudlyChainPlanner {
             val direct = ShroudlyEngineSession.cleanDirectDomains(settings.shroudlyDirectDomains)
             add("explicit direct domains: ${direct.joinToString(",").ifEmpty { "none" }} (independent exit rules)")
             if (mode == ShroudlyChainMode.HYBRID_SMART) {
-                add("hybrid-detour-helper: ${detourHelperTitle(settings.shroudlyDetourHelper, AppLanguage.ENGLISH)} (default-sanctions=${settings.shroudlyUseDefaultSanctionedList}, blackhole-fallback=${settings.shroudlyDetourBlackhole})")
+                add("hybrid-detour-helper: ${ChainTitles.detourHelperTitle(settings.shroudlyDetourHelper, AppLanguage.ENGLISH)} (default-sanctions=${settings.shroudlyUseDefaultSanctionedList}, blackhole-fallback=${settings.shroudlyDetourBlackhole})")
             }
             if (settings.shroudlyOnlyModeEnabled) {
                 add("only-mode: on (${ShroudlyEngineSession.cleanRuleDomains(settings.shroudlyOnlyDomains).size} domain(s))")
@@ -109,66 +111,6 @@ object ShroudlyChainPlanner {
         add(settings.torBindPort)
         add(settings.psiphonBindPort)
         add(settings.gephBindPort)
-    }
-
-    fun detourHelperTitle(helper: ShroudlyDetourHelper, lang: AppLanguage): String {
-        val isFa = lang == AppLanguage.PERSIAN
-        return when (helper) {
-            ShroudlyDetourHelper.WARP_AUTO -> if (isFa) "WARP+ خودکار" else "WARP+ Auto"
-            ShroudlyDetourHelper.GEPH_AUTO -> if (isFa) "Geph5 نجات‌بخش" else "Geph5 Lifeline"
-            ShroudlyDetourHelper.VLESS_ACTIVE -> if (isFa) "VLESS WS فعال" else "Active VLESS WS"
-        }
-    }
-
-    fun modeTitle(
-        mode: ShroudlyChainMode,
-        psiphonRegion: String = "",
-        activeProfileName: String = "",
-        lang: AppLanguage,
-        gephRegion: String = "",
-        detourHelper: ShroudlyDetourHelper = ShroudlyDetourHelper.WARP_AUTO
-    ): String {
-        val isFa = lang == AppLanguage.PERSIAN
-        val regionTag = psiphonRegion.trim().uppercase().let { if (it.isNotEmpty()) " ($it)" else "" }
-        val gephTag = gephRegion.trim().uppercase().let { if (it.isNotEmpty()) " ($it)" else "" }
-        return when (mode) {
-            ShroudlyChainMode.DIRECT ->
-                if (isFa) "مستقیم بدون سرور (پینگ بومی)" else "Direct Serverless (Native Ping)"
-            ShroudlyChainMode.HYBRID_SMART -> {
-                val h = detourHelperTitle(detourHelper, lang)
-                if (isFa) "هیبرید هوشمند (مستقیم + Detour $h)" else "Hybrid Smart (Direct + $h Detour)"
-            }
-            ShroudlyChainMode.VLESS_WS ->
-                if (isFa) "Shroudly + VLESS WS (آزمایشی بدون Xray)" else "Shroudly + VLESS WS (Zero-Xray Lab)"
-            ShroudlyChainMode.WARP ->
-                if (isFa) "Shroudly + تغییر IP با WARP" else "Shroudly + WARP Exit"
-            ShroudlyChainMode.GEPH ->
-                if (isFa) "Shroudly + نجات‌بخش Geph5$gephTag" else "Shroudly + Geph5 Lifeline$gephTag"
-            ShroudlyChainMode.PSIPHON ->
-                if (isFa) "Shroudly + سایفون$regionTag" else "Shroudly + Psiphon$regionTag"
-            ShroudlyChainMode.TOR ->
-                if (isFa) "Shroudly + شبکه Tor" else "Shroudly + Tor Exit"
-            ShroudlyChainMode.ACTIVE_AETHER_PROFILE -> {
-                val pName = activeProfileName.ifBlank { "Aether" }
-                if (isFa) "Shroudly + پروفایل «$pName»" else "Shroudly + $pName"
-            }
-        }
-    }
-
-    fun fallbackActionLabel(action: ShroudlyFallbackAction, lang: AppLanguage): String {
-        val isFa = lang == AppLanguage.PERSIAN
-        return when (action) {
-            ShroudlyFallbackAction.CHAIN_WARP ->
-                if (isFa) "+ تغییر IP (WARP)" else "+ Chain WARP"
-            ShroudlyFallbackAction.CHAIN_GEPH ->
-                if (isFa) "+ نجات‌بخش (Geph5)" else "+ Chain Geph5"
-            ShroudlyFallbackAction.CHAIN_PSIPHON ->
-                if (isFa) "+ تغییر IP (سایفون)" else "+ Chain Psiphon"
-            ShroudlyFallbackAction.CHAIN_TOR ->
-                if (isFa) "+ تغییر IP (Tor)" else "+ Chain Tor"
-            ShroudlyFallbackAction.SWITCH_TO_AETHER ->
-                if (isFa) "سوییچ به Aether" else "Use Aether"
-        }
     }
 
     fun buildForShroudlyMode(

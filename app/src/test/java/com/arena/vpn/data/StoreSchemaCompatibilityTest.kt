@@ -122,12 +122,12 @@ class StoreSchemaCompatibilityTest {
             // Seed a minimal store
             val starter = com.arena.vpn.data.ArenaRepository.createStarterStore(com.arena.vpn.model.AppLanguage.PERSIAN)
             com.arena.vpn.data.ArenaRepository.saveStoreToDir(tmpDir, starter)
-            val blob = com.arena.vpn.util.BackupVaultManager.exportToFile(tmpDir, pwd)
+            val blob = com.arena.vpn.data.BackupVaultManager.exportToFile(tmpDir, pwd)
             assertTrue(blob.startsWith("ABK:v1:"))
             // Wipe and restore
             val wipe = com.arena.vpn.data.ArenaRepository.createStarterStore(com.arena.vpn.model.AppLanguage.ENGLISH)
             com.arena.vpn.data.ArenaRepository.saveStoreToDir(tmpDir, wipe)
-            val res = com.arena.vpn.util.BackupVaultManager.importFromFile(tmpDir, blob, pwd)
+            val res = com.arena.vpn.data.BackupVaultManager.importFromFile(tmpDir, blob, pwd)
             assertTrue(res.ok)
             assertTrue(res.message.contains(starter.profiles.size.toString()))
         } finally {

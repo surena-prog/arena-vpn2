@@ -1,4 +1,4 @@
-package com.arena.vpn.service
+package com.arena.vpn.util
 
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicLong
  * and they already carry their own CPE guard: `--router-safe` in `core/shroudly` collapses
  * `MAX_CONNS` 2048→256, `EXTRA_LEGS_MAX` 48→16, `LEG_MAX` 6→2, `DIAL_MAX_TRIES` 6→2,
  * `MAX_RESOLVERS` 5→2 and `plat_getaddrinfo` concurrency 4→1 (`core/shroudly/src/engine.c:585`,
- * `core/shroudly/src/platform.c:768`). See [NetworkPolicyManager.cachedWifiGuard] — every engine
+ * `core/shroudly/src/platform.c:768`). See `data.NetworkPolicyManager.cachedWifiGuard` — every engine
  * start now derives that flag defensively instead of relying on each call site to remember it.
  *
  * Nor can any in-app gate protect a modem: a CPE's conntrack table is shared with every other

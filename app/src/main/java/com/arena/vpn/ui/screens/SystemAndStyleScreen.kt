@@ -107,7 +107,7 @@ fun SystemAndStyleScreen(
     var pendingExportBlob by remember { mutableStateOf<String?>(null) }
     val createVaultDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null && pendingExportBlob != null) {
-            val r = com.arena.vpn.util.BackupVaultManager.exportToUri(context, uri, vaultPassword)
+            val r = com.arena.vpn.data.BackupVaultManager.exportToUri(context, uri, vaultPassword)
             vaultMessage = if (r.ok) if (isFa) "ذخیره شد: ${r.message}" else r.message else if (isFa) "ناموفق: ${r.message}" else "Failed: ${r.message}"
             pendingExportBlob = null
             if (r.ok) onShowMessage(vaultMessage)
@@ -119,7 +119,7 @@ fun SystemAndStyleScreen(
                 vaultMessage = if (isFa) "ابتدا رمز را وارد کنید" else "Enter password first"
                 return@rememberLauncherForActivityResult
             }
-            val r = com.arena.vpn.util.BackupVaultManager.importFromUri(context, uri, vaultPassword)
+            val r = com.arena.vpn.data.BackupVaultManager.importFromUri(context, uri, vaultPassword)
             vaultMessage = if (r.ok) if (isFa) "بازگردانی موفق: ${r.message}" else "Restore ok: ${r.message}" else if (isFa) "ناموفق: ${r.message}" else "Failed: ${r.message}"
             if (r.ok) onShowMessage(vaultMessage)
         }
@@ -477,7 +477,7 @@ fun SystemAndStyleScreen(
                             onClick = {
                                 if (vaultPassword.isBlank()) { vaultMessage = if (isFa) "رمز را وارد کنید" else "Enter password"; return@Button }
                                 val res = runCatching {
-                                    val blob = com.arena.vpn.util.BackupVaultManager.exportToFile(context.filesDir, vaultPassword)
+                                    val blob = com.arena.vpn.data.BackupVaultManager.exportToFile(context.filesDir, vaultPassword)
                                     clipboard.setText(AnnotatedString(blob))
                                     if (isFa) "پشتیبان رمز شد و کپی شد ✓ (${blob.length} کاراکتر)" else "Vault encrypted & copied ✓ (${blob.length} chars)"
                                 }.getOrElse { if (isFa) "خطا: ${it.message}" else "Error: ${it.message}" }
@@ -489,7 +489,7 @@ fun SystemAndStyleScreen(
                         OutlinedButton(
                             onClick = {
                                 if (vaultPassword.isBlank() || vaultPastedBlob.isBlank()) { vaultMessage = if (isFa) "رمز و متن پشتیبان لازم است" else "Password + pasted blob required"; return@OutlinedButton }
-                                val res = com.arena.vpn.util.BackupVaultManager.importFromFile(context.filesDir, vaultPastedBlob, vaultPassword)
+                                val res = com.arena.vpn.data.BackupVaultManager.importFromFile(context.filesDir, vaultPastedBlob, vaultPassword)
                                 vaultMessage = if (res.ok) if (isFa) "بازگردانی موفق: ${res.message}" else "Restore ok: ${res.message}" else if (isFa) "ناموفق: ${res.message}" else "Failed: ${res.message}"
                                 if (res.ok) { vaultPastedBlob = ""; onShowMessage(vaultMessage) }
                             },
@@ -502,7 +502,7 @@ fun SystemAndStyleScreen(
                         OutlinedButton(
                             onClick = {
                                 if (vaultPassword.isBlank()) { vaultMessage = if (isFa) "رمز را وارد کنید" else "Enter password"; return@OutlinedButton }
-                                pendingExportBlob = runCatching { com.arena.vpn.util.BackupVaultManager.exportToFile(context.filesDir, vaultPassword) }.getOrNull()
+                                pendingExportBlob = runCatching { com.arena.vpn.data.BackupVaultManager.exportToFile(context.filesDir, vaultPassword) }.getOrNull()
                                 if (pendingExportBlob == null) { vaultMessage = if (isFa) "خطا در رمزگذاری" else "Encryption failed"; return@OutlinedButton }
                                 createVaultDocLauncher.launch("arena-backup-${System.currentTimeMillis()}.arena-backup")
                             },

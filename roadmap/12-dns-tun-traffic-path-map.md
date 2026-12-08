@@ -205,7 +205,7 @@ adb shell settings get global private_dns_mode
 adb shell ip link show tun0                          # MTU و وضعیت
 ```
 
-لاگ خود `Shroudly` از طریق بافر لاگ درون‌برنامه‌ای (`ShroudlyLogBuffer`) دیده می‌شود، نه با تگ `ArenaCore`.
+لاگ خود `Shroudly` از طریق بافر لاگ درون‌برنامه‌ای (`util.LogBuffer`) دیده می‌شود، نه با تگ `ArenaCore`.
 
 برای هر تست ثبت کنید کدام مورد عوض شد: رزولوشن، زمان تا اولین فریم، یا فقط حس ذهنی «تار بودن». این‌ها حالت‌های خرابی متفاوتی هستند و فیکس متفاوتی می‌خواهند.
 

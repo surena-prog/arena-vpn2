@@ -2,10 +2,10 @@ package com.arena.vpn.vless
 
 import com.arena.vpn.model.*
 import com.arena.vpn.shroudly.ShroudlyAdBlocker
-import com.arena.vpn.shroudly.ShroudlyChainPlanner
+import com.arena.vpn.service.ShroudlyChainPlanner
 import com.arena.vpn.shroudly.ShroudlyNative
-import com.arena.vpn.shroudly.ShroudlySocks5Client
-import com.arena.vpn.shroudly.ShroudlySocksAuth
+import com.arena.vpn.util.Socks5Client
+import com.arena.vpn.util.Socks5Auth
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
@@ -301,7 +301,7 @@ class VlessWsSuiteTest {
                 client.soTimeout = 1_500
                 // Local SOCKS acknowledges CONNECT before the asynchronous VLESS acquisition.
                 // Send one byte and wait for the refused upstream to close the stream.
-                ShroudlySocks5Client.connect(client, "health-check.example", 80, null)
+                Socks5Client.connect(client, "health-check.example", 80, null)
                 client.getOutputStream().write(1)
                 client.getOutputStream().flush()
                 assertEquals(-1, client.getInputStream().read())
@@ -618,7 +618,7 @@ class VlessWsSuiteTest {
             Socket(Proxy.NO_PROXY).use { appSock ->
                 appSock.connect(InetSocketAddress("127.0.0.1", localPort), 3000)
                 appSock.soTimeout = 3000
-                ShroudlySocks5Client.connect(appSock, "api.youtube.com", 443, auth)
+                Socks5Client.connect(appSock, "api.youtube.com", 443, auth)
                 appSock.getOutputStream().write("PING_PAYLOAD".toByteArray(Charsets.UTF_8))
                 appSock.getOutputStream().flush()
                 appSock.shutdownOutput()
@@ -693,7 +693,7 @@ class VlessWsSuiteTest {
             Socket(Proxy.NO_PROXY).use { appSock ->
                 appSock.connect(InetSocketAddress("127.0.0.1", localPort), 3000)
                 appSock.soTimeout = 3000
-                ShroudlySocks5Client.connect(appSock, "chat.openai.com", 443, auth)
+                Socks5Client.connect(appSock, "chat.openai.com", 443, auth)
                 appSock.getOutputStream().write("AFTER_FLOOD".toByteArray(Charsets.UTF_8))
                 appSock.getOutputStream().flush()
                 appSock.shutdownOutput()
@@ -712,7 +712,7 @@ class VlessWsSuiteTest {
                     Socket(Proxy.NO_PROXY).use { cSock ->
                         cSock.connect(InetSocketAddress("127.0.0.1", localPort), 3000)
                         cSock.soTimeout = 4000
-                        ShroudlySocks5Client.connect(cSock, "stream-$idx.example.com", 443, auth)
+                        Socks5Client.connect(cSock, "stream-$idx.example.com", 443, auth)
                         allOpenLatch.countDown()
                         releaseGate.await(3, java.util.concurrent.TimeUnit.SECONDS)
                         cSock.getOutputStream().write("CONC_$idx".toByteArray(Charsets.UTF_8))
@@ -1020,7 +1020,7 @@ class VlessWsSuiteTest {
 
         // Start an authenticated mock pre-VLESS SOCKS5 tunnel. The scanner and the live engine
         // must both propagate these credentials; an unauthenticated probe is rejected here.
-        val upstreamAuth = ShroudlySocksAuth(
+        val upstreamAuth = Socks5Auth(
             user = "a1b2c3d4",
             pass = "0123456789abcdef0123456789abcdef"
         )
@@ -1696,7 +1696,7 @@ class VlessWsSuiteTest {
             Socket(Proxy.NO_PROXY).use { dlSock ->
                 dlSock.connect(InetSocketAddress("127.0.0.1", localPort), 2_000)
                 dlSock.soTimeout = 3_000
-                ShroudlySocks5Client.connect(dlSock, "download.example.com", 443, null)
+                Socks5Client.connect(dlSock, "download.example.com", 443, null)
                 dlSock.getOutputStream().write("GET /video.mp4 HTTP/1.1\r\n\r\n".toByteArray(Charsets.UTF_8))
                 dlSock.getOutputStream().flush()
                 // Deliberately keep client output stream OPEN (silent uplink, active downlink)
@@ -1712,7 +1712,7 @@ class VlessWsSuiteTest {
             Socket(Proxy.NO_PROXY).use { idleSock ->
                 idleSock.connect(InetSocketAddress("127.0.0.1", localPort), 2_000)
                 idleSock.soTimeout = 2_000
-                ShroudlySocks5Client.connect(idleSock, "idle.example.com", 443, null)
+                Socks5Client.connect(idleSock, "idle.example.com", 443, null)
                 idleSock.getOutputStream().write("HELLO".toByteArray(Charsets.UTF_8))
                 idleSock.getOutputStream().flush()
                 val eof = idleSock.getInputStream().read()
@@ -1995,7 +1995,7 @@ class VlessWsSuiteTest {
             Socket(Proxy.NO_PROXY).use { irClient ->
                 irClient.connect(InetSocketAddress("127.0.0.1", socksPort), 2_000)
                 irClient.soTimeout = 3_000
-                ShroudlySocks5Client.connect(irClient, "127.0.0.1", directOrigin.localPort, session.sessionAuth)
+                Socks5Client.connect(irClient, "127.0.0.1", directOrigin.localPort, session.sessionAuth)
                 irClient.getOutputStream().write(
                     "GET /pay HTTP/1.1\r\nHost: bpm.shaparak.ir\r\nConnection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1)
                 )

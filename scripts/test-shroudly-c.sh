@@ -59,6 +59,7 @@ MODULES=(proto strategy udpdpi tcpdpi fake platform learnmem quicpol cutmem adbl
 mkdir -p "$BUILD_DIR"
 COMMON=(-std=c11 -O2 -Wall -Wextra -pthread -I"$SRC_DIR")
 if [ "$SANITIZE" = "1" ]; then
+  # shellcheck disable=SC2054  # the comma is GCC's -fsanitize=address,undefined syntax, not a list
   COMMON+=(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
   # halt_on_error so a UBSan diagnostic is a failure, not a line in the log;
   # detect_leaks off because the engine intentionally keeps process-lifetime
