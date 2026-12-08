@@ -158,7 +158,7 @@ fi
 for abi in "${ABIS[@]}"; do
     tarball="jniLibs-${abi}.tar.gz"
     if download_release_asset "$CACHE_TAG" "$tarball" "$TMP_WORK"; then
-        rm -rf "$OUT_ROOT/$abi"
+        rm -rf "${OUT_ROOT:?}/$abi"
         tar -xzf "$TMP_WORK/$tarball" -C "$OUT_ROOT"
         set +e
         python3 "$ROOT_DIR/scripts/native-manifest.py" verify \
@@ -214,7 +214,7 @@ if [ "${#MISSING_ABIS[@]}" -gt 0 ]; then
         apk_candidate="Arena-${abi}-release.apk"
         extracted_ok=0
         if download_release_asset "$LATEST_APK_TAG" "$apk_candidate" "$TMP_WORK"; then
-            rm -rf "$TMP_WORK/extract-$abi" "$OUT_ROOT/$abi"
+            rm -rf "$TMP_WORK/extract-$abi" "${OUT_ROOT:?}/$abi"
             mkdir -p "$TMP_WORK/extract-$abi" "$OUT_ROOT/$abi"
             if unzip -q "$TMP_WORK/$apk_candidate" "lib/${abi}/*.so" -d "$TMP_WORK/extract-$abi" 2>/dev/null; then
                 cp -f "$TMP_WORK/extract-$abi/lib/${abi}/"*.so "$OUT_ROOT/$abi/" 2>/dev/null || true
@@ -231,7 +231,7 @@ if [ "${#MISSING_ABIS[@]}" -gt 0 ]; then
                 UNIVERSAL_FETCHED=1
             fi
             if [ -s "$TMP_WORK/Arena-universal-release.apk" ]; then
-                rm -rf "$TMP_WORK/extract-u-$abi" "$OUT_ROOT/$abi"
+                rm -rf "$TMP_WORK/extract-u-$abi" "${OUT_ROOT:?}/$abi"
                 mkdir -p "$TMP_WORK/extract-u-$abi" "$OUT_ROOT/$abi"
                 if unzip -q "$TMP_WORK/Arena-universal-release.apk" "lib/${abi}/*.so" -d "$TMP_WORK/extract-u-$abi" 2>/dev/null; then
                     cp -f "$TMP_WORK/extract-u-$abi/lib/${abi}/"*.so "$OUT_ROOT/$abi/" 2>/dev/null || true
