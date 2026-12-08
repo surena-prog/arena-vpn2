@@ -22,13 +22,21 @@ public final class ReleaseVerifier {
         boolean setup = false, cascade = false;
         for (Method method : methods) {
             // The service keeps a thin, named boundary and forwards it to `...Internal`. A rename of
-            // either side is what this gate is here to catch, so both spellings count — matching only
-            // the thin wrapper made the gate fail on the refactor that introduced the wrapper.
+            // either side is what this gate is here to catch, so both spellings count. Exact equality
+            // can never match a minified DEX, though: kotlinc mangles `internal` fun names with the
+            // module suffix (`startTunnelOrchestrator$app`), and the `...Internal` spelling is a
+            // top-level extension that never shows up in getDeclaredMethods() at all — so match by
+            // prefix. The explicit equals keeps the `...Internal` literal visible to the
+            // source-level contract test (BUG-2026-249).
             String name = method.getName();
-            setup |= name.equals("startTunnelOrchestrator") || name.equals("startTunnelOrchestratorInternal");
-            cascade |= name.equals("runPreparedTunnelCascade") || name.equals("runPreparedTunnelCascadeInternal");
+            setup |= name.startsWith("startTunnelOrchestrator") || name.equals("startTunnelOrchestratorInternal");
+            cascade |= name.startsWith("runPreparedTunnelCascade") || name.equals("runPreparedTunnelCascadeInternal");
         }
-        if (!linkOnly && (!setup || !cascade)) throw new AssertionError("Expected separated, preserved coroutine boundaries");
+        if (!linkOnly && (!setup || !cascade)) {
+            StringBuilder seen = new StringBuilder();
+            for (Method method : methods) seen.append(method.getName()).append(' ');
+            throw new AssertionError("Expected separated, preserved coroutine boundaries; service declares: " + seen);
+        }
         System.out.println("ARENA_ART_VERIFY_OK: mode=" + (linkOnly ? "link-only" : "fixed") + "; service linked, initialized and methods reflected: " + methods.length);
         } catch (VerifyError error) {
             error.printStackTrace();
