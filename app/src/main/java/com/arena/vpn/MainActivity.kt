@@ -48,6 +48,7 @@ import com.arena.vpn.ui.components.ArenaNavTabItem
 import com.arena.vpn.ui.components.BatteryOptPromptDialog
 import com.arena.vpn.ui.components.CleanScanPromptDialog
 import com.arena.vpn.ui.components.LocalSubPageTracker
+import com.arena.vpn.ui.components.OnboardingDialog
 import com.arena.vpn.ui.screens.GlobalNetworkScreen
 import com.arena.vpn.ui.screens.NetworkHubPage
 import com.arena.vpn.ui.screens.OrbitalHomeScreen
@@ -256,6 +257,30 @@ class MainActivity : ComponentActivity() {
                         },
                         onConnectWithoutScan = { viewModel.cleanScanPromptConnectWithoutScan() },
                         onCancel = { viewModel.dismissCleanScanPrompt() }
+                    )
+                }
+                if (!settings.onboardingDone) {
+                    OnboardingDialog(
+                        lang = settings.language,
+                        onLanguage = { lang ->
+                            viewModel.updateSettings(markNeedsReconnect = false) { cur ->
+                                cur.copy(language = lang, languageInitialized = true)
+                            }
+                        },
+                        onStart = { viewModel.completeOnboarding() },
+                        onTestConnect = {
+                            viewModel.completeOnboarding()
+                            if (settings.vpnMode == VpnRunMode.TUN_VPN) {
+                                val prep = VpnService.prepare(this@MainActivity)
+                                if (prep != null) {
+                                    vpnConsentLauncher.launch(prep)
+                                } else {
+                                    viewModel.connectActiveEngine()
+                                }
+                            } else {
+                                viewModel.connectActiveEngine()
+                            }
+                        }
                     )
                 }
                 val aura = LocalAuraColors.current

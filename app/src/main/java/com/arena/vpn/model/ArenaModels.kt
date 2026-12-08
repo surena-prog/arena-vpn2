@@ -1054,6 +1054,8 @@ data class GlobalSettings(
     // Personalization & Widgets
     val language: AppLanguage = AppLanguage.PERSIAN,
     val languageInitialized: Boolean = false,
+    /** One-time welcome sheet (language + how-it-works); flipped by the onboarding flow. */
+    val onboardingDone: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.COSMIC_DARK,
     val accentPalette: AccentPalette = AccentPalette.AETHER_CYAN,
     val orbStyle: OrbVisualStyle = OrbVisualStyle.ORBITAL_RINGS,
