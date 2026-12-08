@@ -46,6 +46,7 @@ import com.arena.vpn.ui.ArenaViewModel
 import com.arena.vpn.ui.components.ArenaFloatingNavBar
 import com.arena.vpn.ui.components.ArenaNavTabItem
 import com.arena.vpn.ui.components.BatteryOptPromptDialog
+import com.arena.vpn.ui.components.CleanScanPromptDialog
 import com.arena.vpn.ui.components.LocalSubPageTracker
 import com.arena.vpn.ui.screens.GlobalNetworkScreen
 import com.arena.vpn.ui.screens.NetworkHubPage
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
             val testingLeaks by viewModel.testingLeaks.collectAsStateWithLifecycle()
             val batteryOptStatus by viewModel.batteryOptStatus.collectAsStateWithLifecycle()
             val showBatteryOptPrompt by viewModel.showBatteryOptPrompt.collectAsStateWithLifecycle()
+            val showCleanScanPrompt by viewModel.showCleanScanPrompt.collectAsStateWithLifecycle()
             val diagnosingNetwork by viewModel.diagnosingNetwork.collectAsStateWithLifecycle()
             val isResumed by activityResumed.collectAsStateWithLifecycle()
             val smartScanState by viewModel.smartScanState.collectAsStateWithLifecycle()
@@ -239,6 +241,21 @@ class MainActivity : ComponentActivity() {
                         },
                         onSnoozeWeek = { viewModel.closeBatteryOptPrompt() },
                         onDismiss = { viewModel.closeBatteryOptPrompt(dontAskAgain = true) }
+                    )
+                }
+                if (showCleanScanPrompt) {
+                    CleanScanPromptDialog(
+                        lang = settings.language,
+                        onScanNow = {
+                            // Same path as the home-screen entry: Profiles → VLESS segment →
+                            // Clean IP Scanner subpage, with the quick scan started immediately.
+                            profilesVlessSegment = true
+                            openVlessScannerSignal += 1
+                            navigateToTab(1)
+                            viewModel.cleanScanPromptScanNow()
+                        },
+                        onConnectWithoutScan = { viewModel.cleanScanPromptConnectWithoutScan() },
+                        onCancel = { viewModel.dismissCleanScanPrompt() }
                     )
                 }
                 val aura = LocalAuraColors.current

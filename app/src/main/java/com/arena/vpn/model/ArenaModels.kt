@@ -1130,7 +1130,10 @@ data class GlobalSettings(
     val vlessLabCleanEndpoint: String = "",
     @Deprecated("Use vlessSavedProfiles", ReplaceWith("vlessSavedProfiles"))
     val vlessLabTunnelCleanEndpoint: String = "",
-    val vlessScanPolicy: VlessCleanScanPolicy = VlessCleanScanPolicy.SMART_AUTO,
+    // Product decision: scanning is user-initiated, so fresh installs default to MANUAL_ONLY.
+    // SMART_AUTO and ALWAYS_FRESH remain opt-in choices on the Clean IP Scanner screen, and
+    // persisted settings keep whatever policy the user already picked.
+    val vlessScanPolicy: VlessCleanScanPolicy = VlessCleanScanPolicy.MANUAL_ONLY,
     val vlessScanPoolScope: VlessCleanPoolScope = VlessCleanPoolScope.MULTI_CDN_PRO,
     val vlessScanMultiPort: Boolean = true,
     val vlessCustomCleanIps: String = "",
@@ -1306,6 +1309,18 @@ data class GlobalSettings(
         }
         return if (viaPreTunnel) vlessLastTunnelScanEpochMs else vlessLastDirectScanEpochMs
     }
+
+    /**
+     * True when a connect would run under the manual-scan policy with no saved Clean IP in either
+     * context (direct or pre-tunnel): connecting now would silently fall back to the profile's own
+     * host, so the UI offers an explicit "scan now / connect without scan" choice instead. The
+     * service never scans on its own in this policy regardless of this prompt.
+     */
+    fun vlessCleanScanPromptNeeded(): Boolean =
+        vlessScanPolicy == VlessCleanScanPolicy.MANUAL_ONLY &&
+            isVlessEngineSelected() &&
+            effectiveVlessCleanEndpoint().isBlank() &&
+            effectiveVlessTunnelCleanEndpoint().isBlank()
 }
 
 @Serializable
