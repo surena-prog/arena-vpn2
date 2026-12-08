@@ -33,11 +33,9 @@
 
 ---
 
-### 😤 خسته شدی؟
+### 😤 یک نصب، چهار راه فرار
 
-> هر روز یک فیلترشکن را نصب می‌کنی، فردا می‌بینی `stall16k` شده — ۱۶ کیلوبایت می‌ده بعد قطع می‌کند. اون یکی فقط روی Wi-Fi کار می‌کند، این یکی فقط با `10.10.34.*` جواب می‌دهد. فروشنده VLESS می‌گه «IP تمیز بده»، فروشنده WARP می‌گه «برو خارج»...
-
-**Arena برای همین ساخته شد: یک بار نصب، چهار راه فرار.**
+فیلترشکن امروز `stall16k` می‌شود، فردا روی `10.10.34.*` جواب نمی‌دهد — **Arena برای همین ساخته شد:**
 
 - 🔵 **Aether** بسته شد؟ → 🟠 **Shroudly** از دیوار DPI می‌پرد
 - 🟠 آن هم بسته شد؟ → 🟢 **Geph** از تونل‌های مخفی عبور می‌کند
@@ -45,11 +43,7 @@
 
 تو فقط دکمه را می‌زنی — **حافظهٔ هر شبکه** خودش یادش می‌ماند روی MCI چه جواب داد، روی ایرانسل چه.
 
-<div align="center">
-
-**[▶️ ببین چطور ۳۰ ثانیه‌ای وصل می‌شود](#-نصب-۳۰-ثانیه-ای) &nbsp;&nbsp;|&nbsp;&nbsp; [💡 ببین از کجا الهام گرفتیم](user-guide/fa/16-inspirations.md)**
-
-</div>
+**[▶️ ببین چطور ۳۰ ثانیه‌ای وصل می‌شود](#-نصب-۳۰-ثانیه-ای)** &nbsp;|&nbsp; **[💡 از کجا الهام گرفتیم](user-guide/fa/16-inspirations.md)**
 
 ```mermaid
 flowchart LR
@@ -67,23 +61,14 @@ flowchart LR
 
 ---
 
-## ✨ چرا این یکی فرق دارد؟ (بدون شعار)
+## ✨ چرا این یکی فرق دارد؟
 
-### 🧠 حافظه هر شبکه — ۳۰ روز
-
-Wi-Fi خانه با ایرانسل یکی نیست. Arena برای **هر شبکه جدا** یاد می‌گیرد کدام ترفند جواب داد و ۳۰ روز نگه می‌دارد. فردا که به خانه برگشتی، بدون تست اضافه وصل می‌شود — `0-RTT`، تقریباً آنی.
-
-### 🔍 اسکنر IP تمیز — نه حدس
-
-صدها IP کلادفلر به‌صورت **موازی** روی پورت‌های `443` تا `8443` تست می‌شود و سریع‌ترین سالم انتخاب می‌شود. هر ۶ ساعت از `xgonce/Cloudflare_IP` به‌روزرسانی + فال‌بک Anycast. حدس لازم نیست — Arena اندازه می‌گیرد.
-
-### 🧪 BlockCheck — ۵ پک زنده
-
-یوتیوب جدا، دیسکورد جدا، کلادفلر جدا تست می‌شود. مشخص می‌کند روی **این اپراتور در همین لحظه** کدام `desync` جواب می‌دهد — مثل دکتر که قبل تجویز آزمایش می‌گیرد.
-
-### 🛡️ No server-side logs / بدون لاگ سروری
-
-Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود کاربر انتخاب می‌کند: WARP، VLESS یا Geph. گزارش‌های تشخیصی روی دستگاه می‌مانند و **لاگ سروری جمع‌آوری نمی‌شود / No centralized server-side logs are collected.** جزئیات معماری: [`docs/01-architecture-overview.md`](docs/01-architecture-overview.md)
+| | چه می‌کند | چرا مهم است |
+|:---:|---|---|
+| 🧠 | **حافظهٔ هر شبکه تا ۳۰ روز** — کدام ترفند روی MCI جواب داد، روی ایرانسل چه | برگشت به خانه = وصل شدن آنی (`0-RTT`) بدون تست اضافه |
+| 🔍 | **اسکنر IP تمیز** — صدها IP روی پورت‌های `443` تا `8443` موازی تست + فال‌بک Anycast هر ۶ ساعت | حدس لازم نیست — Arena اندازه می‌گیرد. اسکن فقط با اجازهٔ تو اجرا می‌شود |
+| 🧪 | **BlockCheck** — یوتیوب، دیسکورد و کلادفلر جداگانه زنده تست می‌شوند | مثل دکتر که قبل تجویز آزمایش می‌گیرد: روی **اپراتور خودت در همین لحظه** چه جواب می‌دهد |
+| 🛡️ | **بدون لاگ سروری** — سرور خروجی مرکزی نداریم؛ خروج دست خودت است (WARP/VLESS/Geph) | گزارش‌های تشخیصی روی دستگاه می‌مانند. جزئیات: [`docs/01-architecture-overview.md`](docs/01-architecture-overview.md) · [PRIVACY](PRIVACY.md) |
 
 <div align="center">
 
@@ -92,7 +77,7 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 | روزمره + استریم — `MASQUE H3/H2` · WARP · Tor | وقتی TLS را زدند — `C11` · zapret2 · DoH 14 مسیره | وقتی همه چیز مرد — ۸ توپولوژی · MelPoW | سرورت + IP تمیز — Zero-Xray · Warm Pool |
 | **Rust + BoringSSL** | **C11 16KB** | **Rust rustls** | **Kotlin Zero-Go** |
 
-*جزئیات صادقانه هر موتور: [💡 فصل ۱۶ — از کجا آمدیم و چه بهتر کردیم](user-guide/fa/16-inspirations.md) — هر الهام با لینک*
+*جزئیات صادقانه هر موتور: [💡 فصل ۱۶ — از کجا آمدیم](user-guide/fa/16-inspirations.md)*
 
 </div>
 
@@ -104,27 +89,23 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 
 ### [**📥 آخرین APK را از Releases بگیر**](https://github.com/surena-prog/arena-vpn2/releases/latest)
 
-`Arena-v1.0.0-arm64-v8a.apk` — App size / اندازه برنامه: حدود ۳۵ مگابایت؛ یا `universal` برای گوشی قدیمی
+`Arena-arm64-v8a-release.apk` — حدود ۳۵ مگابایت؛ `Arena-universal-release.apk` برای گوشی قدیمی
 
 </div>
 
-| قدم | تصویر | توضیح |
+> ℹ️ لینک بالا همیشه **جدیدترین نسخهٔ تأییدشده (Latest)** را می‌دهد. بیلدهای شبانه `Pre-release`/`Pinned` نام دارند و Latest نیستند — اگر می‌خواهی «آخرین واقعی» را برداری، همین لینک کافی است.
+
+| قدم | | توضیح |
 |:---:|:---:|---|
 | **1** | `⬇️` | لینک بالا → ذخیره |
 | **2** | `⚠️` | مرورگر می‌گه «نصب ناشناس» → **تایید** (فقط همین یک بار) |
-| **3** | `🛡️` | سپر گوگل گیر داد؟ → [**راهنمای تصویری ۲۰ ثانیه‌ای**](user-guide/fa/01-install.md#-خطای-سپر-گوگل-را-کامل-بخوان-—-ترسناک-نیست) — ویروس نیست، چون از Play Store نیامده‌ای |
+| **3** | `🛡️` | سپر گوگل گیر داد؟ → [**راهنمای ۲۰ ثانیه‌ای**](user-guide/fa/01-install.md#-خطای-سپر-گوگل-را-کامل-بخوان-—-ترسناک-نیست) — ویروس نیست، چون از Play Store نیامده‌ای |
 | **4** | `🔐` | Arena → **Allow VPN** → دکمه مداری را بزن → `198.18.0.1` زنده! |
 
 <details>
-<summary>📱 اسکرین‌شات‌های Cosmic Aurora v2 — ببین قبل نصب</summary>
+<summary>📱 اسکرین‌شات‌ها — ببین قبل نصب</summary>
 
-<p align="center">
-  <a href="docs/images/README.md"><img src="https://via.placeholder.com/210x460/0F172A/38BDF8?text=Arena+Home" width="210" alt="Arena VPN خانه - دکمه مداری Obsidian Halo - فیلترشکن اندروید"/></a>
-  <a href="docs/images/README.md"><img src="https://via.placeholder.com/210x460/0F172A/38BDF8?text=Profiles" width="210" alt="پروفایل VLESS و Aether - مدیریت اشتراک"/></a>
-  <a href="docs/images/README.md"><img src="https://via.placeholder.com/210x460/0F172A/38BDF8?text=Editor" width="210" alt="ویرایشگر ۴ تب - تراکنشی"/></a>
-  <a href="docs/images/README.md"><img src="https://via.placeholder.com/210x460/0F172A/38BDF8?text=Global" width="210" alt="شبکه جهانی - TUN MTU DNS SplitTunnel"/></a>
-</p>
-<p align="center"><em>Pixel 8 · 1080×2400 · 60/120fps — تصاویر واقعی بزودی، <a href="docs/images/README.md">راهنمای اسکرین‌شات</a></em></p>
+تصاویر واقعی Pixel 8: [docs/images/README.md](docs/images/README.md)
 
 </details>
 
@@ -138,10 +119,10 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 | **بدون روت DPI bypass** | ✅ C11 | ❌ | ❌ | ❌ |
 | **حافظه هر شبکه** | ✅ ۳۰ روز | ❌ | ❌ | ❌ |
 | **اسکنر IP تمیز** | ✅ ۶ پورت | دستی | دستی | ❌ |
-| **App Size / اندازه برنامه** | **~35MB** | ~40MB | **~70MB+** | ~50MB |
+| **حجم APK** | **~35MB** | ~40MB | **~70MB+** | ~50MB |
 | **Open Source / متن‌باز** | ✅ AGPL | ✅ | ✅ | ❌ |
 
-> ادعای خاصی نیست — Arena مجموعهٔ `zapret + Xray + Geph + WARP` را در یک APK بدون نیاز به روت گرد آورده است. [مقایسه فنی کامل](user-guide/fa/16-inspirations.md#4-vless-ws---سبک-سریع-بدون-xray)
+> ادعای خاصی نیست — Arena مجموعهٔ `zapret + Xray + Geph + WARP` را در یک APK بدون روت گرد آورده است. [مقایسه فنی کامل](user-guide/fa/16-inspirations.md#4-vless-ws---سبک-سریع-بدون-xray)
 
 ---
 
@@ -153,7 +134,7 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 
 نتوانستی؟ `Global → BlockCheck → Copy` + `Console → Copy` را در [Issue](https://github.com/surena-prog/arena-vpn2/issues/new) بگذار — با تگ `FT-SH-*` در ۲۴ ساعت تست می‌کنیم.
 
-**راهنمای کامل با عکس فارسی:** [📘 user-guide/fa/README.md](user-guide/fa/README.md) — ۱۷ فصل، ۴ فاز، هر فصل ۳-۸ دقیقه
+**راهنمای کامل فارسی:** [📘 user-guide/fa/README.md](user-guide/fa/README.md) — ۱۷ فصل، هر فصل ۳-۸ دقیقه
 
 ---
 
@@ -162,9 +143,10 @@ Arena سرور خروجی مرکزی ندارد؛ مسیر خروج را خود 
 |  | توضیح |
 |:---:|---|
 | ۱۳/۱۳ | `verify-contracts.py` — هر مرز JNI/CLI/env قبل مرج چک می‌شود. شکست = CI قرمز |
-| ۲۶۳۹ | چک C11 تحت `ASan+UBSan+TSan+fanalyzer` — ۰ خطا |
-| ۱۱۹/۵۰ | Kotlin main/test — هر فایل `.kt` ثبت‌شده، یتیم نمی‌ماند |
+| ✅ | صدها چک C11 تحت `ASan+UBSan+TSan+fanalyzer` — صفر خطا |
+| ۱۳۰/۵۸ | Kotlin main/test — هر فایل `.kt` در inventory ثبت‌شده، یتیم نمی‌ماند |
 | ۶ باینری | `libarena_jni + libshroudlycore + libgeph5 + libhev + lyrebird + psiphon` — SBOM پین، قابل بازتولید |
+| ✍️ ساین | هر APK قبل از انتشار با `apksigner verify` روی **همان کلید ریلیز** چک می‌شود — ساین debug هرگز منتشر نمی‌شود |
 
 > ادعا کافی نیست — **اثبات** مهم است. بیلد را خودت بساز: `./scripts/fetch-native.sh && ./gradlew assembleRelease` (بدون Rust، 90 ثانیه)
 
@@ -196,18 +178,18 @@ flowchart TB
 
 ## English
 
-**Arena `v1.0.0-r92` — 4 censorship engines, one APK, no root, no Xray.**
+**Arena — 4 censorship engines, one APK, no root, no Xray.**
 
 | Engine | When to use | Stack |
 |---|---|---|
-| **Aether `v2.4.0`** | Daily, streaming | Rust + BoringSSL · MASQUE H3/H2, WARP, Tor |
-| **Shroudly `SH-04.1`** | DPI eats TLS | C11 · zapret2 + ByeByeDPI, 14-DoH race |
-| **Geph5 `GP-03.2`** | Total blackout | Rust · 8 topologies, MelPoW |
-| **VLESS-WS `VL-05`** | Your server + clean IP | Kotlin · Zero-Xray, scanner + 6h pool |
+| **Aether** | Daily, streaming | Rust + BoringSSL · MASQUE H3/H2, WARP, Tor |
+| **Shroudly** | DPI eats TLS | C11 · zapret2 + ByeByeDPI, 14-DoH race |
+| **Geph5** | Total blackout | Rust · 8 topologies, MelPoW |
+| **VLESS-WS** | Your server + clean IP | Kotlin · Zero-Xray, on-demand scanner + 6h pool |
 
-> **Proven on Iranian networks** — per-network memory, BlockCheck 5 packs, clean-IP scanner, 0-RTT warm pool. No centralized server-side logs are collected; diagnostic logs stay on-device. / لاگ سروری جمع‌آوری نمی‌شود و گزارش‌های تشخیصی روی دستگاه می‌مانند.
+> **Proven on Iranian networks** — per-network memory, BlockCheck 5 packs, clean-IP scanner (runs only when you ask), 0-RTT warm pool. No centralized server-side logs; diagnostics stay on-device. / لاگ سروری جمع‌آوری نمی‌شود.
 
-**Install in 30s:** [Releases](https://github.com/surena-prog/arena-vpn2/releases/latest) → `Arena-arm64-v8a-release.apk` → Allow VPN → Hit orbital button → `198.18.0.1` alive.
+**Install in 30s:** [Releases → Latest](https://github.com/surena-prog/arena-vpn2/releases/latest) → `Arena-arm64-v8a-release.apk` → Allow VPN → Hit orbital button → `198.18.0.1` alive.
 
 **Build:** `./scripts/fetch-native.sh && ./gradlew assembleRelease` — verify: `python3 scripts/verify-contracts.py --verbose`
 
@@ -223,6 +205,8 @@ Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README
 **اطلاعاتم کجا می‌رود؟** پروفایل‌ها و گزارش‌های تشخیصی روی دستگاه می‌مانند؛ خروج دست خود کاربر است (WARP/VLESS/Geph) و سرور مرکزی برای جمع‌آوری لاگ نداریم. / **Where does my data go?** Profiles and diagnostics stay on-device; there is no central server collecting logs. [حریم خصوصی / Privacy](PRIVACY.md).
 
 **فرق با V2Ray چیست؟ / How is it different from V2Ray?** V2Ray یک موتور با Go است؛ Arena چهار موتور دارد. حجم APK به معماری و build بستگی دارد؛ برای اندازهٔ دقیق، فایل Release را بررسی کن. / Arena provides four engines; APK size depends on the ABI and build, so check the release asset for its exact size. [مقایسه](user-guide/fa/16-inspirations.md)
+
+**کدام نسخه را نصب کنم؟ / Which build should I install?** فقط **Latest** را بگیر: لینک «دانلود آخرین نسخه» در بالای همین صفحه. نسخه‌های `Pinned`/`Pre-release` بیلد خودکار شبانه‌اند و برای کاربر عادی لازم نیستند. / Grab the **Latest** release only — the download link at the top of this page.
 
 **چطور باگ گزارش دهم؟** `System & Style → Console → Copy` + `Global → BlockCheck → Copy` + نام اپراتور در Issues.
 

@@ -472,6 +472,7 @@ jobs:
           chmod +x ./gradlew
           set +e
           ./gradlew testReleaseUnitTest assembleRelease \
+            -PrequireReleaseSigning=true \
             -PsplitApks=true \
             -PtargetAbis="${{ steps.meta.outputs.target_abis_prop }}" \
             --stacktrace 2>&1 | tee /tmp/gradle-build.log
@@ -497,6 +498,43 @@ jobs:
             echo "::error title=GradleBuildError::${encoded}"
             exit "$rc"
           fi
+
+      - name: Verify APK signatures against the release keystore (fail-closed)
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error title=ApksignerMissing::apksigner not found under $SDK_ROOT/build-tools"
+            exit 1
+          fi
+          EXPECTED="$(keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'a-f' 'A-F')"
+          if [ -z "$EXPECTED" ]; then
+            echo "::error title=KeystoreFingerprintFailed::could not read the signer SHA-256 from the release keystore"
+            exit 1
+          fi
+          shopt -s nullglob
+          APKS=(app/build/outputs/apk/release/*.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "::error title=NoReleaseApk::no release APKs found to verify"
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
+            # Non-zero exit (bad signature / wrong scheme) fails the step under `set -e`.
+            OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
+            echo "$OUT"
+            DIGEST="$(echo "$OUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest/{print $2; exit}' | tr -d ':' | tr 'a-f' 'A-F')"
+            if [ "$DIGEST" != "$EXPECTED" ]; then
+              echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer=$DIGEST expected=$EXPECTED (debug-signed or wrong keystore)"
+              exit 1
+            fi
+            echo "signature OK: $(basename "$apk") signer-sha256=$DIGEST"
+            echo "- \`$(basename "$apk")\` — signer SHA-256 \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Real Xray-core & sing-box UDP Interoperability
         if: ${{ inputs.vless_test }}
@@ -690,10 +728,8 @@ jobs:
           VNAME="${{ steps.meta.outputs.version_name }}"
           NSTAMP="${{ steps.fetch-native.outputs.native_stamp }}"
           SCOPE="${{ steps.meta.outputs.scope }}"
-          IS_PRERELEASE="${{ steps.release.outputs.is_prerelease }}"
           CREATE_FLAGS="${{ steps.release.outputs.create_flags }}"
           EDIT_FLAGS="${{ steps.release.outputs.edit_flags }}"
-          BADGE="${{ steps.release.outputs.badge }}"
           REASON="${{ steps.release.outputs.reason }}"
           CHANGELOG="$(cat /tmp/changelog.md)"
           if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
@@ -739,6 +775,14 @@ jobs:
           gh release create "$PINNED_TAG" dist-apks/* \
             --target "$GITHUB_SHA" --title "Pinned ${TITLE}" --notes "$NOTES" $CREATE_FLAGS
           echo "Pinned APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PINNED_TAG}" >> "$GITHUB_STEP_SUMMARY"
+
+          # `gh release edit` keeps the original publishedAt/target_commitish, so the Releases
+          # page shows users a stale date for the newest APK. Recreate the user-facing alias
+          # instead — same tag, so every link, badge and the in-app updater stay valid — and the
+          # displayed publish time, target commit and assets all match this build.
+          if [[ "$TAG" == "arena-latest" ]] && gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes || true
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             if [[ "$SCOPE" == "arm64-only" ]]; then

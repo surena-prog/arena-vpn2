@@ -149,6 +149,18 @@ android {
             signingConfig = if (releaseKs.storeFile != null) {
                 releaseKs
             } else {
+                // CI passes -PrequireReleaseSigning so a misconfigured secret can never ship a
+                // debug-signed "release"; local contributors keep the debug fallback but see it.
+                if (project.hasProperty("requireReleaseSigning")) {
+                    throw GradleException(
+                        "requireReleaseSigning is set but SIGNING_KEYSTORE_PATH was not provided — " +
+                            "refusing to debug-sign a release APK"
+                    )
+                }
+                logger.warn(
+                    "!!! Release APK is being signed with the DEBUG key (SIGNING_KEYSTORE_PATH unset) — " +
+                        "do not distribute this build."
+                )
                 signingConfigs.getByName("debug")
             }
             proguardFiles(
