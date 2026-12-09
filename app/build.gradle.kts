@@ -68,13 +68,19 @@ val buildTimeUtc = Instant.now().toString().take(16).replace('T', ' ') + " UTC"
 val nativeCoreStamp = (System.getenv("ARENA_NATIVE_STAMP")?.takeIf { it.isNotBlank() }
     ?: "boring-5.3.0")
     .replace("\\", "").replace("\"", "")
-// This is a public trust anchor, not a key carried by the manifest itself. Until the release
-// owner provisions the matching signing key in CI, the static-manifest fallback is rejected.
-val updateManifestPublicKeyHex = System.getenv("ARENA_UPDATE_PUBLIC_KEY_HEX").orEmpty().trim().also {
-    if (it.isNotEmpty() && !it.matches(Regex("[0-9a-fA-F]{64}"))) {
-        throw GradleException("ARENA_UPDATE_PUBLIC_KEY_HEX must be exactly 32-byte Ed25519 hex")
+// This is a public trust anchor, not a key carried by the manifest itself. The pinned fallback
+// keeps every build (local and CI) verifying arena-update.json against a known key even before
+// the repo variable is provisioned; rotation = change this literal together with the CI secret
+// ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64. An empty or malformed anchor is rejected fail-closed.
+val pinnedUpdateManifestPublicKeyHex =
+    "9854e0294730f992811321dd23237f6e67d3a9090eb7f56eee67f735139c2afd"
+val updateManifestPublicKeyHex = System.getenv("ARENA_UPDATE_PUBLIC_KEY_HEX").orEmpty().trim()
+    .ifEmpty { pinnedUpdateManifestPublicKeyHex }
+    .also {
+        if (!it.matches(Regex("[0-9a-fA-F]{64}"))) {
+            throw GradleException("ARENA_UPDATE_PUBLIC_KEY_HEX must be exactly 32-byte Ed25519 hex")
+        }
     }
-}
 
 android {
     namespace = "com.arena.vpn"

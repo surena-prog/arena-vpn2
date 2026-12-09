@@ -57,7 +57,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 25
       - name: Free disk space before restoring Rust cache
@@ -537,6 +537,7 @@ jobs:
               echo "::warning title=SigningCertExpiringSoon::release signing certificate expires on '$UNTIL' ($REMAIN_DAYS days left)"
             fi
             echo "signing certificate valid until: $UNTIL ($REMAIN_DAYS days left)"
+            echo "::notice title=SigningCertValid::release signer valid until $UNTIL ($REMAIN_DAYS days left)"
             echo "- Signing certificate valid until: \`$UNTIL\` ($REMAIN_DAYS days remaining)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning title=SigningCertValidityUnparsed::could not parse 'until:' from keytool output — expiry not verified this run"
@@ -655,7 +656,7 @@ jobs:
       - name: Preserve release mapping and ART diagnostics
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-verifier-diagnostics
           path: |
@@ -761,13 +762,17 @@ jobs:
           VNAME: ${{ steps.meta.outputs.version_name }}
           NSTAMP: ${{ steps.fetch-native.outputs.native_stamp }}
 
-      - name: Sign update manifest when release trust anchor is provisioned
+      - name: Sign update manifest (pinned build-time trust anchor)
         env:
           ARENA_UPDATE_PUBLIC_KEY_HEX: ${{ vars.ARENA_UPDATE_PUBLIC_KEY_HEX }}
           ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 }}
         run: |
-          if [[ -z "$ARENA_UPDATE_PUBLIC_KEY_HEX" || -z "$ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64" ]]; then
-            echo "::warning::Update manifest remains unsigned; app builds without the pinned key will reject this fallback. Provision matching ARENA_UPDATE_PUBLIC_KEY_HEX and ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 to enable it."
+          # The public anchor is pinned in app/build.gradle.kts (scripts/sign-update-manifest.py
+          # reads the same literal), so only the private-key secret is required here. Signing
+          # errors fail the job; a missing secret degrades to an unsigned manifest that the
+          # in-app updater rejects fail-closed (LN-13).
+          if [[ -z "$ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64" ]]; then
+            echo "::warning::arena-update.json left unsigned: secret ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 is not provisioned (in-app updater stays fail-closed). Provision it once to enable the signed manifest fallback."
           else
             python3 scripts/sign-update-manifest.py dist-apks/arena-update.json
           fi
@@ -886,7 +891,7 @@ jobs:
 
       - name: 📤 Upload arm64 APK Artifact (1-day retention)
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Android-Debug-APK
           path: dist-apks/Arena-arm64-v8a-release.apk
