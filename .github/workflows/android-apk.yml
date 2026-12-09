@@ -530,9 +530,14 @@ jobs:
             # 2>&1: some build-tools revisions print the cert block on stderr.
             OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk" 2>&1)"
             echo "$OUT"
-            DIGEST="$(printf '%s\n' "$OUT" | grep -im1 'SHA-256 digest' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            # Fingerprint from the APK's own v1 JAR signature via keytool — label-independent.
+            DIGEST="$( (keytool -printcert -jarfile "$apk" 2>/dev/null || true) | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            if [ -z "$DIGEST" ]; then
+              # Fallback: any exact 32-byte colon-hex in apksigner's own output.
+              DIGEST="$(printf '%s\n' "$OUT" | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            fi
             if [ -z "$DIGEST" ] || [ "$DIGEST" != "$EXPECTED" ]; then
-              echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer='$DIGEST' expected='$EXPECTED' — apksigner said: $(printf '%s' "$OUT" | head -c 400)"
+              echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer='$DIGEST' expected='$EXPECTED' — apksigner said: $(printf '%s' "$OUT" | tr '\n' ';' | head -c 400)"
               exit 1
             fi
             echo "signature OK: $(basename "$apk") signer-sha256=$DIGEST"
