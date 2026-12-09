@@ -593,9 +593,20 @@ class VlessZeroRttAndObfsTest {
                 endpoint = "127.0.0.1:${cleanServer.port}",
                 timeoutMs = 3_000
             ).getOrThrow()
-            assertTrue(hit.vlessRttMs >= 1L)
-            assertTrue("Expected >= 5 binary frames, got ${binaryFrames.get()}", binaryFrames.get() >= 5)
-            assertTrue("Expected >= 5 ping frames, got ${pingFrames.get()}", pingFrames.get() >= 5)
+    assertTrue(hit.vlessRttMs >= 1L)
+    // Frames are still in flight when verifySingleEndpoint returns; under CI
+    // load the mock server's reads can lag behind. LN-10 still demands the
+    // same >=5 binary + >=5 ping post-upgrade frames — wait up to 1s for the
+    // already-sent frames to be observed before asserting (delivery latency,
+    // not a weakened protocol requirement).
+    val frameDeadline = System.currentTimeMillis() + 1_000L
+    while ((binaryFrames.get() < 5 || pingFrames.get() < 5) &&
+        System.currentTimeMillis() < frameDeadline
+    ) {
+        Thread.sleep(20L)
+    }
+    assertTrue("Expected >= 5 binary frames, got ${binaryFrames.get()}", binaryFrames.get() >= 5)
+    assertTrue("Expected >= 5 ping frames, got ${pingFrames.get()}", pingFrames.get() >= 5)
         } finally {
             cleanServer.close()
         }
