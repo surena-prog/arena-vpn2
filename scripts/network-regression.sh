@@ -124,6 +124,10 @@ if [[ "$boot_ok" -ne 1 ]]; then
   echo "Timed out waiting for boot." >&2; tail -n 400 "$emulator_log" || true; exit 1
 fi
 record "emulator-ready" "PASS"
+# Animations cost CPU the consent dialog needs — disable them.
+adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+adb -s "$serial" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+adb -s "$serial" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- install + launch
 install_ok=0
@@ -243,7 +247,9 @@ tap_consent_dialog() {
   # other permission dialog must never eat the tap), and dismiss ANR dialogs
   # with Wait first (CI emulators ANR under load).
   [[ -f "$diag_dir/tap_helper.py" ]] || write_tap_helper
+  local _tap_i=0
   for _ in $(seq 1 40); do
+    _tap_i=$((_tap_i + 1))
     sh timeout 30 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     local tap
     tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
@@ -256,6 +262,16 @@ tap_consent_dialog() {
       # tap on the next iteration. Only a live tun ends the loop.
     fi
     if tun_up; then return 0; fi
+    # The permissioncontroller host is ANR-killed under CI load; every8th
+    # pass re-fires the trampoline so consent relaunches (singleTask +
+    # onNewIntent make this idempotent).
+    if (( _tap_i % 8 == 7 )); then
+      adb -s "$serial" shell am start --user 0 -n "$trampoline" \
+        -a com.arena.vpn.action.SURFACE_CONNECT >/dev/null 2>&1 || true
+      adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
+        -a com.arena.vpn.action.SURFACE_CONNECT >/dev/null 2>&1 || true
+      sleep 3
+    fi
     sleep 2
   done
   return 1

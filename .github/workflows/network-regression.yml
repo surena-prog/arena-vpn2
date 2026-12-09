@@ -79,7 +79,7 @@ jobs:
           avdmanager create avd --force -n arena-api35 \
             --package "system-images;android-35;google_apis;x86_64" \
             --device pixel_2
-          printf 'hw.cpu.ncore=4\nhw.ramSize=2048M\ndisk.dataPartition.size=4G\n' \
+          printf 'hw.cpu.ncore=4\nhw.ramSize=4096M\ndisk.dataPartition.size=4G\n' \
             >> "$ANDROID_AVD_HOME/arena-api35.avd/config.ini"
 
       - name: Boot emulator and run network regression
