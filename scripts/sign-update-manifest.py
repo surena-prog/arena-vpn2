@@ -26,6 +26,16 @@ def main() -> int:
         return 2
     manifest_path = Path(sys.argv[1])
     expected_hex = os.environ.get("ARENA_UPDATE_PUBLIC_KEY_HEX", "").strip()
+    if not expected_hex:
+        # Single source of truth: the pinned anchor in app/build.gradle.kts, used when the
+        # repo variable is not provisioned (the same literal every build embeds in BuildConfig).
+        import re
+
+        gradle = (Path(__file__).resolve().parents[1] / "app" / "build.gradle.kts").read_text(
+            encoding="utf-8"
+        )
+        m = re.search(r'pinnedUpdateManifestPublicKeyHex\s*=\s*"([0-9a-fA-F]{64})"', gradle)
+        expected_hex = m.group(1) if m else ""
     private_b64 = os.environ.get("ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64", "").strip()
     if len(expected_hex) != 64 or any(c not in "0123456789abcdefABCDEF" for c in expected_hex):
         raise SystemExit("ARENA_UPDATE_PUBLIC_KEY_HEX must be exactly 32-byte Ed25519 hex")

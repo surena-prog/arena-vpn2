@@ -1118,15 +1118,72 @@ class ResilienceAndLeakSuiteTest {
             releasePageUrl = "https://github.com/surena-prog/arena-vpn2/releases/tag/arena-latest",
             fallbackDownloadUrl = ""
         )
-        // The release workflow currently emits no detached signature. The manifest fallback must
-        // therefore fail closed rather than treating an unsigned download URL as trusted. GitHub
-        // API release parsing remains the normal path; the fallback becomes available once CI is
-        // configured with the matching build-time public pin and signing key.
+        // An unsigned manifest must fail closed rather than treating its download URL as
+        // trusted. GitHub API release parsing remains the normal path; the static fallback
+        // only activates for manifests signed with the CI-held key (positive path: the
+        // LN-13 signed-manifest test below).
         assertTrue(state.checkedOnce)
         assertFalse(state.updateAvailable)
         assertFalse(state.privateOrManualOnly)
         assertEquals(0, state.latestVersionCode)
         assertEquals("Update manifest is unsigned or has an invalid signature — ignored", state.statusEn)
+    }
+
+    @Test
+    fun `LN-13 positive path - Ed25519-signed arena manifest verifies and resolves an update`() {
+        // End-to-end contract of scripts/sign-update-manifest.py: an in-test Ed25519 keypair
+        // signs the exact pipe-delimited payload the CI signer emits, injected as
+        // ed25519_signature. Proves the positive path; BUG-2026-013 covers fail-closed negatives.
+        val pair = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val trustedHex = pair.public.encoded
+            .takeLast(32)
+            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        val versionCode = 29795900
+        val versionName = "1.0.0-r40"
+        val commit = "f3f8ebb"
+        val arm64 = "https://github.com/surena-prog/arena-vpn2/releases/download/arena-latest/Arena-arm64-v8a-release.apk"
+        val univ = ""
+        val arm64Api = ""
+        val univApi = ""
+        val page = "https://github.com/surena-prog/arena-vpn2/releases/tag/arena-latest"
+        val payload = listOf(
+            versionCode.toString(), versionName, commit, arm64, univ, arm64Api, univApi, page
+        ).joinToString("|")
+        val signer = java.security.Signature.getInstance("Ed25519")
+        signer.initSign(pair.private)
+        signer.update(payload.toByteArray(Charsets.UTF_8))
+        val sigB64 = java.util.Base64.getEncoder().encodeToString(signer.sign())
+        val manifestJson = """
+            {
+              "channel": "arena-latest",
+              "version_code": $versionCode,
+              "version_name": "$versionName",
+              "git_commit": "$commit",
+              "built_at_utc": "2026-12-09T03:00:00Z",
+              "native_core_stamp": "d58f9d568083-ndk27",
+              "apk_arm64_url": "$arm64",
+              "apk_universal_url": "",
+              "apk_arm64_api_url": "",
+              "apk_universal_api_url": "",
+              "release_page_url": "$page",
+              "ed25519_signature": "$sigB64",
+              "changelog": "### LN-13 signed"
+            }
+        """.trimIndent()
+        assertTrue(AppUpdateParser.verifyArenaManifestSignature(manifestJson, trustedHex))
+        val state = AppUpdateParser.parseArenaManifestUpdate(
+            body = manifestJson,
+            supportedAbis = listOf("arm64-v8a"),
+            currentVersionCode = 29795803,
+            currentCommit = "603e4be",
+            releasePageUrl = page,
+            fallbackDownloadUrl = ""
+        )
+        assertTrue(state.updateAvailable)
+        assertEquals(29795900, state.latestVersionCode)
+        // Any tamper with a signed field invalidates the detached signature.
+        val tampered = manifestJson.replace(versionName, "9.9.9-tampered")
+        assertFalse(AppUpdateParser.verifyArenaManifestSignature(tampered, trustedHex))
     }
 
     @Test

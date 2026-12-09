@@ -49,3 +49,6 @@ ui-studio/
 # outside Gradle in this sandbox. Never part of the project: 160+ MB of vendored binaries,
 # regenerable from a one-line npm/pip install, and it went in by accident once already.
 .arena-tools/
+
+# Local release-signing material (never committed)
+.secrets/
