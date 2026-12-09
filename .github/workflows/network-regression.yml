@@ -1,0 +1,104 @@
+name: "Network Regression (connect / kill / disconnect must never strand connectivity)"
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "gradlew"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "scripts/network-regression.sh"
+      - "scripts/android-emulator-*.sh"
+      - ".github/workflows/network-regression.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: network-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  network-regression:
+    name: Connect, kill, disconnect — connectivity must survive
+    # Same host constraint as android-emulator-smoke: hosted Linux has no /dev/kvm;
+    # Intel macOS runs the x86_64 guest on Hypervisor.framework.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17 with Gradle cache
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Assemble non-publishing x86_64 debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug -PallowMissingNativeLibs=true -PtargetAbis=x86_64 --stacktrace
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools emulator
+
+      - name: Install API 35 image and verify hardware acceleration
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          export PATH="$sdk_root/emulator:$sdk_root/platform-tools:$PATH"
+          echo "$sdk_root/emulator" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
+          test "$(uname -m)" = "x86_64"
+          hv_support="$(sysctl -n kern.hv_support 2>/dev/null || printf '0')"
+          if [ "$hv_support" != "1" ]; then
+            echo "::error::macOS Hypervisor.framework unavailable; refusing software-only emulator boot."
+            exit 1
+          fi
+          sdkmanager --install \
+            "platforms;android-35" \
+            "system-images;android-35;google_apis;x86_64"
+          emulator -accel-check
+          export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force -n arena-api35 \
+            --package "system-images;android-35;google_apis;x86_64" \
+            --device pixel_2
+          printf 'hw.cpu.ncore=4\nhw.ramSize=2048M\ndisk.dataPartition.size=4G\n' \
+            >> "$ANDROID_AVD_HOME/arena-api35.avd/config.ini"
+
+      - name: Boot emulator and run network regression
+        id: netreg
+        env:
+          ANDROID_SERIAL: emulator-5554
+        shell: bash
+        run: bash scripts/network-regression.sh
+
+      - name: Collect Android emulator diagnostics
+        if: always() && steps.netreg.outcome != 'success'
+        shell: bash
+        run: bash scripts/android-emulator-diagnostics.sh
+
+      - name: Upload network regression results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: network-regression-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/android-emulator-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

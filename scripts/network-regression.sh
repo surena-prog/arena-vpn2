@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Network-regression contract on a live emulator.
+#
+# The field complaint this exists for: "the app kills my modem / SIM data dies".
+# The contract, checked end-to-end with adb:
+#   1. baseline      — radio + DNS healthy BEFORE the app touches anything
+#   2. connect       — headless VPN connect (SURFACE_CONNECT trampoline + consent tap)
+#   3. through-tunnel— DNS + TCP must pass while the TUN is installed
+#   4. force-stop    — killing the app MUST tear the TUN down and RESTORE connectivity
+#   5. disconnect    — clean ACTION_DISCONNECT leaves no tun interface and system DNS back
+#
+# Every check is recorded as PASS/FAIL; any FAIL fails the job.
+set -Eeuo pipefail
+
+serial="${ANDROID_SERIAL:-emulator-5554}"
+diag_dir="${RUNNER_TEMP:-/tmp}/android-emulator-diagnostics"
+mkdir -p "$diag_dir"
+results="$diag_dir/network-regression-results.txt"
+emulator_log="$diag_dir/emulator-netreg.log"
+: > "$results"
+emulator_pid=""
+failures=0
+
+pkg="com.arena.vpn.debug"
+main_activity="$pkg/com.arena.vpn.MainActivity"
+trampoline="$pkg/com.arena.vpn.ui.VpnPermissionLaunchActivity"
+service="$pkg/com.arena.vpn.service.ArenaVpnService"
+
+record() {
+  printf '%s\t%s\n' "$1" "$2" | tee -a "$results"
+  if [[ "$2" == FAIL* ]]; then
+    failures=$((failures + 1))
+  fi
+}
+
+sh() { adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
+
+collect_state() {
+  set +e
+  {
+    echo "=== time ==="; date -u
+    echo "=== adb devices ==="; adb devices -l
+    echo "=== ip link ==="; sh ip link
+    echo "=== ip route ==="; sh ip route
+    echo "=== connectivity ==="; sh dumpsys connectivity
+  } > "$diag_dir/netreg-final-state.txt" 2>&1
+  sh logcat -b all -d -t 5000 > "$diag_dir/netreg-logcat.txt" 2>&1
+  set -e
+}
+
+cleanup() {
+  local exit_code=$?
+  if [[ "$exit_code" -ne 0 || "$failures" -gt 0 ]]; then
+    collect_state || true
+  fi
+  if [[ -n "$emulator_pid" ]] && kill -0 "$emulator_pid" 2>/dev/null; then
+    adb -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+  fi
+  exit "$exit_code"
+}
+trap cleanup EXIT
+
+# ---------------------------------------------------------------- guards + boot
+if [[ "$(uname -m)" != "x86_64" ]]; then
+  echo "Expected Intel x86_64 runner, got $(uname -m)" >&2; exit 1
+fi
+hv_support="$(sysctl -n kern.hv_support 2>/dev/null || printf '0')"
+if [[ "$hv_support" != "1" ]]; then
+  echo "Hypervisor.framework unavailable; refusing software-only boot." >&2; exit 1
+fi
+
+adb start-server
+emulator -port 5554 -avd arena-api35 \
+  -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+  -no-snapshot -camera-back none -accel on > "$emulator_log" 2>&1 &
+emulator_pid=$!
+
+boot_ok=0
+for attempt in $(seq 1 180); do
+  if ! kill -0 "$emulator_pid" 2>/dev/null; then
+    echo "Emulator exited before adb ready." >&2; tail -n 250 "$emulator_log" || true; exit 1
+  fi
+  device_state="$(adb devices | awk -v s="$serial" '$1 == s {print $2}')"
+  if [[ "$device_state" == "device" ]]; then
+    boot_completed="$(sh getprop sys.boot_completed || true)"
+    if [[ "$boot_completed" == "1" ]]; then boot_ok=1; break; fi
+  fi
+  if grep -Eqi 'HVF error|failed to initialize HVF|KVM.*not available' "$emulator_log"; then
+    echo "Emulator acceleration failure." >&2; tail -n 250 "$emulator_log" || true; exit 1
+  fi
+  if (( attempt % 12 == 0 )); then
+    echo "Boot wait ${attempt}/180; ADB state=${device_state:-not-listed}"
+  fi
+  sleep 5
+done
+if [[ "$boot_ok" -ne 1 ]]; then
+  echo "Timed out waiting for boot." >&2; tail -n 400 "$emulator_log" || true; exit 1
+fi
+record "emulator-ready" "PASS"
+
+# ---------------------------------------------------------------- install + launch
+if adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" > "$diag_dir/netreg-install.txt" 2>&1; then
+  record "install-debug-apk" "PASS"
+else
+  cat "$diag_dir/netreg-install.txt" >&2
+  record "install-debug-apk" "FAIL"; exit 1
+fi
+
+adb logcat -c
+adb shell am start -W -n "$main_activity" > "$diag_dir/netreg-activity.txt" 2>&1 || true
+sleep 3
+record "launch-main-activity" "$(adb devices | grep -q "$serial" && echo PASS || echo FAIL)"
+
+# ---------------------------------------------------------------- helpers
+ping_ok() { sh ping -c 2 -W 3 8.8.8.8 >/dev/null 2>&1; }
+dns_ok()  { sh nslookup github.com >/dev/null 2>&1; }
+tcp_ok()  { sh toybox nc -w 5 1.1.1.1 443 </dev/null >/dev/null 2>&1; }
+tun_up()  { sh ip link show 2>/dev/null | grep -qE 'tun[0-9]+'; }
+tun_down() { ! tun_up; }
+
+wait_for() { # wait_for <seconds> <fn>
+  local deadline=$(( $(date +%s) + $1 ))
+  while (( $(date +%s) < deadline )); do
+    if "$2"; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+tap_consent_dialog() {
+  # One-time system VPN consent (permissioncontroller). Tap the positive button
+  # by resource-id (android:id/button1), fall back to ALLOW/Allow/OK text.
+  for _ in $(seq 1 20); do
+    sh uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    local tap
+    tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+m = (re.search(r"<node[^>]*resource-id=\"android:id/button1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", xml)
+     or re.search(r"<node[^>]*text=\"(ALLOW|Allow|OK|Continue)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", xml, re.I))
+if m:
+    g = m.groups()
+    x1, y1, x2, y2 = (int(v) for v in g[-4:])
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+' 2>/dev/null || true)"
+    if [[ -n "$tap" ]]; then
+      # shellcheck disable=SC2086
+      sh input tap $tap >/dev/null 2>&1 || true
+      sleep 2
+      return 0
+    fi
+    # dialog may have been granted already
+    if tun_up; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+connect_headless() {
+  adb -s "$serial" shell am start -n "$trampoline" -a com.arena.vpn.action.SURFACE_CONNECT \
+    > "$diag_dir/netreg-connect.txt" 2>&1 || true
+  sleep 3
+  if ! tun_up; then
+    tap_consent_dialog || true
+  fi
+  wait_for 90 tun_up
+}
+
+# ---------------------------------------------------------------- 1. baseline
+if ping_ok; then record "baseline-ping" "PASS"; else record "baseline-ping" "FAIL"; exit 1; fi
+if dns_ok;  then record "baseline-dns"  "PASS"; else record "baseline-dns"  "FAIL"; exit 1; fi
+if sh dumpsys connectivity | grep -q "VALIDATED"; then
+  record "baseline-network-validated" "PASS"
+else
+  record "baseline-network-validated" "FAIL"; exit 1
+fi
+
+# ---------------------------------------------------------------- 2. connect
+if connect_headless; then
+  record "vpn-connect" "PASS"
+else
+  record "vpn-connect" "FAIL (tun never appeared within 90s)"
+  sh ip link > "$diag_dir/netreg-ip-link.txt" 2>&1 || true
+  exit 1
+fi
+
+# ---------------------------------------------------------------- 3. through-tunnel
+if dns_ok; then record "through-tunnel-dns" "PASS"; else record "through-tunnel-dns" "FAIL"; fi
+if tcp_ok; then record "through-tunnel-tcp" "PASS"; else record "through-tunnel-tcp" "FAIL"; fi
+
+# ---------------------------------------------------------------- 4. force-stop = THE contract
+adb shell am force-stop "$pkg"
+if wait_for 25 tun_down; then
+  record "force-stop-tun-removed" "PASS"
+else
+  record "force-stop-tun-removed" "FAIL (TUN still installed after force-stop — traffic stranded)"
+fi
+if wait_for 30 ping_ok; then
+  record "force-stop-connectivity-restored" "PASS"
+else
+  record "force-stop-connectivity-restored" "FAIL (mobile/baseline data did NOT return after app died)"
+fi
+if dns_ok; then record "force-stop-dns-restored" "PASS"; else record "force-stop-dns-restored" "FAIL"; fi
+
+# ---------------------------------------------------------------- 5. reconnect + clean disconnect
+adb shell am start -W -n "$main_activity" > /dev/null 2>&1 || true
+sleep 3
+if connect_headless; then
+  record "reconnect-after-force-stop" "PASS"
+else
+  record "reconnect-after-force-stop" "FAIL"
+fi
+
+adb -s "$serial" shell am start-foreground-service -n "$service" -a com.arena.vpn.action.DISCONNECT \
+  > "$diag_dir/netreg-disconnect.txt" 2>&1 || true
+if wait_for 30 tun_down; then
+  record "disconnect-tun-removed" "PASS"
+else
+  record "disconnect-tun-removed" "FAIL"
+fi
+if wait_for 30 ping_ok; then
+  record "disconnect-connectivity-ok" "PASS"
+else
+  record "disconnect-connectivity-ok" "FAIL"
+fi
+if dns_ok; then record "disconnect-dns-ok" "PASS"; else record "disconnect-dns-ok" "FAIL"; fi
+
+# ---------------------------------------------------------------- 6. no fatal errors during the run
+if sh logcat -d -t 4000 | grep -qE 'FATAL EXCEPTION|UnsatisfiedLinkError.*com\.arena\.vpn'; then
+  record "no-fatal-errors" "FAIL"
+else
+  record "no-fatal-errors" "PASS"
+fi
+
+echo "network-regression: $failures failure(s). Results: $results"
+if [[ "$failures" -gt 0 ]]; then
+  cat "$results" >&2
+  exit 1
+fi
+exit 0
