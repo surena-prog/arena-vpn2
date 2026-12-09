@@ -1818,7 +1818,16 @@ class ShroudlySuiteTest {
     @Test
     fun dns0x20AnswerMustEchoTheCase() {
         val q = ShroudlyDnsWire.buildQuery("discord.com", 1, 0x1111)
-        val r = requireNotNull(ShroudlyDnsWire.randomizeQnameCase(q))
+        // Single-draw flake: if the randomizer happens to keep every letter's
+        // original case (p = 2^-11 for "discord.com"), the exact-case negative
+        // assertion below would see an identical case and fail. Retry until the
+        // case actually differs — after64 draws the miss probability is ~2^-704.
+        var r = requireNotNull(ShroudlyDnsWire.randomizeQnameCase(q))
+        var guard = 0
+        while (r.contentEquals(q) && guard++ < 64) {
+            r = requireNotNull(ShroudlyDnsWire.randomizeQnameCase(q))
+        }
+        assertFalse("randomizeQnameCase never changed the case", r.contentEquals(q))
 
         val exact = r.copyOf()
         exact[2] = 0x81.toByte()          // QR + RD: a plain successful answer
