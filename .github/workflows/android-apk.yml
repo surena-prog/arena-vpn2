@@ -15,6 +15,12 @@ on:
       - "docs/**"
       - "roadmap/**"
       - "**/*.md"
+      # Network-regression iterations only touch these — the APK and its
+      # signing are unchanged, so the10-21min build must not re-run.
+      - "scripts/network-regression.sh"
+      - "scripts/android-emulator-*.sh"
+      - ".github/workflows/network-regression.yml"
+      - ".github/workflows/android-emulator-smoke.yml"
   workflow_dispatch:
     inputs:
       crash_candidate:
