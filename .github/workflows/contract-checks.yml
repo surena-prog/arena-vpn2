@@ -45,7 +45,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Python version
         run: python3 --version
@@ -68,9 +68,14 @@ jobs:
         continue-on-error: true
         run: python3 scripts/verify-contracts.py --only docs
 
+      # Fail-closed: every `run:` block in every workflow, shellchecked after
+      # GitHub expressions are scrubbed to unique shell variables.
+      - name: "Workflow shell lint (shellcheck on all run blocks)"
+        run: python3 scripts/shellcheck-workflows.py
+
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: contract-checks-${{ github.sha }}
           path: /tmp/contracts.log

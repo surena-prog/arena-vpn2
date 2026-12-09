@@ -2,7 +2,6 @@ name: "2 • Fast APK Build & Release"
 permissions:
   contents: write
   actions: write
-  pull-requests: write
   issues: write
 
 on:
@@ -58,7 +57,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 25
       - name: Free disk space before restoring Rust cache
@@ -512,12 +511,36 @@ jobs:
             echo "::error title=ApksignerMissing::apksigner not found under $SDK_ROOT/build-tools"
             exit 1
           fi
-          # Tolerant extraction: scan for an exact 32-byte colon-hex fingerprint instead of
-          # depending on one label/spacing variant of keytool or apksigner output.
-          EXPECTED="$( (keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null || true) | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true )"
+          # One keytool pass feeds both the expected fingerprint and the certificate
+          # validity window. Play Protect rejects APKs whose signer certificate is
+          # expired — and apksigner's cryptographic verify does NOT check expiry —
+          # so this gate checks it explicitly, fail-closed.
+          KT="$(LC_ALL=C keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null || true)"
+          EXPECTED="$(printf '%s\n' "$KT" | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
           if [ -z "$EXPECTED" ]; then
             echo "::error title=KeystoreFingerprintFailed::could not read the signer SHA-256 from the release keystore"
             exit 1
+          fi
+          UNTIL="$(printf '%s\n' "$KT" | grep -im1 'until:' | sed -E 's/.*until:[[:space:]]*//' || true)"
+          UNTIL_EPOCH=""
+          if [ -n "$UNTIL" ]; then
+            UNTIL_EPOCH="$(date -d "$UNTIL" +%s 2>/dev/null || true)"
+          fi
+          NOW_EPOCH="$(date +%s)"
+          if [ -n "$UNTIL_EPOCH" ]; then
+            REMAIN_DAYS=$(( (UNTIL_EPOCH - NOW_EPOCH) / 86400 ))
+            if [ "$UNTIL_EPOCH" -lt "$NOW_EPOCH" ]; then
+              echo "::error title=SigningCertExpired::release signing certificate expired on '$UNTIL' — Play Protect blocks APKs with expired signer certificates; rotate the keystore (v3 key rotation) before the next release."
+              exit 1
+            fi
+            if [ "$REMAIN_DAYS" -lt 90 ]; then
+              echo "::warning title=SigningCertExpiringSoon::release signing certificate expires on '$UNTIL' ($REMAIN_DAYS days left)"
+            fi
+            echo "signing certificate valid until: $UNTIL ($REMAIN_DAYS days left)"
+            echo "::notice title=SigningCertValid::release signer valid until $UNTIL ($REMAIN_DAYS days left)"
+            echo "- Signing certificate valid until: \`$UNTIL\` ($REMAIN_DAYS days remaining)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=SigningCertValidityUnparsed::could not parse 'until:' from keytool output — expiry not verified this run"
           fi
           shopt -s nullglob
           APKS=(app/build/outputs/apk/release/*.apk)
@@ -540,8 +563,31 @@ jobs:
               echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer='$DIGEST' expected='$EXPECTED' — apksigner said: $(printf '%s' "$OUT" | tr '\n' ';' | head -c 400)"
               exit 1
             fi
-            echo "signature OK: $(basename "$apk") signer-sha256=$DIGEST"
-            echo "- \`$(basename "$apk")\` — signer SHA-256 \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+            # Manifest trust signals: a release APK must not be debuggable or testOnly —
+            # both are classic Play Protect "unsafe sideload" heuristics.
+            AAPT="$(find "$SDK_ROOT/build-tools" -name aapt -type f 2>/dev/null | sort -V | tail -1 || true)"
+            if [ -n "$AAPT" ] && [ -x "$AAPT" ]; then
+              MANIFEST="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml 2>/dev/null || true)"
+              if printf '%s' "$MANIFEST" | grep -q 'debuggable="true"'; then
+                echo "::error title=ReleaseApkDebuggable::$(basename "$apk") has android:debuggable=true — Play Protect flags debuggable sideloads"
+                exit 1
+              fi
+              if printf '%s' "$MANIFEST" | grep -qi 'testOnly="true"'; then
+                echo "::error title=ReleaseApkTestOnly::$(basename "$apk") is marked testOnly=true"
+                exit 1
+              fi
+            else
+              echo "::warning title=AaptMissing::aapt not found under build-tools — debuggable/testOnly manifest check skipped"
+            fi
+            # Scheme evidence (soft): apksigner's exit 0 already proved the signature and
+            # gradle enables v1+v2+v3 explicitly; record what the output actually shows.
+            SCHEMES="$(printf '%s\n' "$OUT" | grep -ioE 'Signature Scheme v[0-9]+|Verified using v[0-9]+ scheme[^[:cntrl:]]*' | sort -u | tr '\n' ';' || true)"
+            if [ -z "$SCHEMES" ]; then
+              echo "::warning title=SchemeEvidenceMissing::$(basename "$apk"): apksigner output carried no scheme lines — full dump in step summary"
+            fi
+            echo "signature OK: $(basename "$apk") signer-sha256=$DIGEST schemes=${SCHEMES:-unknown}"
+            echo "- \`$(basename "$apk")\` — signer SHA-256 \`$DIGEST\` · schemes \`${SCHEMES:-unknown}\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "  apksigner: \`$(printf '%s' "$OUT" | tr '\n' ';' | head -c 300)\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
       - name: Real Xray-core & sing-box UDP Interoperability
@@ -610,7 +656,7 @@ jobs:
       - name: Preserve release mapping and ART diagnostics
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-verifier-diagnostics
           path: |
@@ -716,13 +762,17 @@ jobs:
           VNAME: ${{ steps.meta.outputs.version_name }}
           NSTAMP: ${{ steps.fetch-native.outputs.native_stamp }}
 
-      - name: Sign update manifest when release trust anchor is provisioned
+      - name: Sign update manifest (pinned build-time trust anchor)
         env:
           ARENA_UPDATE_PUBLIC_KEY_HEX: ${{ vars.ARENA_UPDATE_PUBLIC_KEY_HEX }}
           ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 }}
         run: |
-          if [[ -z "$ARENA_UPDATE_PUBLIC_KEY_HEX" || -z "$ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64" ]]; then
-            echo "::warning::Update manifest remains unsigned; app builds without the pinned key will reject this fallback. Provision matching ARENA_UPDATE_PUBLIC_KEY_HEX and ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 to enable it."
+          # The public anchor is pinned in app/build.gradle.kts (scripts/sign-update-manifest.py
+          # reads the same literal), so only the private-key secret is required here. Signing
+          # errors fail the job; a missing secret degrades to an unsigned manifest that the
+          # in-app updater rejects fail-closed (LN-13).
+          if [[ -z "$ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64" ]]; then
+            echo "::warning::arena-update.json left unsigned: secret ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64 is not provisioned (in-app updater stays fail-closed). Provision it once to enable the signed manifest fallback."
           else
             python3 scripts/sign-update-manifest.py dist-apks/arena-update.json
           fi
@@ -841,7 +891,7 @@ jobs:
 
       - name: 📤 Upload arm64 APK Artifact (1-day retention)
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Android-Debug-APK
           path: dist-apks/Arena-arm64-v8a-release.apk
