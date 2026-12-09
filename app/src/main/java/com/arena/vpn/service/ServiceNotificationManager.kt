@@ -30,12 +30,23 @@ object ServiceNotificationManager {
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            // Localized + engine-agnostic: the channel name is user-visible in
+            // system settings, and the tunnel may run Aether/Shroudly/Geph/Vless —
+            // never promise one engine in system copy (UI↔backend consistency).
+            val isFa = runCatching {
+                com.arena.vpn.data.ArenaRepository
+                    .loadStore(context).settings.language == AppLanguage.PERSIAN
+            }.getOrDefault(false)
             val channel = NotificationChannel(
                 CHANNEL_VPN_STATUS,
-                "Arena Tunnel Status",
+                if (isFa) "وضعیت تونل Arena" else "Arena Tunnel Status",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Persistent status and quick controls for the active Aether tunnel"
+                description = if (isFa) {
+                    "وضعیت پایدار و کنترل‌های سریع تونل VPN فعال"
+                } else {
+                    "Persistent status and quick controls for the active VPN tunnel"
+                }
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
