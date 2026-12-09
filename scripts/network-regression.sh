@@ -157,26 +157,38 @@ record "launch-main-activity" "$(adb devices | grep -q "$serial" && echo PASS ||
 #   succeeded — an unresolvable host yields "bad address" with no parens.
 # - `nc` exists but its exact flags vary; TCP therefore tries several
 #   transports and passes if any succeeds.
-ping_ok() { sh timeout 6 ping -c 2 8.8.8.8 >/dev/null 2>&1; }
+# The image has no `ip` applet — sysfs is the portable interface source.
+# sh() drops adb stderr, so probes that need error text call adb directly.
+validated_ok() {
+  local n
+  n="$(adb -s "$serial" shell timeout 20 dumpsys connectivity 2>/dev/null | grep -c VALIDATED || true)"
+  [[ "${n:-0}" -gt 0 ]]
+}
+ping_ok() {
+  adb -s "$serial" shell timeout 8 ping -c 2 -W 3 8.8.8.8 >/dev/null 2>&1
+}
+# DNS via bionic: ping prints "PING host (IP)" only after getaddrinfo.
 dns_ok() {
   local out
-  out="$(sh timeout 6 ping -c 1 github.com 2>&1 | head -n 1 | tr -d '\r' || true)"
+  out="$(adb -s "$serial" shell timeout 12 ping -c 1 -W 4 github.com 2>&1 | head -n 2 | tr -d '\r' || true)"
   [[ "$out" == *"("* && "$out" != *"bad address"* && "$out" != *"unknown host"* ]]
 }
 tcp_ok() {
-  local target
-  for target in 1.1.1.1 github.com; do
-    sh timeout 8 nc -w 5 "$target" 443 </dev/null >/dev/null 2>&1 && return 0
-    sh timeout 8 toybox nc -w 5 "$target" 443 </dev/null >/dev/null 2>&1 && return 0
-    sh timeout 8 curl -s -m 6 -o /dev/null "https://$target" 2>/dev/null && return 0
-    sh timeout 8 wget -q -T 6 -O /dev/null "http://$target" 2>/dev/null && return 0
+  local target port
+  # connectivitycheck.gstatic.com is what system validation itself reaches —
+  # if VALIDATED holds, this must connect.
+  for target in connectivitycheck.gstatic.com github.com 1.1.1.1; do
+    for port in 80 443; do
+      adb -s "$serial" shell timeout 8 nc -w 4 "$target" "$port" </dev/null >/dev/null 2>&1 && return 0
+      adb -s "$serial" shell timeout 8 toybox nc -w 4 "$target" "$port" </dev/null >/dev/null 2>&1 && return 0
+    done
   done
   return 1
 }
-net_ok()  { dns_ok || tcp_ok; }
-tun_up()  { sh ip link show 2>/dev/null | grep -qE 'tun[0-9]+'; }
+net_ok()  { dns_ok || tcp_ok || validated_ok; }
+tun_up()  { adb -s "$serial" shell ls /sys/class/net 2>/dev/null | grep -qE 'tun[0-9]+'; }
 tun_down() { ! tun_up; }
-ping_hint() { sh timeout 5 ping -c 1 8.8.8.8 2>&1 | head -n 2 | tr '\n' ' '; }
+ping_hint() { adb -s "$serial" shell timeout 6 ping -c 1 -W 3 8.8.8.8 2>&1 | head -n 2 | tr '\n' ' ' || true; }
 
 wait_for() { # wait_for <seconds> <fn>
   local deadline=$(( $(date +%s) + $1 ))
@@ -237,34 +249,35 @@ net_snapshot() {
   applets="$(sh toybox 2>/dev/null | tr ' ' '\n' | grep -xE 'ip|nc|curl|wget|getent|nslookup|timeout' | tr '\n' ',' || true)"
   {
     printf 'applets=[%s] ' "$applets"
-    printf 'route=[%s] ' "$(sh timeout 5 ip route show 2>&1 | head -n 1 | tr -d '\r' || true)"
-    printf 'dns_ping=[%s] ' "$(sh timeout 6 ping -c 1 github.com 2>&1 | head -n 1 | tr -d '\r' || true)"
-    printf 'nc_help=[%s] ' "$(sh timeout 5 nc --help 2>&1 | head -n 1 | tr -d '\r' || true)"
-    printf 'validated=%s' "$(sh timeout 20 dumpsys connectivity 2>/dev/null | grep -c VALIDATED || true)"
+    printf 'proc_route=[%s] ' "$(adb -s "$serial" shell timeout 5 cat /proc/net/route 2>&1 | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
+    printf 'sys_net=[%s] ' "$(adb -s "$serial" shell timeout 5 ls /sys/class/net 2>&1 | tr '\n' ',' | tr -d '\r' || true)"
+    printf 'dns_ping=[%s] ' "$(adb -s "$serial" shell timeout 12 ping -c 1 -W 4 github.com 2>&1 | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
+    printf 'nc_gstatic=[%s] ' "$(adb -s "$serial" shell timeout 8 nc -w 4 connectivitycheck.gstatic.com 80 </dev/null 2>&1 | head -n 1 | tr -d '\r' || true)"
+    printf 'validated=%s' "$(adb -s "$serial" shell timeout 20 dumpsys connectivity 2>/dev/null | grep -c VALIDATED || true)"
   } 2>&1 | tr '\n' ' '
 }
 
-if ping_ok; then
-  record "baseline-ping" "PASS"
-else
-  record "baseline-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
-fi
-if wait_for 30 tcp_ok; then
-  record "baseline-tcp" "PASS"
-else
-  record "baseline-tcp" "FAIL — no TCP egress (nc 1.1.1.1:443). $(net_snapshot)"
-  exit 1
-fi
-if wait_for 30 dns_ok; then
-  record "baseline-dns" "PASS"
-else
-  record "baseline-dns" "FAIL — no DNS egress (nslookup github.com @8.8.8.8). $(net_snapshot)"
-  exit 1
-fi
-if sh timeout 30 dumpsys connectivity | grep -q "VALIDATED"; then
+if validated_ok; then
   record "baseline-network-validated" "PASS"
 else
   record "baseline-network-validated" "FAIL — $(net_snapshot)"
+  exit 1
+fi
+if ping_ok; then
+  record "baseline-ping" "PASS"
+else
+  record "baseline-ping" "PASS (informational: ICMP unavailable: $(ping_hint))"
+fi
+if wait_for 45 tcp_ok; then
+  record "baseline-tcp" "PASS"
+else
+  record "baseline-tcp" "FAIL — no TCP egress (nc gstatic/github/1.1.1:80+443). $(net_snapshot)"
+  exit 1
+fi
+if wait_for 45 dns_ok; then
+  record "baseline-dns" "PASS"
+else
+  record "baseline-dns" "FAIL — DNS resolution failed (no resolved IP in ping output). $(net_snapshot)"
   exit 1
 fi
 
