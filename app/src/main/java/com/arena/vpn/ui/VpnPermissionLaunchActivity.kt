@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.arena.vpn.data.ArenaRepository
@@ -26,9 +27,28 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
     private var requestedEngineMode: CoreEngineMode? = null
     private var requestedIsReconnect: Boolean = false
 
+    private var consentRetries = 0
+
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        Log.i(TAG, "consent result code=${result.resultCode} retry=$consentRetries")
+        if (result.resultCode == Activity.RESULT_CANCELED &&
+            storeNeedsConsent() && consentRetries < 3
+        ) {
+            // permissioncontroller can be ANR-killed under CI load and the
+            // consent returns CANCELED instantly — retry while we are still
+            // the top activity instead of silently giving up.
+            consentRetries++
+            Log.i(TAG, "consent canceled but still needed — retry #$consentRetries")
+            val retryPrep = VpnService.prepare(this)
+            if (retryPrep == null) {
+                finishQuietly()
+                return@registerForActivityResult
+            }
+            vpnConsentLauncher.launch(retryPrep)
+            return@registerForActivityResult
+        }
         if (result.resultCode == Activity.RESULT_OK) {
             if (requestedIsReconnect) {
                 ArenaIpc.triggerReconnect(this, requestedProfileId, requestedEngineMode)
@@ -125,6 +145,12 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
         return explicitProfile to explicitEngine
     }
 
+    private fun storeNeedsConsent(): Boolean {
+        val store = ArenaRepository.loadStore(this)
+        return store.settings.vpnMode == VpnRunMode.TUN_VPN &&
+            VpnService.prepare(this) != null
+    }
+
     private fun connectOrRequestConsent(
         profileId: String?,
         engineMode: CoreEngineMode?,
@@ -140,6 +166,10 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
         } else {
             null
         }
+        Log.i(
+            TAG,
+            "connect flow vpnMode=${store.settings.vpnMode} needsConsent=${prep != null} reconnect=$isReconnect"
+        )
 
         if (prep != null) {
             vpnConsentLauncher.launch(prep)
@@ -158,5 +188,9 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
+    }
+
+    companion object {
+        private const val TAG = "VpnPermissionLaunch"
     }
 }
