@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.widget.RemoteViews
 import com.arena.vpn.R
 import com.arena.vpn.data.ArenaRepository
+import com.arena.vpn.i18n.stringsFor
 import com.arena.vpn.model.TunnelPhase
 import com.arena.vpn.service.ArenaIpc
 import com.arena.vpn.ui.VpnPermissionLaunchActivity
@@ -55,11 +56,14 @@ class ArenaCompactWidgetProvider : AppWidgetProvider() {
         private fun renderWidget(context: Context, mgr: AppWidgetManager, widgetId: Int) {
             val runtime = ArenaRepository.loadRuntime(context)
             val views = RemoteViews(context.packageName, R.layout.widget_arena_compact)
+            // Badge copy follows the app language like every other surface
+            // (i18n/Strings.kt) — no more hardcoded ON/OFF.
+            val strings = stringsFor(ArenaRepository.loadStore(context).settings.language)
 
             when {
                 runtime.phase == TunnelPhase.CONNECTED -> {
                     views.setInt(R.id.widget_compact_orb, "setBackgroundResource", R.drawable.bg_widget_orb_active)
-                    val label = runtime.exitCountry.ifBlank { "ON" }
+                    val label = runtime.exitCountry.ifBlank { strings.badgeOn }
                     views.setTextViewText(R.id.widget_compact_label, label)
                 }
                 runtime.phase.isConnectingPhase -> {
@@ -68,7 +72,7 @@ class ArenaCompactWidgetProvider : AppWidgetProvider() {
                 }
                 else -> {
                     views.setInt(R.id.widget_compact_orb, "setBackgroundResource", R.drawable.bg_widget_orb_idle)
-                    views.setTextViewText(R.id.widget_compact_label, "OFF")
+                    views.setTextViewText(R.id.widget_compact_label, strings.badgeOff)
                 }
             }
 
