@@ -48,6 +48,9 @@ sh() { adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
 on_err() {
   local rc=$? line=$1
   set +e
+  # Inside $( ) the inherited trap would emit nested annotations into the
+  # very string being built — skip; the parent sees the non-zero status anyway.
+  if (( BASH_SUBSHELL > 0 )); then return 0; fi
   echo "::error title=NetRegCrash::unexpected exit=$rc at script line $line"
   if [[ -f "$results" ]]; then
     while IFS=$'\t' read -r name res; do
@@ -137,10 +140,29 @@ record "launch-main-activity" "$(adb devices | grep -q "$serial" && echo PASS ||
 # ---------------------------------------------------------------- helpers
 # ICMP is informational only: some CI/NAT paths drop echo replies, and that
 # says nothing about app connectivity. DNS + TCP are the decisive checks.
+#
+# Probe design learned the hard way on the API-35 google_apis image:
+# - there is NO `nslookup` applet (exit 127), so DNS is tested through
+#   bionic's resolver: ping prints "PING host (IP)" only after getaddrinfo
+#   succeeded — an unresolvable host yields "bad address" with no parens.
+# - `nc` exists but its exact flags vary; TCP therefore tries several
+#   transports and passes if any succeeds.
 ping_ok() { sh timeout 6 ping -c 2 8.8.8.8 >/dev/null 2>&1; }
-# toybox nslookup on Android has no default resolver — always pass one.
-dns_ok()  { sh timeout 10 nslookup github.com 8.8.8.8 >/dev/null 2>&1; }
-tcp_ok()  { sh toybox nc -w 5 1.1.1.1 443 </dev/null >/dev/null 2>&1; }
+dns_ok() {
+  local out
+  out="$(sh timeout 6 ping -c 1 github.com 2>&1 | head -n 1 | tr -d '\r' || true)"
+  [[ "$out" == *"("* && "$out" != *"bad address"* && "$out" != *"unknown host"* ]]
+}
+tcp_ok() {
+  local target
+  for target in 1.1.1.1 github.com; do
+    sh timeout 8 nc -w 5 "$target" 443 </dev/null >/dev/null 2>&1 && return 0
+    sh timeout 8 toybox nc -w 5 "$target" 443 </dev/null >/dev/null 2>&1 && return 0
+    sh timeout 8 curl -s -m 6 -o /dev/null "https://$target" 2>/dev/null && return 0
+    sh timeout 8 wget -q -T 6 -O /dev/null "http://$target" 2>/dev/null && return 0
+  done
+  return 1
+}
 net_ok()  { dns_ok || tcp_ok; }
 tun_up()  { sh ip link show 2>/dev/null | grep -qE 'tun[0-9]+'; }
 tun_down() { ! tun_up; }
@@ -201,14 +223,13 @@ echo "::notice title=NetRegPhase::phase=baseline"
 # Every baseline failure carries a one-line network snapshot so the annotation
 # alone explains WHY (route, resolvers, raw nslookup output, applet presence).
 net_snapshot() {
+  local applets
+  applets="$(sh toybox 2>/dev/null | tr ' ' '\n' | grep -xE 'ip|nc|curl|wget|getent|nslookup|timeout' | tr '\n' ',' || true)"
   {
-    printf 'route=[%s] ' "$(sh ip route 2>/dev/null | head -n 1)"
-    printf 'applets=[nslookup:%s nc:%s] ' \
-      "$(sh toybox 2>/dev/null | grep -cw nslookup || true)" \
-      "$(sh toybox 2>/dev/null | grep -cw nc || true)"
-    printf 'dhcp_dns=[%s] ' "$(sh getprop 2>/dev/null | grep -E 'dhcp\.dnsserver|net\.dns' | tr '\n' ',' | head -c 120)"
-    printf 'nslookup_default=[%s] ' "$(sh nslookup github.com 2>&1 | head -n 1 | tr -d '\r')"
-    printf 'nslookup_8888=[%s] ' "$(sh nslookup github.com 8.8.8.8 2>&1 | head -n 1 | tr -d '\r')"
+    printf 'applets=[%s] ' "$applets"
+    printf 'route=[%s] ' "$(sh timeout 5 ip route show 2>&1 | head -n 1 | tr -d '\r' || true)"
+    printf 'dns_ping=[%s] ' "$(sh timeout 6 ping -c 1 github.com 2>&1 | head -n 1 | tr -d '\r' || true)"
+    printf 'nc_help=[%s] ' "$(sh timeout 5 nc --help 2>&1 | head -n 1 | tr -d '\r' || true)"
     printf 'validated=%s' "$(sh timeout 20 dumpsys connectivity 2>/dev/null | grep -c VALIDATED || true)"
   } 2>&1 | tr '\n' ' '
 }
