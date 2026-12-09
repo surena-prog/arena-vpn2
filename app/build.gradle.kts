@@ -368,6 +368,7 @@ val canonicalTestKt = setOf(
     "com/arena/vpn/diagnostics/ArenaDiagnosticsTest.kt",
     "com/arena/vpn/diagnostics/DpiFingerprintTest.kt",
     "com/arena/vpn/geph/GephRelaySuiteTest.kt",
+    "com/arena/vpn/i18n/ArenaStringsParityTest.kt",
     "com/arena/vpn/model/BatteryOptPromptTest.kt",
     "com/arena/vpn/model/GlobalSettingsIpv6PreferenceTest.kt",
     "com/arena/vpn/model/OnboardingStateTest.kt",

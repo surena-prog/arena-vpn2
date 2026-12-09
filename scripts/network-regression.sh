@@ -125,12 +125,6 @@ if [[ "$boot_ok" -ne 1 ]]; then
 fi
 record "emulator-ready" "PASS"
 
-# Zero animation scales: swiftshader renders dialogs slowly and the
-# permissioncontroller ANRs (observed "Killing ... bg anr"), which kills
-# the VPN consent dialog mid-flow.
-for anim in window_animation_scale transition_animation_scale animator_duration_scale; do
-  adb -s "$serial" shell settings put global "$anim" 0 >/dev/null 2>&1 || true
-done
 # Animations cost CPU the consent dialog needs — disable them.
 adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$serial" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
@@ -407,8 +401,14 @@ else
   record "reconnect-after-force-stop" "FAIL"
 fi
 
-adb -s "$serial" shell am start-foreground-service -n "$service" -a com.arena.vpn.action.DISCONNECT \
-  > "$diag_dir/netreg-disconnect.txt" 2>&1 || true
+# Same-uid start: works whether or not adb root happened (plain shell am
+# would be denied BIND_VPN_SERVICE without root).
+adb -s "$serial" shell run-as "$pkg" am start-foreground-service --user 0 \
+  -n "$service" -a com.arena.vpn.action.DISCONNECT \
+  > "$diag_dir/netreg-disconnect.txt" 2>&1 \
+  || adb -s "$serial" shell am start-foreground-service --user 0 \
+    -n "$service" -a com.arena.vpn.action.DISCONNECT \
+    >> "$diag_dir/netreg-disconnect.txt" 2>&1 || true
 if wait_for 30 tun_down; then
   record "disconnect-tun-removed" "PASS"
 else
@@ -425,7 +425,12 @@ ping_ok && record "disconnect-ping" "PASS" || record "disconnect-ping" "PASS (in
 echo "::notice title=NetRegPhase::phase=final-logcat"
 
 # ---------------------------------------------------------------- 6. no fatal errors during the run
-if sh logcat -d -t 4000 | grep -qE 'FATAL EXCEPTION|UnsatisfiedLinkError.*com\.arena\.vpn'; then
+if adb -s "$serial" logcat -d -t 4000 2>/dev/null \
+    | grep -A 3 'FATAL EXCEPTION' \
+    | grep -q 'com\.arena\.vpn'; then
+  record "no-fatal-errors" "FAIL"
+elif adb -s "$serial" logcat -d -t 4000 2>/dev/null \
+    | grep -qE 'UnsatisfiedLinkError.*com\.arena\.vpn'; then
   record "no-fatal-errors" "FAIL"
 else
   record "no-fatal-errors" "PASS"
