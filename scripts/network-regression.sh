@@ -124,6 +124,13 @@ if [[ "$boot_ok" -ne 1 ]]; then
   echo "Timed out waiting for boot." >&2; tail -n 400 "$emulator_log" || true; exit 1
 fi
 record "emulator-ready" "PASS"
+
+# Zero animation scales: swiftshader renders dialogs slowly and the
+# permissioncontroller ANRs (observed "Killing ... bg anr"), which kills
+# the VPN consent dialog mid-flow.
+for anim in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb -s "$serial" shell settings put global "$anim" 0 >/dev/null 2>&1 || true
+done
 # Animations cost CPU the consent dialog needs — disable them.
 adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$serial" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
@@ -234,7 +241,7 @@ pat = (r'<node[^>]*resource-id="(?:android:id/button1|'
        r'[^"]*:id/allow[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
 m = re.search(pat, xml)
 if not m:
-    m = re.search(r'<node[^>]*text="(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow)"'
+    m = re.search(r'<node[^>]*(?:text|content-desc)="(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow)"'
                   r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
 if m:
     print(center(m))
@@ -248,12 +255,23 @@ tap_consent_dialog() {
   # with Wait first (CI emulators ANR under load).
   [[ -f "$diag_dir/tap_helper.py" ]] || write_tap_helper
   local _tap_i=0
-  for _ in $(seq 1 40); do
+  for _ in $(seq 1 15); do
     _tap_i=$((_tap_i + 1))
     sh timeout 30 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     local tap
     tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
       | python3 "$diag_dir/tap_helper.py" 2>/dev/null || true)"
+    if [[ -z "$tap" ]]; then
+      # Dialog confirmed on screen but no node matched (dump quirks): the
+      # pixel_2 permission dialog layout is fixed — positive button sits in
+      # the bottom-right of the [28,513][1052,1344] card.
+      local focus_line
+      focus_line="$(adb -s "$serial" shell timeout 8 dumpsys window 2>/dev/null \
+        | grep -m1 mCurrentFocus | tr -d '\r' || true)"
+      if [[ "$focus_line" == *permissioncontroller* ]]; then
+        tap="796 1285"
+      fi
+    fi
     if [[ -n "$tap" ]]; then
       # shellcheck disable=SC2086
       sh input tap $tap >/dev/null 2>&1 || true
@@ -306,14 +324,19 @@ connect_headless() {
     if (( waited > 30 )); then break; fi
   done
 
-  echo "--- strategy2: root + trampoline ---" >> "$out"
-  adb -s "$serial" shell am start --user 0 -n "$trampoline" -a com.arena.vpn.action.SURFACE_CONNECT \
-    >> "$out" 2>&1 || true
-  sleep 3
-  if ! tun_up; then
+  # The consent host can ANR and get killed ("bg anr"), taking the dialog
+  # with it — relaunch the trampoline up to three times.
+  local attempt
+  for attempt in 1 2 3; do
+    echo "--- strategy2.$attempt: root + trampoline ---" >> "$out"
+    adb -s "$serial" shell am start --user 0 -n "$trampoline" \
+      -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
+    sleep 3
     tap_consent_dialog || true
-  fi
-  if wait_for 90 tun_up; then return 0; fi
+    if tun_up; then return 0; fi
+    sleep 2
+  done
+  wait_for 30 tun_up && return 0
 
   # Last resort: run-as form (kept for completeness; callerPackage mismatch
   # on API35 usually rejects it, but a future platform may not).
@@ -339,7 +362,9 @@ else
   am_out="HEAD[$(head -c 350 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)] \
 TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)]"
   xml_head="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
-    | head -c 700 | tr '\n' ' ' || true)"
+    | grep -oE '(text|content-desc|resource-id)="[^"]{1,60}"' \
+    | grep -iE 'allow|deny|vpn|button|permission|connection' \
+    | head -n 12 | tr '\n' ';' || true)"
   focus="$(adb -s "$serial" shell timeout 10 dumpsys window 2>/dev/null \
     | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
   recent_log="$(adb -s "$serial" logcat -d -t 300 2>/dev/null \
