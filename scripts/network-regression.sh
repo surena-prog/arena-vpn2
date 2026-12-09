@@ -252,9 +252,9 @@ tap_consent_dialog() {
       # shellcheck disable=SC2086
       sh input tap $tap >/dev/null 2>&1 || true
       sleep 2
-      return 0
+      # Never return here: a Wait-dismissal must be followed by the Allow
+      # tap on the next iteration. Only a live tun ends the loop.
     fi
-    # dialog may have been granted already
     if tun_up; then return 0; fi
     sleep 2
   done
