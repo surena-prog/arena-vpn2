@@ -1177,7 +1177,8 @@ class ResilienceAndLeakSuiteTest {
             currentVersionCode = 29795803,
             currentCommit = "603e4be",
             releasePageUrl = page,
-            fallbackDownloadUrl = ""
+            fallbackDownloadUrl = "",
+            trustedPublicKeyHex = trustedHex
         )
         assertTrue(state.updateAvailable)
         assertEquals(29795900, state.latestVersionCode)

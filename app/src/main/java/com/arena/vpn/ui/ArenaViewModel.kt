@@ -2810,13 +2810,16 @@ internal object AppUpdateParser {
         currentVersionCode: Int,
         currentCommit: String,
         releasePageUrl: String,
-        fallbackDownloadUrl: String
+        fallbackDownloadUrl: String,
+        // Defaults to the build-time pin; tests inject their own trust anchor to exercise
+        // the signed positive path without the CI-held private key.
+        trustedPublicKeyHex: String = BuildConfig.UPDATE_MANIFEST_PUBLIC_KEY_HEX
     ): AppUpdateState {
         val obj = Json.parseToJsonElement(body).jsonObject
         // LN-13 / BUG-2026-260: fail closed unless the signature verifies against the
         // build-time trust anchor. `ed25519_pubkey` from the response is deliberately ignored;
         // accepting a key and signature from one document would only prove self-consistency.
-        if (!verifyArenaManifestSignature(body)) {
+        if (!verifyArenaManifestSignature(body, trustedPublicKeyHex)) {
             return AppUpdateState(
                 checking = false, checkedOnce = true, updateAvailable = false,
                 latestVersionCode = 0, latestVersionName = "", latestCommit = "",
