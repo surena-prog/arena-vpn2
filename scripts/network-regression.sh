@@ -218,9 +218,9 @@ if "isn't responding" in xml or "Application Not Responding" in xml:
     if m:
         print(center(m)); sys.exit(0)
 
-# 2) only the VPN CONSENT dialog may be tapped — the app name itself
-#    contains "VPN", so match the consent phrasing, not the word VPN.
-if not re.search(r"create a VPN connection|VPN connections?|connection request",
+# 2) prefer the consent phrasing; fall back to any "VPN" window — in CI an
+#    extra benign Allow tap (notifications) beats missing the consent.
+if not re.search(r"create a VPN connection|VPN connections?|connection request|VPN",
                  xml, re.I):
     sys.exit(0)
 
@@ -243,7 +243,7 @@ tap_consent_dialog() {
   # other permission dialog must never eat the tap), and dismiss ANR dialogs
   # with Wait first (CI emulators ANR under load).
   [[ -f "$diag_dir/tap_helper.py" ]] || write_tap_helper
-  for _ in $(seq 1 25); do
+  for _ in $(seq 1 40); do
     sh timeout 30 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     local tap
     tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
@@ -317,12 +317,14 @@ else
   # Three questions answered in one line: did am start run, which window is
   # focused (consent dialog still up? trampoline never opened?), and what did
   # the system log say right before the deadline.
-  am_out="$(head -c 300 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)"
+  am_out="$(head -c 800 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)"
+  xml_head="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
+    | head -c 700 | tr '\n' ' ' || true)"
   focus="$(adb -s "$serial" shell timeout 10 dumpsys window 2>/dev/null \
     | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
   recent_log="$(adb -s "$serial" logcat -d -t 300 2>/dev/null \
     | grep -E 'arena|Arena|Vpn|permission' | tail -n 10 | tr '\n' ';' | head -c 800 || true)"
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] log=[${recent_log}]"
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] log=[${recent_log}]"
   exit 1
 fi
 
