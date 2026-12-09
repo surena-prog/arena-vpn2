@@ -208,8 +208,19 @@ tap_consent_dialog() {
     tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' | python3 -c '
 import re, sys
 xml = sys.stdin.read()
-m = (re.search(r"<node[^>]*resource-id=\"android:id/button1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", xml)
-     or re.search(r"<node[^>]*text=\"(ALLOW|Allow|OK|Continue)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", xml, re.I))
+# Positive button of the VPN consent dialog across Android versions:
+# legacy android:id/button1, permissioncontroller allow ids, or button text.
+pat = (
+    r"<node[^>]*resource-id=\"(?:android:id/button1|com.android.permissioncontroller:id/"
+    r"permission_allow[^\"]*|[^\"]*:id/allow[^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""
+)
+m = re.search(pat, xml)
+if not m:
+    m = re.search(
+        r"<node[^>]*text=\"(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow|ارسال)\""
+        r"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",
+        xml,
+    )
 if m:
     g = m.groups()
     x1, y1, x2, y2 = (int(v) for v in g[-4:])
@@ -287,8 +298,13 @@ echo "::notice title=NetRegPhase::phase=connect"
 if connect_headless; then
   record "vpn-connect" "PASS"
 else
-  record "vpn-connect" "FAIL (tun never appeared within 90s)"
-  sh ip link > "$diag_dir/netreg-ip-link.txt" 2>&1 || true
+  connect_log="$(adb -s "$serial" logcat -d -t 1200 2>/dev/null \
+    | grep -E 'ArenaVpn|VpnPermission|ArenaVpnService|AndroidRuntime|arena\.vpn' \
+    | tail -n 8 | tr '\n' ';' | head -c 900 || true)"
+  record "vpn-connect" "FAIL (tun never appeared within 90s). logcat: ${connect_log}"
+  adb -s "$serial" shell timeout 10 dumpsys activity activities 2>/dev/null \
+    | grep -iE 'vpnpermission|arena' | head -n 4 | tr '\n' ';' \
+    > "$diag_dir/netreg-top-activity.txt" || true
   exit 1
 fi
 
