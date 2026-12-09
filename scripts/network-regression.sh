@@ -20,6 +20,9 @@ emulator_log="$diag_dir/emulator-netreg.log"
 : > "$results"
 emulator_pid=""
 failures=0
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  printf '| check | result |\n|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+fi
 
 pkg="com.arena.vpn.debug"
 main_activity="$pkg/com.arena.vpn.MainActivity"
@@ -30,6 +33,11 @@ record() {
   printf '%s\t%s\n' "$1" "$2" | tee -a "$results"
   if [[ "$2" == FAIL* ]]; then
     failures=$((failures + 1))
+    # GitHub keeps only the first line of an annotation — keep it single-line.
+    echo "::error title=NetReg:${1}::${2}"
+  fi
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '| %s | %s |\n' "$1" "$2" >> "$GITHUB_STEP_SUMMARY"
   fi
 }
 
