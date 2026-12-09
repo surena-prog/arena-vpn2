@@ -73,7 +73,7 @@ val nativeCoreStamp = (System.getenv("ARENA_NATIVE_STAMP")?.takeIf { it.isNotBla
 // the repo variable is provisioned; rotation = change this literal together with the CI secret
 // ARENA_UPDATE_SIGNING_PRIVATE_KEY_B64. An empty or malformed anchor is rejected fail-closed.
 val pinnedUpdateManifestPublicKeyHex =
-    "9854e0294730f992811321dd23237f6e67d3a9090eb7f56eee67f735139c2afd"
+    "7485b107833ff07a08678c872db15817f59646fd1a6737dd8f864a90946155f0"
 val updateManifestPublicKeyHex = System.getenv("ARENA_UPDATE_PUBLIC_KEY_HEX").orEmpty().trim()
     .ifEmpty { pinnedUpdateManifestPublicKeyHex }
     .also {

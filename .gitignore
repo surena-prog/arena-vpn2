@@ -52,3 +52,6 @@ ui-studio/
 
 # Local release-signing material (never committed)
 .secrets/
+
+# Node tooling (tree-sitter gates) — never committed
+node_modules/
