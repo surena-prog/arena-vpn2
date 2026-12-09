@@ -200,33 +200,54 @@ wait_for() { # wait_for <seconds> <fn>
   return 1
 }
 
-tap_consent_dialog() {
-  # One-time system VPN consent (permissioncontroller). Tap the positive button
-  # by resource-id (android:id/button1), fall back to ALLOW/Allow/OK text.
-  for _ in $(seq 1 20); do
-    sh timeout 30 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    local tap
-    tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' | python3 -c '
+# The UI-tap helper lives in its own file (quoted heredoc = no nested
+# quoting hazards). Written once per run into the diagnostics dir.
+write_tap_helper() {
+  cat > "$diag_dir/tap_helper.py" <<'TAPHELPER_PY'
 import re, sys
 xml = sys.stdin.read()
-# Positive button of the VPN consent dialog across Android versions:
-# legacy android:id/button1, permissioncontroller allow ids, or button text.
-pat = (
-    r"<node[^>]*resource-id=\"(?:android:id/button1|com.android.permissioncontroller:id/"
-    r"permission_allow[^\"]*|[^\"]*:id/allow[^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""
-)
-m = re.search(pat, xml)
-if not m:
-    m = re.search(
-        r"<node[^>]*text=\"(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow|ارسال)\""
-        r"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",
-        xml,
-    )
-if m:
+
+def center(m):
     g = m.groups()
     x1, y1, x2, y2 = (int(v) for v in g[-4:])
-    print((x1 + x2) // 2, (y1 + y2) // 2)
-' 2>/dev/null || true)"
+    return f"{(x1 + x2) // 2} {(y1 + y2) // 2}"
+
+# 1) ANR dialog under CI load: press Wait, never Close app.
+if "isn't responding" in xml or "Application Not Responding" in xml:
+    m = re.search(r'<node[^>]*text="(Wait|WAIT)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+    if m:
+        print(center(m)); sys.exit(0)
+
+# 2) only the VPN CONSENT dialog may be tapped — the app name itself
+#    contains "VPN", so match the consent phrasing, not the word VPN.
+if not re.search(r"create a VPN connection|VPN connections?|connection request",
+                 xml, re.I):
+    sys.exit(0)
+
+# 3) positive button across Android versions
+pat = (r'<node[^>]*resource-id="(?:android:id/button1|'
+       r'com.android.permissioncontroller:id/permission_allow[^"]*|'
+       r'[^"]*:id/allow[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
+m = re.search(pat, xml)
+if not m:
+    m = re.search(r'<node[^>]*text="(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow)"'
+                  r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if m:
+    print(center(m))
+TAPHELPER_PY
+}
+
+tap_consent_dialog() {
+  # One-time system VPN consent (permissioncontroller). Tap the positive
+  # button — but ONLY when the top window is actually the VPN consent (some
+  # other permission dialog must never eat the tap), and dismiss ANR dialogs
+  # with Wait first (CI emulators ANR under load).
+  [[ -f "$diag_dir/tap_helper.py" ]] || write_tap_helper
+  for _ in $(seq 1 25); do
+    sh timeout 30 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    local tap
+    tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
+      | python3 "$diag_dir/tap_helper.py" 2>/dev/null || true)"
     if [[ -n "$tap" ]]; then
       # shellcheck disable=SC2086
       sh input tap $tap >/dev/null 2>&1 || true
@@ -241,8 +262,16 @@ if m:
 }
 
 connect_headless() {
-  adb -s "$serial" shell am start -n "$trampoline" -a com.arena.vpn.action.SURFACE_CONNECT \
-    > "$diag_dir/netreg-connect.txt" 2>&1 || true
+  # VpnPermissionLaunchActivity is (correctly) exported=false, so shell am
+  # start gets SecurityException — run-as executes am under the app's own uid,
+  # which may start its non-exported activity. Plain am stays as a fallback
+  # for any future exported=true change.
+  if ! adb -s "$serial" shell run-as "$pkg" am start -n "$trampoline" \
+      -a com.arena.vpn.action.SURFACE_CONNECT \
+      > "$diag_dir/netreg-connect.txt" 2>&1; then
+    adb -s "$serial" shell am start -n "$trampoline" -a com.arena.vpn.action.SURFACE_CONNECT \
+      >> "$diag_dir/netreg-connect.txt" 2>&1 || true
+  fi
   sleep 3
   if ! tun_up; then
     tap_consent_dialog || true
