@@ -38,14 +38,14 @@ jobs:
           cat > _site/robots.txt << 'TXT'
           User-agent: *
           Allow: /
-          Sitemap: https://surena-prog.github.io/arena-vpn/sitemap.xml
+          Sitemap: https://surena-prog.github.io/arena-vpn2/sitemap.xml
           TXT
           cat > _site/sitemap.xml << 'XML'
           <?xml version="1.0" encoding="UTF-8"?>
           <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-            <url><loc>https://surena-prog.github.io/arena-vpn/</loc><priority>1.0</priority></url>
-            <url><loc>https://surena-prog.github.io/arena-vpn/user-guide/fa/README.html</loc><priority>0.9</priority></url>
-            <url><loc>https://surena-prog.github.io/arena-vpn/user-guide/en/README.html</loc><priority>0.9</priority></url>
+            <url><loc>https://surena-prog.github.io/arena-vpn2/</loc><priority>1.0</priority></url>
+            <url><loc>https://surena-prog.github.io/arena-vpn2/user-guide/fa/README.html</loc><priority>0.9</priority></url>
+            <url><loc>https://surena-prog.github.io/arena-vpn2/user-guide/en/README.html</loc><priority>0.9</priority></url>
           </urlset>
           XML
           cat > _site/index.html << 'HTML'
@@ -56,6 +56,19 @@ jobs:
           <meta property="og:title" content="Arena VPN — وقتی اینترنت می‌برد، Arena می‌ماند">
           <meta property="og:description" content="نه یک فیلترشکن دیگر. چهارتا. حافظه هر شبکه، اسکنر IP تمیز، BlockCheck زنده.">
           <!-- Add an og:image tag after a real social-preview image is committed. -->
+          <script type="application/ld+json">
+          {"@context":"https://schema.org","@graph":[
+          {"@type":"WebSite","@id":"https://surena-prog.github.io/arena-vpn2/#website",
+          "url":"https://surena-prog.github.io/arena-vpn2/","name":"Arena VPN",
+          "alternateName":"آنا وی‌پی‌ان","inLanguage":["fa","en"],
+          "potentialAction":{"@type":"SearchAction","target":"https://surena-prog.github.io/arena-vpn2/user-guide/fa/README.html?q={search_term_string}","query-input":"required name=search_term_string"}},
+          {"@type":"SoftwareApplication","name":"Arena VPN","operatingSystem":"Android",
+          "applicationCategory":"CommunicationApplication","softwareVersion":"1.0.0",
+          "url":"https://surena-prog.github.io/arena-vpn2/",
+          "description":"فیلترشکن اندروید با چهار موتور Aether، Shroudly، Geph5 و VLESS — بدون روت و بدون Xray.",
+          "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+          ]}
+          </script>
           <meta http-equiv="refresh" content="0; url=user-guide/fa/README.html">
           <link rel="canonical" href="user-guide/fa/README.html">
           <style>body{font-family:Vazirmatn,system-ui;text-align:center;padding:40px;background:#0F172A;color:#fff}a{color:#0EA5E9}</style>

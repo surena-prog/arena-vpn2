@@ -549,4 +549,6 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
 
     testImplementation(libs.junit)
+    // ArenaStringsParityTest reflects over ArenaStrings fields.
+    testImplementation(kotlin("reflect"))
 }
