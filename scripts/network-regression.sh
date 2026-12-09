@@ -98,7 +98,8 @@ fi
 adb start-server
 emulator -port 5554 -avd arena-api35 \
   -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
-  -no-snapshot -camera-back none -accel on > "$emulator_log" 2>&1 &
+  -no-snapshot -camera-back none -accel on \
+  -dns-server 8.8.8.8,1.1.1.1 > "$emulator_log" 2>&1 &
 emulator_pid=$!
 
 boot_ok=0
@@ -260,7 +261,8 @@ net_snapshot() {
   applets="$(sh toybox 2>/dev/null | tr ' ' '\n' | grep -xE 'ip|nc|curl|wget|getent|nslookup|timeout' | tr '\n' ',' || true)"
   {
     printf 'applets=[%s] ' "$applets"
-    printf 'proc_route=[%s] ' "$(adb -s "$serial" shell timeout 5 cat /proc/net/route 2>&1 | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
+    printf 'proc_route=[%s] ' "$(adb -s "$serial" shell timeout 5 cat /proc/net/route 2>&1 | tr '\n' '|' | tr -d '\r' || true)"
+    printf 'dns_props=[%s] ' "$(adb -s "$serial" shell timeout 5 getprop 2>/dev/null | grep -iE 'dns|resolver' | tr '\n' ',' | head -c 200 || true)"
     printf 'sys_net=[%s] ' "$(adb -s "$serial" shell timeout 5 ls /sys/class/net 2>&1 | tr '\n' ',' | tr -d '\r' || true)"
     printf 'dns_ping=[%s] ' "$(adb -s "$serial" shell timeout 12 ping -c 1 -W 4 github.com 2>&1 | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
     printf 'nc_gstatic=[%s] ' "$(adb -s "$serial" shell timeout 8 nc -w 4 connectivitycheck.gstatic.com 80 </dev/null 2>&1 | head -n 1 | tr -d '\r' || true)"
@@ -279,13 +281,13 @@ if ping_ok; then
 else
   record "baseline-ping" "PASS (informational: ICMP unavailable: $(ping_hint))"
 fi
-if wait_for 45 tcp_ok; then
+if wait_for 120 tcp_ok; then
   record "baseline-tcp" "PASS"
 else
   record "baseline-tcp" "FAIL — no TCP egress (nc gstatic/github/1.1.1:80+443). $(net_snapshot)"
   exit 1
 fi
-if wait_for 45 dns_ok; then
+if wait_for 120 dns_ok; then
   record "baseline-dns" "PASS"
 else
   record "baseline-dns" "FAIL — DNS resolution failed (no resolved IP in ping output). $(net_snapshot)"
