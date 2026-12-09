@@ -7,6 +7,7 @@ import android.net.VpnService
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.arena.vpn.data.ArenaRepository
 import com.arena.vpn.model.CoreEngineMode
@@ -29,9 +30,8 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
 
     private var consentRetries = 0
 
-    private val vpnConsentLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
+    private val vpnConsentLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         Log.i(TAG, "consent result code=${result.resultCode} retry=$consentRetries")
         if (result.resultCode == Activity.RESULT_CANCELED &&
             storeNeedsConsent() && consentRetries < 3
