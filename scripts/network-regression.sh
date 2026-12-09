@@ -298,13 +298,15 @@ echo "::notice title=NetRegPhase::phase=connect"
 if connect_headless; then
   record "vpn-connect" "PASS"
 else
-  connect_log="$(adb -s "$serial" logcat -d -t 1200 2>/dev/null \
-    | grep -E 'ArenaVpn|VpnPermission|ArenaVpnService|AndroidRuntime|arena\.vpn' \
-    | tail -n 8 | tr '\n' ';' | head -c 900 || true)"
-  record "vpn-connect" "FAIL (tun never appeared within 90s). logcat: ${connect_log}"
-  adb -s "$serial" shell timeout 10 dumpsys activity activities 2>/dev/null \
-    | grep -iE 'vpnpermission|arena' | head -n 4 | tr '\n' ';' \
-    > "$diag_dir/netreg-top-activity.txt" || true
+  # Three questions answered in one line: did am start run, which window is
+  # focused (consent dialog still up? trampoline never opened?), and what did
+  # the system log say right before the deadline.
+  am_out="$(head -c 300 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)"
+  focus="$(adb -s "$serial" shell timeout 10 dumpsys window 2>/dev/null \
+    | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
+  recent_log="$(adb -s "$serial" logcat -d -t 300 2>/dev/null \
+    | grep -E 'arena|Arena|Vpn|permission' | tail -n 10 | tr '\n' ';' | head -c 800 || true)"
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] log=[${recent_log}]"
   exit 1
 fi
 
