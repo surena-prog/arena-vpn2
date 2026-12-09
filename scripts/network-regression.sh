@@ -274,8 +274,9 @@ connect_headless() {
   local out="$diag_dir/netreg-connect.txt"
   : > "$out"
 
+  echo "--- strategy1: appops + service ---" >> "$out"
   adb -s "$serial" shell appops set "$pkg" ACTIVATE_VPN allow >> "$out" 2>&1 || true
-  if adb -s "$serial" shell run-as "$pkg" am start-foreground-service \
+  if adb -s "$serial" shell run-as "$pkg" am start-foreground-service --user 0 \
       -n "$service" -a com.arena.vpn.action.CONNECT >> "$out" 2>&1; then
     if wait_for 20 tun_up; then return 0; fi
   fi
@@ -289,7 +290,8 @@ connect_headless() {
     if (( waited > 30 )); then break; fi
   done
 
-  adb -s "$serial" shell am start -n "$trampoline" -a com.arena.vpn.action.SURFACE_CONNECT \
+  echo "--- strategy2: root + trampoline ---" >> "$out"
+  adb -s "$serial" shell am start --user 0 -n "$trampoline" -a com.arena.vpn.action.SURFACE_CONNECT \
     >> "$out" 2>&1 || true
   sleep 3
   if ! tun_up; then
@@ -299,7 +301,8 @@ connect_headless() {
 
   # Last resort: run-as form (kept for completeness; callerPackage mismatch
   # on API35 usually rejects it, but a future platform may not).
-  adb -s "$serial" shell run-as "$pkg" am start -n "$trampoline" \
+  echo "--- strategy3: run-as trampoline ---" >> "$out"
+  adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
     -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
   sleep 3
   if ! tun_up; then
@@ -317,7 +320,8 @@ else
   # Three questions answered in one line: did am start run, which window is
   # focused (consent dialog still up? trampoline never opened?), and what did
   # the system log say right before the deadline.
-  am_out="$(head -c 800 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)"
+  am_out="HEAD[$(head -c 350 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)] \
+TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || true)]"
   xml_head="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' \
     | head -c 700 | tr '\n' ' ' || true)"
   focus="$(adb -s "$serial" shell timeout 10 dumpsys window 2>/dev/null \
