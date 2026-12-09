@@ -512,7 +512,9 @@ jobs:
             echo "::error title=ApksignerMissing::apksigner not found under $SDK_ROOT/build-tools"
             exit 1
           fi
-          EXPECTED="$(keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'a-f' 'A-F')"
+          # Tolerant extraction: scan for an exact 32-byte colon-hex fingerprint instead of
+          # depending on one label/spacing variant of keytool or apksigner output.
+          EXPECTED="$( (keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null || true) | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true )"
           if [ -z "$EXPECTED" ]; then
             echo "::error title=KeystoreFingerprintFailed::could not read the signer SHA-256 from the release keystore"
             exit 1
@@ -525,11 +527,12 @@ jobs:
           fi
           for apk in "${APKS[@]}"; do
             # Non-zero exit (bad signature / wrong scheme) fails the step under `set -e`.
-            OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
+            # 2>&1: some build-tools revisions print the cert block on stderr.
+            OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk" 2>&1)"
             echo "$OUT"
-            DIGEST="$(echo "$OUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest/{print $2; exit}' | tr -d ':' | tr 'a-f' 'A-F')"
-            if [ "$DIGEST" != "$EXPECTED" ]; then
-              echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer=$DIGEST expected=$EXPECTED (debug-signed or wrong keystore)"
+            DIGEST="$(printf '%s\n' "$OUT" | grep -im1 'SHA-256 digest' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            if [ -z "$DIGEST" ] || [ "$DIGEST" != "$EXPECTED" ]; then
+              echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer='$DIGEST' expected='$EXPECTED' — apksigner said: $(printf '%s' "$OUT" | head -c 400)"
               exit 1
             fi
             echo "signature OK: $(basename "$apk") signer-sha256=$DIGEST"
