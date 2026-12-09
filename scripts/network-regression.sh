@@ -195,23 +195,44 @@ connect_headless() {
 }
 
 # ---------------------------------------------------------------- 1. baseline
-# ICMP is recorded but never fatal (CI NAT may drop echo); DNS/TCP are the gate.
+# ICMP is recorded but never fatal (CI NAT may drop echo); TCP/DNS are the gate.
+# Every baseline failure carries a one-line network snapshot so the annotation
+# alone explains WHY (route, resolvers, raw nslookup output, applet presence).
+net_snapshot() {
+  {
+    printf 'route=[%s] ' "$(sh ip route 2>/dev/null | head -n 1)"
+    printf 'applets=[nslookup:%s nc:%s] ' \
+      "$(sh toybox 2>/dev/null | grep -cw nslookup || true)" \
+      "$(sh toybox 2>/dev/null | grep -cw nc || true)"
+    printf 'dhcp_dns=[%s] ' "$(sh getprop 2>/dev/null | grep -E 'dhcp\.dnsserver|net\.dns' | tr '\n' ',' | head -c 120)"
+    printf 'nslookup_default=[%s] ' "$(sh nslookup github.com 2>&1 | head -n 1 | tr -d '\r')"
+    printf 'nslookup_8888=[%s] ' "$(sh nslookup github.com 8.8.8.8 2>&1 | head -n 1 | tr -d '\r')"
+    printf 'validated=%s' "$(sh dumpsys connectivity 2>/dev/null | grep -c VALIDATED)"
+  } 2>&1 | tr '\n' ' '
+}
+
 if ping_ok; then
   record "baseline-ping" "PASS"
 else
   record "baseline-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
 fi
+if wait_for 30 tcp_ok; then
+  record "baseline-tcp" "PASS"
+else
+  record "baseline-tcp" "FAIL — no TCP egress (nc 1.1.1.1:443). $(net_snapshot)"
+  exit 1
+fi
 if wait_for 30 dns_ok; then
   record "baseline-dns" "PASS"
 else
-  record "baseline-dns" "FAIL — no DNS egress (nslookup github.com @8.8.8.8) on fresh emulator"
+  record "baseline-dns" "FAIL — no DNS egress (nslookup github.com @8.8.8.8). $(net_snapshot)"
   exit 1
 fi
-if tcp_ok; then record "baseline-tcp" "PASS"; else record "baseline-tcp" "FAIL — no TCP egress on fresh emulator"; exit 1; fi
 if sh dumpsys connectivity | grep -q "VALIDATED"; then
   record "baseline-network-validated" "PASS"
 else
-  record "baseline-network-validated" "FAIL"; exit 1
+  record "baseline-network-validated" "FAIL — $(net_snapshot)"
+  exit 1
 fi
 
 # ---------------------------------------------------------------- 2. connect
