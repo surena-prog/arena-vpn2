@@ -65,7 +65,7 @@ collect_state() {
     echo "=== adb devices ==="; adb devices -l
     echo "=== ip link ==="; sh ip link
     echo "=== ip route ==="; sh ip route
-    echo "=== connectivity ==="; sh dumpsys connectivity
+    echo "=== connectivity ==="; sh timeout 20 dumpsys connectivity || true
   } > "$diag_dir/netreg-final-state.txt" 2>&1
   sh logcat -b all -d -t 5000 > "$diag_dir/netreg-logcat.txt" 2>&1
   set -e
@@ -130,21 +130,21 @@ else
 fi
 
 adb logcat -c
-adb shell am start -W -n "$main_activity" > "$diag_dir/netreg-activity.txt" 2>&1 || true
+adb -s "$serial" shell timeout 40 am start -W -n "$main_activity" > "$diag_dir/netreg-activity.txt" 2>&1 || true
 sleep 3
 record "launch-main-activity" "$(adb devices | grep -q "$serial" && echo PASS || echo FAIL)"
 
 # ---------------------------------------------------------------- helpers
 # ICMP is informational only: some CI/NAT paths drop echo replies, and that
 # says nothing about app connectivity. DNS + TCP are the decisive checks.
-ping_ok() { sh ping -c 2 8.8.8.8 >/dev/null 2>&1; }
+ping_ok() { sh timeout 6 ping -c 2 8.8.8.8 >/dev/null 2>&1; }
 # toybox nslookup on Android has no default resolver — always pass one.
-dns_ok()  { sh nslookup github.com 8.8.8.8 >/dev/null 2>&1; }
+dns_ok()  { sh timeout 10 nslookup github.com 8.8.8.8 >/dev/null 2>&1; }
 tcp_ok()  { sh toybox nc -w 5 1.1.1.1 443 </dev/null >/dev/null 2>&1; }
 net_ok()  { dns_ok || tcp_ok; }
 tun_up()  { sh ip link show 2>/dev/null | grep -qE 'tun[0-9]+'; }
 tun_down() { ! tun_up; }
-ping_hint() { sh ping -c 1 8.8.8.8 2>&1 | head -n 2 | tr '\n' ' '; }
+ping_hint() { sh timeout 5 ping -c 1 8.8.8.8 2>&1 | head -n 2 | tr '\n' ' '; }
 
 wait_for() { # wait_for <seconds> <fn>
   local deadline=$(( $(date +%s) + $1 ))
@@ -159,7 +159,7 @@ tap_consent_dialog() {
   # One-time system VPN consent (permissioncontroller). Tap the positive button
   # by resource-id (android:id/button1), fall back to ALLOW/Allow/OK text.
   for _ in $(seq 1 20); do
-    sh uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    sh timeout 30 uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     local tap
     tap="$(adb -s "$serial" shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' | python3 -c '
 import re, sys
@@ -194,6 +194,8 @@ connect_headless() {
   wait_for 90 tun_up
 }
 
+echo "::notice title=NetRegPhase::phase=baseline"
+
 # ---------------------------------------------------------------- 1. baseline
 # ICMP is recorded but never fatal (CI NAT may drop echo); TCP/DNS are the gate.
 # Every baseline failure carries a one-line network snapshot so the annotation
@@ -207,7 +209,7 @@ net_snapshot() {
     printf 'dhcp_dns=[%s] ' "$(sh getprop 2>/dev/null | grep -E 'dhcp\.dnsserver|net\.dns' | tr '\n' ',' | head -c 120)"
     printf 'nslookup_default=[%s] ' "$(sh nslookup github.com 2>&1 | head -n 1 | tr -d '\r')"
     printf 'nslookup_8888=[%s] ' "$(sh nslookup github.com 8.8.8.8 2>&1 | head -n 1 | tr -d '\r')"
-    printf 'validated=%s' "$(sh dumpsys connectivity 2>/dev/null | grep -c VALIDATED)"
+    printf 'validated=%s' "$(sh timeout 20 dumpsys connectivity 2>/dev/null | grep -c VALIDATED || true)"
   } 2>&1 | tr '\n' ' '
 }
 
@@ -228,12 +230,14 @@ else
   record "baseline-dns" "FAIL — no DNS egress (nslookup github.com @8.8.8.8). $(net_snapshot)"
   exit 1
 fi
-if sh dumpsys connectivity | grep -q "VALIDATED"; then
+if sh timeout 30 dumpsys connectivity | grep -q "VALIDATED"; then
   record "baseline-network-validated" "PASS"
 else
   record "baseline-network-validated" "FAIL — $(net_snapshot)"
   exit 1
 fi
+
+echo "::notice title=NetRegPhase::phase=connect"
 
 # ---------------------------------------------------------------- 2. connect
 if connect_headless; then
@@ -244,9 +248,13 @@ else
   exit 1
 fi
 
+echo "::notice title=NetRegPhase::phase=through-tunnel"
+
 # ---------------------------------------------------------------- 3. through-tunnel
 if dns_ok; then record "through-tunnel-dns" "PASS"; else record "through-tunnel-dns" "FAIL"; fi
 if tcp_ok; then record "through-tunnel-tcp" "PASS"; else record "through-tunnel-tcp" "FAIL"; fi
+
+echo "::notice title=NetRegPhase::phase=force-stop"
 
 # ---------------------------------------------------------------- 4. force-stop = THE contract
 adb shell am force-stop "$pkg"
@@ -262,6 +270,8 @@ else
 fi
 if dns_ok; then record "force-stop-dns-restored" "PASS"; else record "force-stop-dns-restored" "FAIL"; fi
 ping_ok && record "force-stop-ping" "PASS" || record "force-stop-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
+
+echo "::notice title=NetRegPhase::phase=reconnect-disconnect"
 
 # ---------------------------------------------------------------- 5. reconnect + clean disconnect
 adb shell am start -W -n "$main_activity" > /dev/null 2>&1 || true
@@ -286,6 +296,8 @@ else
 fi
 if dns_ok; then record "disconnect-dns-ok" "PASS"; else record "disconnect-dns-ok" "FAIL"; fi
 ping_ok && record "disconnect-ping" "PASS" || record "disconnect-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
+
+echo "::notice title=NetRegPhase::phase=final-logcat"
 
 # ---------------------------------------------------------------- 6. no fatal errors during the run
 if sh logcat -d -t 4000 | grep -qE 'FATAL EXCEPTION|UnsatisfiedLinkError.*com\.arena\.vpn'; then
