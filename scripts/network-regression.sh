@@ -43,6 +43,19 @@ record() {
 
 sh() { adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
 
+# Pinpoint unhandled set -e crashes: the line number becomes an annotation,
+# and every recorded result is republished so a crash cannot hide the table.
+on_err() {
+  local rc=$? line=$1
+  echo "::error title=NetRegCrash::unexpected exit=$rc at script line $line"
+  if [[ -f "$results" ]]; then
+    while IFS=$'\t' read -r name res; do
+      echo "::error title=NetRegResult::${name}: ${res}"
+    done < "$results"
+  fi
+}
+trap 'on_err "$LINENO"' ERR
+
 collect_state() {
   set +e
   {
