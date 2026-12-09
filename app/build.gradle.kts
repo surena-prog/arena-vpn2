@@ -62,7 +62,7 @@ val computedVersionName = if (ciRunNumber != null) "1.0.0-r$ciRunNumber" else "1
 val gitCommitShort = (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
     .replace("\\", "").replace("\"", "")
 val githubRepoSlug = (System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() }
-    ?: "surena-prog/arena-vpn")
+    ?: "surena-prog/arena-vpn2")
     .replace("\\", "").replace("\"", "")
 val buildTimeUtc = Instant.now().toString().take(16).replace('T', ' ') + " UTC"
 val nativeCoreStamp = (System.getenv("ARENA_NATIVE_STAMP")?.takeIf { it.isNotBlank() }
@@ -149,6 +149,18 @@ android {
             signingConfig = if (releaseKs.storeFile != null) {
                 releaseKs
             } else {
+                // CI passes -PrequireReleaseSigning so a misconfigured secret can never ship a
+                // debug-signed "release"; local contributors keep the debug fallback but see it.
+                if (project.hasProperty("requireReleaseSigning")) {
+                    throw GradleException(
+                        "requireReleaseSigning is set but SIGNING_KEYSTORE_PATH was not provided — " +
+                            "refusing to debug-sign a release APK"
+                    )
+                }
+                logger.warn(
+                    "!!! Release APK is being signed with the DEBUG key (SIGNING_KEYSTORE_PATH unset) — " +
+                        "do not distribute this build."
+                )
                 signingConfigs.getByName("debug")
             }
             proguardFiles(
@@ -235,6 +247,8 @@ val canonicalMainKt = setOf(
     "com/arena/vpn/service/TunManager.kt",
     "com/arena/vpn/service/TelemetryManager.kt",
     "com/arena/vpn/ui/components/BatteryOptPromptDialog.kt",
+    "com/arena/vpn/ui/components/CleanScanPromptDialog.kt",
+    "com/arena/vpn/ui/components/OnboardingDialog.kt",
     "com/arena/vpn/util/BackupCrypto.kt",
     "com/arena/vpn/util/LogBuffer.kt",
     "com/arena/vpn/util/ModemConcurrencyLimiter.kt",
@@ -350,6 +364,8 @@ val canonicalTestKt = setOf(
     "com/arena/vpn/geph/GephRelaySuiteTest.kt",
     "com/arena/vpn/model/BatteryOptPromptTest.kt",
     "com/arena/vpn/model/GlobalSettingsIpv6PreferenceTest.kt",
+    "com/arena/vpn/model/OnboardingStateTest.kt",
+    "com/arena/vpn/model/VlessScanPolicyDefaultTest.kt",
     "com/arena/vpn/service/AetherJobReaperTest.kt",
     "com/arena/vpn/service/ConnectBudgetsTest.kt",
     "com/arena/vpn/service/DestroyTeardownBudgetTest.kt",

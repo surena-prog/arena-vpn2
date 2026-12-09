@@ -1103,9 +1103,9 @@ class ResilienceAndLeakSuiteTest {
               "git_commit": "abcdef1",
               "built_at_utc": "2026-11-02T12:30:00Z",
               "native_core_stamp": "d58f9d568083-ndk27",
-              "apk_arm64_url": "https://github.com/surena-prog/arena-vpn/releases/download/arena-latest/Arena-arm64-v8a-release.apk",
+              "apk_arm64_url": "https://github.com/surena-prog/arena-vpn2/releases/download/arena-latest/Arena-arm64-v8a-release.apk",
               "apk_universal_url": "",
-              "release_page_url": "https://github.com/surena-prog/arena-vpn/releases/tag/arena-latest",
+              "release_page_url": "https://github.com/surena-prog/arena-vpn2/releases/tag/arena-latest",
               "changelog": "### FIX-02 Hardening"
             }
         """.trimIndent()
@@ -1115,7 +1115,7 @@ class ResilienceAndLeakSuiteTest {
             supportedAbis = listOf("arm64-v8a"),
             currentVersionCode = 29795803,
             currentCommit = "603e4be",
-            releasePageUrl = "https://github.com/surena-prog/arena-vpn/releases/tag/arena-latest",
+            releasePageUrl = "https://github.com/surena-prog/arena-vpn2/releases/tag/arena-latest",
             fallbackDownloadUrl = ""
         )
         // The release workflow currently emits no detached signature. The manifest fallback must
@@ -1290,7 +1290,7 @@ class ResilienceAndLeakSuiteTest {
     fun `LN-18 AppUpdateParser extracts GitHub Release Asset ID API octet-stream fallback and caches release metadata`() {
         val releaseJson = """
             {
-              "url": "https://api.github.com/repos/surena-prog/arena-vpn/releases/991122",
+              "url": "https://api.github.com/repos/surena-prog/arena-vpn2/releases/991122",
               "tag_name": "arena-latest",
               "name": "Arena v2.5.0 Wave 2",
               "published_at": "2026-11-08T14:20:00Z",
@@ -1299,8 +1299,8 @@ class ResilienceAndLeakSuiteTest {
                 {
                   "id": 77889900,
                   "name": "Arena-arm64-v8a-release.apk",
-                  "url": "https://api.github.com/repos/surena-prog/arena-vpn/releases/assets/77889900",
-                  "browser_download_url": "https://github.com/surena-prog/arena-vpn/releases/download/arena-latest/Arena-arm64-v8a-release.apk"
+                  "url": "https://api.github.com/repos/surena-prog/arena-vpn2/releases/assets/77889900",
+                  "browser_download_url": "https://github.com/surena-prog/arena-vpn2/releases/download/arena-latest/Arena-arm64-v8a-release.apk"
                 }
               ]
             }
@@ -1311,13 +1311,13 @@ class ResilienceAndLeakSuiteTest {
             supportedAbis = listOf("arm64-v8a"),
             currentVersionCode = 29795900,
             currentCommit = "1ff77b3",
-            releasePageUrl = "https://github.com/surena-prog/arena-vpn/releases/tag/arena-latest",
+            releasePageUrl = "https://github.com/surena-prog/arena-vpn2/releases/tag/arena-latest",
             fallbackDownloadUrl = ""
         )
         assertTrue(parsed.updateAvailable)
         assertEquals("arena-latest", parsed.releaseTag)
         assertEquals(
-            "https://api.github.com/repos/surena-prog/arena-vpn/releases/assets/77889900",
+            "https://api.github.com/repos/surena-prog/arena-vpn2/releases/assets/77889900",
             parsed.apiAssetDownloadUrl
         )
 
@@ -1328,7 +1328,7 @@ class ResilienceAndLeakSuiteTest {
         assertTrue(endpoints[1].viaApiAssetId)
         assertEquals("application/octet-stream", endpoints[1].acceptHeader)
         assertEquals(
-            "https://api.github.com/repos/surena-prog/arena-vpn/releases/assets/77889900",
+            "https://api.github.com/repos/surena-prog/arena-vpn2/releases/assets/77889900",
             endpoints[1].url
         )
 

@@ -41,7 +41,8 @@ import com.arena.vpn.ui.theme.LocalAuraColors
 import com.arena.vpn.vless.TlsRecordSplitMode
 import com.arena.vpn.vless.VlessWsConfig
 
-private fun formatRelativeScanAge(epochMs: Long, isFa: Boolean): String {
+/** Shared with OrbitalHomeScreen (same package) for the manual-policy scan-age hint. */
+fun formatRelativeScanAge(epochMs: Long, isFa: Boolean): String {
     if (epochMs <= 0L) return ""
     val diffMin = ((System.currentTimeMillis() - epochMs).coerceAtLeast(0L)) / 60_000L
     return when {

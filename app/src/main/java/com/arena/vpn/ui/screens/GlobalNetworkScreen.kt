@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.arena.vpn.i18n.LocalArenaStrings
+import com.arena.vpn.diagnostics.ArenaFlightRecorder
+import com.arena.vpn.diagnostics.HealthPing
 import com.arena.vpn.diagnostics.LiveDiagnostics
 import com.arena.vpn.model.*
 import com.arena.vpn.service.BatteryOptimizationStatus
@@ -39,6 +41,8 @@ import com.arena.vpn.ui.components.ArenaSubPageScaffold
 import com.arena.vpn.ui.components.ArenaSwitchRow
 import com.arena.vpn.ui.theme.LocalAuraColors
 import com.arena.vpn.util.FormatUtils
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 enum class NetworkHubPage {
     SMART_NETWORK_SENSE,
@@ -2603,8 +2607,8 @@ fun GlobalNetworkScreen(
 
                 NetworkHubPage.LIVE_DIAGNOSTICS -> {
                     ArenaSubPageScaffold(
-                        title = if (isFa) "عیب‌یابی زنده (Live Diagnostics)" else "Live Diagnostics",
-                        subtitle = if (isFa) "جدا از تست نشت: RTT زنده، جیتر و مراحل تونل" else "Separate from leak test: live RTT, jitter & tunnel stages",
+                        title = if (isFa) "سلامت و عیب‌یابی زنده" else "Health & Live Diagnostics",
+                        subtitle = if (isFa) "RTT زنده، سلامت جلسه، شمارنده‌ها و رویدادهای پروازنگار" else "Live RTT, session health, counters & flight-recorder events",
                         onBack = { currentPage = null }
                     ) {
                         ArenaSectionCard(
@@ -2624,6 +2628,142 @@ fun GlobalNetworkScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                        ArenaSectionCard(
+                            title = if (isFa) "سلامت جلسه" else "Session Health",
+                            subtitle = if (isFa) "خروجی، موتور، ترافیک و خودترمیمی" else "Exit, engine, traffic & self-healing",
+                            icon = Icons.Rounded.Favorite
+                        ) {
+                            val sessionRows = buildList {
+                                add((if (isFa) "فاز" else "Phase") to telemetry.phase.name)
+                                add((if (isFa) "موتور" else "Engine") to "${telemetry.engineMode.name} • ${telemetry.protocolSummary}")
+                                val exit = listOf(telemetry.exitColo, telemetry.exitCountry, telemetry.exitIp)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" • ")
+                                add((if (isFa) "خروجی" else "Exit") to exit.ifBlank { "—" })
+                                if (telemetry.rttMs > 0) add("RTT" to "${telemetry.rttMs} ms")
+                                if (telemetry.connectedAtEpochMs > 0) {
+                                    add((if (isFa) "مدت اتصال" else "Uptime") to FormatUtils.formatDuration(telemetry.uptimeSecs))
+                                }
+                                add(
+                                    (if (isFa) "دانلود / آپلود" else "Down / Up") to
+                                        "${FormatUtils.formatBytes(telemetry.downBytes)} / ${FormatUtils.formatBytes(telemetry.upBytes)}"
+                                )
+                                if (telemetry.autoRecoveriesCount > 0) {
+                                    add((if (isFa) "خودترمیمی" else "Auto-heals") to telemetry.autoRecoveriesCount.toString())
+                                }
+                                if (telemetry.networkLabel.isNotBlank()) {
+                                    add((if (isFa) "شبکه" else "Network") to telemetry.networkLabel)
+                                }
+                            }
+                            sessionRows.forEach { (label, value) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        ArenaSectionCard(
+                            title = if (isFa) "شمارنده‌های پایداری" else "Resilience Counters",
+                            subtitle = if (isFa) "از آخرین ریست دیاگنوستیک — با دکمه تازه می‌شود" else "Since last diagnostics reset — refreshable",
+                            icon = Icons.Rounded.HealthAndSafety
+                        ) {
+                            var countersTick by remember { mutableIntStateOf(0) }
+                            val hp = remember(countersTick) { HealthPing.snapshot() }
+                            val counterRows = listOf(
+                                (if (isFa) "keepalive منقضی‌شده" else "Keepalive timeouts") to hp.keepaliveTimeouts,
+                                (if (isFa) "timeout گیت‌وی" else "Gateway timeouts") to hp.gatewayTimeouts,
+                                (if (isFa) "ریست مودم" else "Modem reboots") to hp.modemReboots,
+                                (if (isFa) "فعال‌شدن CPE Guard" else "CPE guard activations") to hp.cpeGuardActivations,
+                                (if (isFa) "赱/timeout استگرد" else "Staggered win/timeout") to "${hp.vlessStaggeredWins}/${hp.vlessStaggeredTimeouts}",
+                                (if (isFa) "TON ساخت/بسته" else "TUN created/closed") to "${hp.tunCreates}/${hp.tunCloses}",
+                                (if (isFa) "رفت‌وبرگشت standby" else "Standby transitions") to hp.standbyTransitions,
+                                (if (isFa) "پروب روشن‌شدن صفحه" else "Screen-on probes") to hp.screenOnProbes,
+                                (if (isFa) "اثر انگشت DPI" else "DPI fingerprints") to hp.dpiFingerprints,
+                                (if (isFa) "مدت این جلسه" else "Counters uptime") to FormatUtils.formatDuration(hp.uptimeMs / 1000L)
+                            )
+                            counterRows.forEach { (label, value) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = value.toString(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { countersTick++ }) {
+                                Text(if (isFa) "تازه‌سازی" else "Refresh")
+                            }
+                        }
+                        ArenaSectionCard(
+                            title = if (isFa) "رویدادهای اخیر" else "Recent Events",
+                            subtitle = if (isFa) "پروازنگار، بدون اطلاعات شخصی — آخرین ۱۴ مورد" else "Flight recorder, privacy-safe — last 14 entries",
+                            icon = Icons.Rounded.History
+                        ) {
+                            var eventsTick by remember { mutableIntStateOf(0) }
+                            val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+                            val events = remember(eventsTick) { ArenaFlightRecorder.snapshot().takeLast(14).reversed() }
+                            if (events.isEmpty()) {
+                                Text(
+                                    text = if (isFa) "هنوز رویدادی ثبت نشده." else "No events recorded yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                events.forEach { item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = timeFmt.format(java.util.Date(item.tsMs)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = item.level,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when (item.level) {
+                                                "ERROR" -> aura.errorGlow
+                                                "WARN" -> aura.connectingGlow
+                                                else -> aura.primary
+                                            }
+                                        )
+                                        Text(
+                                            text = item.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                            TextButton(onClick = { eventsTick++ }) {
+                                Text(if (isFa) "تازه‌سازی" else "Refresh")
                             }
                         }
                         ArenaSectionCard(

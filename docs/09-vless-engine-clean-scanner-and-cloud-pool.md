@@ -67,12 +67,12 @@ Even in standalone **`DIRECT`** mode (without `Shroudly`), `VlessWsEngineSession
 ## 4. Dual-Context `VlessCleanIpScanner` & Self-Updating 6h Cloud `ProxyIP` Pool
 
 ### 4.1 User-Configurable Scanner Controls (`GlobalSettings`)
-All scanner settings are persisted in `GlobalSettings` (`ArenaModels.kt`) and exposed in the **Clean IP Scanner & Cloud Pool** sheet/panel on `OrbitalHomeScreen`:
-- **`vlessScanPolicy: VlessScanPolicy`**:
-  - `AUTO_ON_FAIL` (default): Connects immediately using the saved Clean IP (or server address); if verification fails, automatically scans and persists a fresh Clean IP before retrying.
-  - `ALWAYS_FAST`: Runs a fast pre-connect Clean IP scan before connecting if no fresh hit is cached.
-  - `MANUAL_ONLY`: Only scans when explicitly triggered by the user.
-- **`vlessCleanPoolScope: VlessCleanPoolScope`**: `AUTO_BEST`, `CLOUDFLARE`, `FASTLY`, `GCORE`, `CLOUDFRONT`, `CUSTOM_ONLY`.
+All scanner settings are persisted in `GlobalSettings` (`ArenaModels.kt`) and exposed on the **Clean IP Scanner** screen (`VlessCleanScannerScreen`, opened from Profiles / the home-screen scanner entry):
+- **`vlessScanPolicy: VlessCleanScanPolicy`** (default **`MANUAL_ONLY`** — product decision: scanning is user-initiated; already-persisted settings keep the user's own choice):
+  - `MANUAL_ONLY` (default): Connect never scans; the resolver reuses the saved Clean IP and otherwise falls back to the profile's own host. When no Clean IP is saved in either context (direct or pre-tunnel), the UI shows a one-time "Scan now / Connect without scan" prompt before connecting.
+  - `SMART_AUTO` (opt-in): Verifies the fresh process-local cache and profile destinations first; scans the IP pool only if neither is healthy.
+  - `ALWAYS_FRESH` (opt-in): Runs a fresh Clean-IP scan on every connect (pre-connect for Direct, post-hop for Tunnel).
+- **`vlessScanPoolScope: VlessCleanPoolScope`**: `MULTI_CDN_PRO` (default), `CLOUDFLARE_FAST`.
 - **`vlessScanMultiPort: Boolean`**: Tests alternative CDN TLS ports (`443`, `2053`, `2083`, `2087`, `2096`, `8443`) alongside the config's primary port.
 - **`vlessCustomCleanIps: String`**: Comma/newline-separated custom IPv4 literals, `/24`–`/32` CIDRs (e.g. `104.18.22.0/24:2053`), or clean domains.
 - **`vlessCloudFeedEnabled: Boolean`** & **`vlessCloudFeedUrl: String`**: Enables 6-hour automatic + 1-tap manual synchronization of verified `ProxyIP` nodes from `https://raw.githubusercontent.com/xgonce/Cloudflare_IP/main/result.csv` into `filesDir/vless_clean_pool_v1.json`.

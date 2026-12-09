@@ -472,6 +472,7 @@ jobs:
           chmod +x ./gradlew
           set +e
           ./gradlew testReleaseUnitTest assembleRelease \
+            -PrequireReleaseSigning=true \
             -PsplitApks=true \
             -PtargetAbis="${{ steps.meta.outputs.target_abis_prop }}" \
             --stacktrace 2>&1 | tee /tmp/gradle-build.log
@@ -497,6 +498,51 @@ jobs:
             echo "::error title=GradleBuildError::${encoded}"
             exit "$rc"
           fi
+
+      - name: Verify APK signatures against the release keystore (fail-closed)
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error title=ApksignerMissing::apksigner not found under $SDK_ROOT/build-tools"
+            exit 1
+          fi
+          # Tolerant extraction: scan for an exact 32-byte colon-hex fingerprint instead of
+          # depending on one label/spacing variant of keytool or apksigner output.
+          EXPECTED="$( (keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null || true) | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true )"
+          if [ -z "$EXPECTED" ]; then
+            echo "::error title=KeystoreFingerprintFailed::could not read the signer SHA-256 from the release keystore"
+            exit 1
+          fi
+          shopt -s nullglob
+          APKS=(app/build/outputs/apk/release/*.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "::error title=NoReleaseApk::no release APKs found to verify"
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
+            # Non-zero exit (bad signature / wrong scheme) fails the step under `set -e`.
+            # 2>&1: some build-tools revisions print the cert block on stderr.
+            OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk" 2>&1)"
+            echo "$OUT"
+            # Fingerprint from the APK's own v1 JAR signature via keytool — label-independent.
+            DIGEST="$( (keytool -printcert -jarfile "$apk" 2>/dev/null || true) | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            if [ -z "$DIGEST" ]; then
+              # Fallback: any exact 32-byte colon-hex in apksigner's own output.
+              DIGEST="$(printf '%s\n' "$OUT" | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            fi
+            if [ -z "$DIGEST" ] || [ "$DIGEST" != "$EXPECTED" ]; then
+              echo "::error title=ApkSignedWithWrongKey::$(basename "$apk") signer='$DIGEST' expected='$EXPECTED' — apksigner said: $(printf '%s' "$OUT" | tr '\n' ';' | head -c 400)"
+              exit 1
+            fi
+            echo "signature OK: $(basename "$apk") signer-sha256=$DIGEST"
+            echo "- \`$(basename "$apk")\` — signer SHA-256 \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Real Xray-core & sing-box UDP Interoperability
         if: ${{ inputs.vless_test }}
@@ -690,29 +736,34 @@ jobs:
           VNAME="${{ steps.meta.outputs.version_name }}"
           NSTAMP="${{ steps.fetch-native.outputs.native_stamp }}"
           SCOPE="${{ steps.meta.outputs.scope }}"
-          IS_PRERELEASE="${{ steps.release.outputs.is_prerelease }}"
           CREATE_FLAGS="${{ steps.release.outputs.create_flags }}"
           EDIT_FLAGS="${{ steps.release.outputs.edit_flags }}"
-          BADGE="${{ steps.release.outputs.badge }}"
           REASON="${{ steps.release.outputs.reason }}"
           CHANGELOG="$(cat /tmp/changelog.md)"
           if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
             TAG="arena-crash-candidate"
             TITLE="UNVERIFIED crash-fix candidate ${VNAME} (${SHORT_SHA})"
-          elif [[ "${GITHUB_REF_NAME}" == "main" || "${GITHUB_REF_NAME}" == v* ]]; then
+            # A candidate must never steal the GitHub "Latest" flag from the verified alias.
+            RELEASE_FLAGS="--prerelease"
+            BADGE_DISPLAY="🧪 کاندید بدون تأیید / Unverified candidate"
+            EFFECTIVE_PRERELEASE="true"
+          else
+            # Every ART-verified build — main, v* tag, or arena/* branch — advances the single
+            # canonical `arena-latest` alias so /releases/latest and the in-app updater
+            # (arena-update.json) always resolve to the newest verified APK.
             TAG="arena-latest"
             TITLE="Arena VPN ${VNAME} (${SHORT_SHA})"
-          else
-            TAG="arena-vless-lab"
-            TITLE="Arena VPN Lab [Standalone VLESS + Direct / Aether / Shroudly] ${VNAME} (${SHORT_SHA})"
+            RELEASE_FLAGS="--latest --prerelease=false"
+            BADGE_DISPLAY="✅ آخرین نسخهٔ تأییدشده (Latest • ART-verified)"
+            EFFECTIVE_PRERELEASE="false"
           fi
 
           NOTES="$(cat <<EOF
-          <!-- arena-meta: version_code=${VCODE} version_name=${VNAME} commit=${SHORT_SHA} native=${NSTAMP} release=${IS_PRERELEASE} -->
-          ### ${BADGE} Arena VPN — بیلد خودکار سریع (\`${VNAME}\` • کد \`${VCODE}\`)
+          <!-- arena-meta: version_code=${VCODE} version_name=${VNAME} commit=${SHORT_SHA} native=${NSTAMP} release=${EFFECTIVE_PRERELEASE} -->
+          ### ${BADGE_DISPLAY} Arena VPN — بیلد خودکار سریع (\`${VNAME}\` • کد \`${VCODE}\`)
           - **کامیت فعلی**: \`${SHORT_SHA}\` روی شاخه \`${GITHUB_REF_NAME}\`
           - **شناسنامه هسته نیتیو**: \`${NSTAMP}\` (از کش آماده بدون کامپایل مجدد)
-          - **حالت بیلد**: \`${SCOPE}\` • **کانال انتشار**: \`${REASON}\` (\`is_prerelease=${IS_PRERELEASE}\`)
+          - **حالت بیلد**: \`${SCOPE}\` • **کانال انتشار**: \`${REASON}\` (\`is_prerelease=${EFFECTIVE_PRERELEASE}\`)
           - این بیلد در بخش **Releases** منتشر شد — [مشاهده ریلیزها](https://github.com/${GITHUB_REPOSITORY}/releases)
 
           ### 📱 راهنمای نصب روی گوشی
@@ -724,7 +775,7 @@ jobs:
           )"
 
           if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
-            NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest or arena-vless-lab.\n\n'"$NOTES"
+            NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest.\n\n'"$NOTES"
           fi
           # Never overwrite this run's test identity when another branch updates a shared alias.
           PINNED_TAG="arena-build-${SHORT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -733,6 +784,14 @@ jobs:
             --target "$GITHUB_SHA" --title "Pinned ${TITLE}" --notes "$NOTES" $CREATE_FLAGS
           echo "Pinned APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PINNED_TAG}" >> "$GITHUB_STEP_SUMMARY"
 
+          # `gh release edit` keeps the original publishedAt/target_commitish, so the Releases
+          # page shows users a stale date for the newest APK. Recreate the user-facing alias
+          # instead — same tag, so every link, badge and the in-app updater stay valid — and the
+          # displayed publish time, target commit and assets all match this build.
+          if [[ "$TAG" == "arena-latest" ]] && gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes || true
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             if [[ "$SCOPE" == "arm64-only" ]]; then
               for stale_apk in Arena-universal-release.apk Arena-armeabi-v7a-release.apk Arena-x86_64-release.apk; do
@@ -740,7 +799,7 @@ jobs:
               done
             fi
             # shellcheck disable=SC2086
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $EDIT_FLAGS
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $RELEASE_FLAGS
             gh release upload "$TAG" dist-apks/* --clobber
           else
             # shellcheck disable=SC2086
@@ -748,7 +807,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "$TITLE" \
               --notes "$NOTES" \
-              $CREATE_FLAGS
+              $RELEASE_FLAGS
           fi
 
           # Also publish a permanent versioned release when pushing a v* tag
