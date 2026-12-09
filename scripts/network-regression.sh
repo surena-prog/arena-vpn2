@@ -125,11 +125,21 @@ fi
 record "emulator-ready" "PASS"
 
 # ---------------------------------------------------------------- install + launch
-if adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" > "$diag_dir/netreg-install.txt" 2>&1; then
+install_ok=0
+for attempt in 1 2 3; do
+  if adb install -r "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"       > "$diag_dir/netreg-install.txt" 2>&1; then
+    install_ok=1
+    break
+  fi
+  echo "adb install attempt $attempt failed; retrying in 5s" >&2
+  sleep 5
+done
+if [[ "$install_ok" == "1" ]]; then
   record "install-debug-apk" "PASS"
 else
   cat "$diag_dir/netreg-install.txt" >&2
-  record "install-debug-apk" "FAIL"; exit 1
+  record "install-debug-apk" "FAIL — $(head -n 2 "$diag_dir/netreg-install.txt" | tr '\n' ' ')"
+  exit 1
 fi
 
 adb logcat -c
