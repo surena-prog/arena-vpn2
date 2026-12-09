@@ -10,6 +10,9 @@ on:
       - "arena/**"
     paths:
       - "app/**"
+      # Test-only changes cannot alter runtime behaviour — skip the ~35min
+      # emulator run for them (fast unit-test job still verifies them).
+      - "!app/src/test/**"
       - "gradle/**"
       - "gradlew"
       - "build.gradle.kts"

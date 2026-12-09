@@ -1,6 +1,7 @@
 package com.arena.vpn.i18n
 
 import com.arena.vpn.model.AppLanguage
+import kotlin.reflect.full.memberProperties
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,11 +16,11 @@ class ArenaStringsParityTest {
 
     private val allLanguages = AppLanguage.entries
 
-    /** Reflection over every `val ...: String` of the data class. */
+    /** Reflection over every `val ...: String` property of the data class. */
     private fun stringFields(instance: ArenaStrings): Map<String, String> =
-        ArenaStrings::class.members
+        ArenaStrings::class.memberProperties
             .filter { it.returnType.classifier == String::class }
-            .associate { it.name to (it.call(instance) as String) }
+            .associate { it.name to it.get(instance) }
 
     @Test
     fun `every language provides non-blank copy for every field`() {
