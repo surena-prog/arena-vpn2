@@ -124,6 +124,11 @@ if [[ "$boot_ok" -ne 1 ]]; then
 fi
 record "emulator-ready" "PASS"
 
+# Let the post-boot GMS/NearbySharing churn settle: those first-minute storms
+# produced the systemui/permissioncontroller ANRs that block uiautomator
+# dumps (runs fc7a3fb..1a3a303).
+sleep 45
+
 # Animations cost CPU the consent dialog needs — disable them.
 adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$serial" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
@@ -331,6 +336,11 @@ connect_headless() {
   : > "$out"
 
   echo "--- strategy1: appops + service ---" >> "$out"
+  {
+    echo "--- vpn cmd probe ---"
+    adb -s "$serial" shell cmd -l 2>/dev/null | tr ' ' '\n' | grep -iE 'vpn|permission' || true
+    adb -s "$serial" shell cmd vpn 2>&1 | head -n 8 || true
+  } >> "$out" 2>&1 || true
   adb -s "$serial" shell appops set "$pkg" ACTIVATE_VPN allow >> "$out" 2>&1 || true
   if adb -s "$serial" shell run-as "$pkg" am start-foreground-service --user 0 \
       -n "$service" -a com.arena.vpn.action.CONNECT >> "$out" 2>&1; then

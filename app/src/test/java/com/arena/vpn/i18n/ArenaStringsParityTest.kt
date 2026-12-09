@@ -20,7 +20,7 @@ class ArenaStringsParityTest {
     private fun stringFields(instance: ArenaStrings): Map<String, String> =
         ArenaStrings::class.memberProperties
             .filter { it.returnType.classifier == String::class }
-            .associate { it.name to it.get(instance) }
+            .associate { it.name to it.get(instance) as String }
 
     @Test
     fun `every language provides non-blank copy for every field`() {
