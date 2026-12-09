@@ -217,28 +217,50 @@ def center(m):
     x1, y1, x2, y2 = (int(v) for v in g[-4:])
     return f"{(x1 + x2) // 2} {(y1 + y2) // 2}"
 
+ALLOW_PAT = (
+    r'<node[^>]*resource-id="(?:android:id/button1|'
+    r'com.android.permissioncontroller:id/permission_allow[^"]*|'
+    r'[^"]*:id/allow[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+)
+ALLOW_TEXT_PAT = (
+    r'<node[^>]*(?:text|content-desc)="(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow)"'
+    r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+)
+DENY_PAT = (
+    r'<node[^>]*resource-id="(?:com.android.permissioncontroller:id/permission_deny[^"]*|'
+    r'android:id/button2)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+)
+# Note: the system uses the TYPOGRAPHIC apostrophe in "Don\u2019t allow".
+DENY_TEXT_PAT = (
+    r'<node[^>]*(?:text|content-desc)="(Don.t allow|Deny|No thanks|NOT NOW|Not now)"'
+    r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+)
+
 # 1) ANR dialog under CI load: press Wait, never Close app.
 if "isn't responding" in xml or "Application Not Responding" in xml:
     m = re.search(r'<node[^>]*text="(Wait|WAIT)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
     if m:
         print(center(m)); sys.exit(0)
 
-# 2) prefer the consent phrasing; fall back to any "VPN" window — in CI an
-#    extra benign Allow tap (notifications) beats missing the consent.
-if not re.search(r"create a VPN connection|VPN connections?|connection request|VPN",
-                 xml, re.I):
-    sys.exit(0)
+# 2) the VPN consent itself -> tap ALLOW (this is the only dialog we grant).
+if re.search(r"create a VPN connection|VPN connections?|connection request", xml, re.I):
+    m = re.search(ALLOW_PAT, xml) or re.search(ALLOW_TEXT_PAT, xml)
+    if m:
+        print(center(m)); sys.exit(0)
 
-# 3) positive button across Android versions
-pat = (r'<node[^>]*resource-id="(?:android:id/button1|'
-       r'com.android.permissioncontroller:id/permission_allow[^"]*|'
-       r'[^"]*:id/allow[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
-m = re.search(pat, xml)
-if not m:
-    m = re.search(r'<node[^>]*(?:text|content-desc)="(ALLOW|Allow|allow|OK|Okay|Continue|Accept|Always allow)"'
-                  r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+# 3) any OTHER permission dialog (notifications, battery, ...) -> tap DENY so
+#    it dismisses and stops covering the queued VPN consent. Denying in CI is
+#    harmless; granting blindly is not.
+m = re.search(DENY_PAT, xml) or re.search(DENY_TEXT_PAT, xml)
 if m:
-    print(center(m))
+    print(center(m)); sys.exit(0)
+
+# 4) legacy fallback: consent-shaped window matched only by the generic VPN
+#    word (older controllers) -> allow.
+if re.search(r"VPN", xml, re.I):
+    m = re.search(ALLOW_PAT, xml) or re.search(ALLOW_TEXT_PAT, xml)
+    if m:
+        print(center(m))
 TAPHELPER_PY
 }
 
