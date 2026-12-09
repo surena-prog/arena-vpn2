@@ -133,6 +133,10 @@ sleep 45
 adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$serial" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$serial" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+# Hide ANR/crash DIALOGS: they covered the VPN consent and made every
+# uiautomator dump idle-timeout to empty (runs fc7a3fb..d718e3e). The
+# underlying ANRs still log; only the blocking windows disappear.
+adb -s "$serial" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- install + launch
 install_ok=0
@@ -335,13 +339,23 @@ connect_headless() {
   local out="$diag_dir/netreg-connect.txt"
   : > "$out"
 
-  echo "--- strategy1: appops + service ---" >> "$out"
+  echo "--- vpn cmd probe ---" >> "$out"
   {
-    echo "--- vpn cmd probe ---"
     adb -s "$serial" shell cmd -l 2>/dev/null | tr ' ' '\n' | grep -iE 'vpn|permission' || true
-    adb -s "$serial" shell cmd vpn 2>&1 | head -n 8 || true
+    for c in vpn_management permission permissionmgr; do
+      echo "[$c]"
+      adb -s "$serial" shell cmd "$c" help 2>&1 | head -n 6 || true
+    done
   } >> "$out" 2>&1 || true
+
+  echo "--- strategy1: appops + top-activity + service ---" >> "$out"
   adb -s "$serial" shell appops set "$pkg" ACTIVATE_VPN allow >> "$out" 2>&1 || true
+  # The trampoline must be TOP: a background uid cannot startForegroundService
+  # (ForegroundServiceStartNotAllowedException in run1a3a303), and a top
+  # activity also lifts the FGS restriction for the run-as start below.
+  adb -s "$serial" shell am start --user 0 -n "$trampoline" \
+    -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
+  sleep 3
   if adb -s "$serial" shell run-as "$pkg" am start-foreground-service --user 0 \
       -n "$service" -a com.arena.vpn.action.CONNECT >> "$out" 2>&1; then
     if wait_for 20 tun_up; then return 0; fi
