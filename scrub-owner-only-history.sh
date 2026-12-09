@@ -29,7 +29,6 @@ git remote add origin https://github.com/surena-prog/arena-vpn2.git
 git push --force origin main
 
 # Recreate the stable tag on the rewritten tip (CI rebuilds v1.0.0 assets).
-TIP=$(git rev-parse main)
 git tag -d v1.0.0 2>/dev/null || true
 git tag -a v1.0.0 -m "Arena VPN v1.0.0 — first stable release" main
 
