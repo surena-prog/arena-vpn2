@@ -428,7 +428,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
   # App-side evidence only: bare "permission" matched thousands of
   # AconfigFlags lines and drowned the ArenaIpc/consent lines out.
-  recent_log="$(grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]' \
+  # Tag-anchored: ` I/ArenaIpc(` etc — component-name matches also hit
+  # WindowManager lines that merely mention the activity, and their
+  # multi-hundred-byte dumps squeezed every real app line out of the
+  # byte budget (c3959ee).
+  recent_log="$(grep -E ' [IEW]/(ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z])\(' \
     "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 40 | tr '\n' ';' | head -c 1800 || true)"
   # tr: the ::error workflow command is single-line — raw grep newlines
@@ -449,7 +453,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     crashhead="$(sed -n "${start_ln},$((appfatal_ln + 26))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
       | tr '\n' ';' | head -c 1500 || true)"
   else
-    crashhead="$(grep -E 'Fatal signal|has died|Scheduling restart of crashed service' \
+    crashhead="$(grep -E 'Fatal signal|Process: com\.arena\.vpn|has died.*arena|crashed service com\.arena\.vpn' \
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 6 \
       | tr '\n' ';' | head -c 700 || true)"
   fi
