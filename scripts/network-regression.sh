@@ -413,10 +413,14 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | head -n 12 | tr '\n' ';' || true)"
   focus="$(adb -s "$serial" shell timeout 10 dumpsys window 2>/dev/null \
     | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
-  recent_log="$(adb -s "$serial" logcat -d -t 3000 2>/dev/null \
-    | grep -E 'arena|Arena|VpnPermission|ArenaIpc|permission' \
-    | tail -n 25 | tr '\n' ';' | head -c 1600 || true)"
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] log=[${recent_log}]"
+  # App-side evidence only: bare "permission" matched thousands of
+  # AconfigFlags lines and drowned the ArenaIpc/consent lines out.
+  recent_log="$(adb -s "$serial" logcat -d -t 5000 2>/dev/null \
+    | grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]|com\.arena\.vpn|permissioncontroller' \
+    | tail -n 30 | tr '\n' ';' | head -c 1600 || true)"
+  keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
+    "$diag_dir/netreg-connect.txt" 2>/dev/null | head -c 700 || true)"
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] log=[${recent_log}]"
   exit 1
 fi
 
