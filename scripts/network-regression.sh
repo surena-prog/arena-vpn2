@@ -393,6 +393,17 @@ connect_headless() {
   adb -s "$serial" shell am stopservice --user 0 -n "$service" >> "$out" 2>&1 || true
   sleep 2
 
+  # strategy0: straight startservice as root. The "start-requested"
+  # restart storm means SOMETHING already started the service — most
+  # likely prep==null (consent granted in an earlier attempt) and the
+  # trampoline went straight to triggerConnect. If so, this leg skips
+  # the trampoline entirely; a SecurityException in logcat answers the
+  # consent question either way.
+  echo "--- strategy0: root startservice CONNECT ---" >> "$out"
+  adb -s "$serial" shell am startservice --user 0 -n "$service" \
+    -a com.arena.vpn.action.CONNECT >> "$out" 2>&1 || true
+  if wait_for 25 tun_up; then return 0; fi
+
   local attempt
   for attempt in 1 2 3; do
     echo "--- strategy1.$attempt: root trampoline + consent taps ---" >> "$out"
@@ -449,15 +460,15 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # The :vpn process is repeatedly killed with "bg anr" (b664d6a) — the
   # ANR trace names the exact main-thread stack blocking the service.
   anrdump="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' \
-    | awk 'BEGIN{n=0} /Cmd line: com.arena.vpn.debug:vpn/{inv=1} inv&&/"main"/{cap=1;n=0;buf=""} cap{buf=buf $0 "|"; n++} cap&&n>34{cap=0;inv=0;last=buf} END{printf "%s", last}' \
-    | head -c 1400 || true)"
+    | awk 'BEGIN{n=0} /Cmd line: com.arena.vpn.debug:vpn/{inv=1} inv&&/"main"/{cap=1;n=0;buf=""} cap{buf=buf $0 "|"; n++} cap&&n>90{cap=0;inv=0;last=buf} END{printf "%s", last}' \
+    | head -c 3500 || true)"
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
     | head -c 500 | tr '\n' ';' || true)"
   # Full trampoline conversation: consent result codes + retry ladder.
   # The generic log= field truncated at "needsConse" (2e39127) — right
   # before the answer to "did permissioncontroller ever return a result".
-  vpllog="$(grep ' VpnPermissionLaunch(' "$diag_dir/logcat-run.txt" 2>/dev/null \
+  vpllog="$(grep -E ' [IEW]/VpnPermissionLaunch\\(' "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 30 | tr '\n' ';' | head -c 1500 || true)"
   # The APP's crash head — the last FATAL belongs to whatever died last
   # (f0b3350 caught uiautomator's own DumpCommand timeout, not the app's
