@@ -427,6 +427,22 @@ connect_headless() {
   wait_for 60 tun_up
 }
 
+# Guest memory diet: under swiftshader the stock Google components
+# SIGABRT (f0d9516: com.google.android.as x2, bluetooth x2) and LMKD
+# reschedules our service restart at "0ms for mem-pressure-event".
+# Drop the crashers + reclaim page cache BEFORE the connect phase.
+adb -s "$serial" shell pm uninstall --user 0 com.google.android.as \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell pm uninstall --user 0 com.google.android.partnersetup \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell pm disable-user --user 0 com.android.bluetooth \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell pm disable-user --user 0 com.android.printspooler \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell svc bluetooth disable >/dev/null 2>&1 || true
+adb -s "$serial" shell 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 || true
+adb -s "$serial" shell am kill-all >/dev/null 2>&1 || true
+
 echo "::notice title=NetRegPhase::phase=connect"
 
 # ---------------------------------------------------------------- 2. connect
@@ -468,7 +484,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # Full trampoline conversation: consent result codes + retry ladder.
   # The generic log= field truncated at "needsConse" (2e39127) — right
   # before the answer to "did permissioncontroller ever return a result".
-  vpllog="$(grep -E ' [IEW]/VpnPermissionLaunch\\(' "$diag_dir/logcat-run.txt" 2>/dev/null \
+  vpllog="$(grep -E ' [IEW]/VpnPermissionLaunch\(' "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 30 | tr '\n' ';' | head -c 1500 || true)"
   # The APP's crash head — the last FATAL belongs to whatever died last
   # (f0b3350 caught uiautomator's own DumpCommand timeout, not the app's
