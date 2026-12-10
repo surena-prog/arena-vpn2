@@ -436,10 +436,19 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
     | head -c 500 | tr '\n' ';' || true)"
-  crashlines="$(grep -E 'FATAL EXCEPTION|AndroidRuntime|Process: com\.arena\.vpn|has died' \
-    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
-    | tr '\n' ';' | head -c 700 || true)"
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashlines}] log=[${recent_log}]"
+  # The HEAD of the last crash (exception class + first app frame) — tail
+  # frames alone (2d0b05e) only showed KillApplicationHandler boilerplate.
+  crashhead=""
+  fatal_ln="$(grep -n 'FATAL EXCEPTION' "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
+  if [[ -n "$fatal_ln" ]]; then
+    crashhead="$(sed -n "${fatal_ln},$((fatal_ln + 28))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
+      | tr '\n' ';' | head -c 1500 || true)"
+  else
+    crashhead="$(grep -E 'Process: com\.arena\.vpn|has died' \
+      "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 6 \
+      | tr '\n' ';' | head -c 700 || true)"
+  fi
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashhead}] log=[${recent_log}]"
   exit 1
 fi
 
