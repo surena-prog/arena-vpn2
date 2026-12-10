@@ -129,6 +129,15 @@ record "emulator-ready" "PASS"
 # dumps (runs fc7a3fb..1a3a303).
 sleep 45
 
+# Persistent logcat capture: the ring buffer churns thousands of system
+# lines per minute and by FAIL time every ArenaIpc/VpnPermissionLaunch
+# line had scrolled out (runs b8c761a..f5995b1). Capture the whole run
+# to a file; adbd does not restart after this point (adb root is done).
+adb logcat -c >/dev/null 2>&1 || true
+adb logcat -v time > "$diag_dir/logcat-run.txt" 2>&1 &
+LOGCAT_CAPTURE_PID=$!
+trap 'kill "$LOGCAT_CAPTURE_PID" 2>/dev/null || true' EXIT
+
 # Animations cost CPU the consent dialog needs — disable them.
 adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb -s "$serial" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
@@ -415,9 +424,9 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
   # App-side evidence only: bare "permission" matched thousands of
   # AconfigFlags lines and drowned the ArenaIpc/consent lines out.
-  recent_log="$(adb -s "$serial" logcat -d -t 5000 2>/dev/null \
-    | grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]|com\.arena\.vpn|permissioncontroller' \
-    | tail -n 30 | tr '\n' ';' | head -c 1600 || true)"
+  recent_log="$(grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]|com\.arena\.vpn|permissioncontroller' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null \
+    | tail -n 40 | tr '\n' ';' | head -c 1800 || true)"
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null | head -c 700 || true)"
   record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] log=[${recent_log}]"
@@ -456,7 +465,8 @@ if [ -n "$after_pid" ]; then
 else
   record "modem-data-app-alive" "FAIL (app process died during data flap)"
 fi
-if grep -E 'FATAL EXCEPTION|Process.*crash|has died' "$diag_dir/logcat.txt" 2>/dev/null \
+if grep -E 'FATAL EXCEPTION|Process.*crash|has died' \
+  "$diag_dir/logcat-run.txt" "$diag_dir/logcat.txt" 2>/dev/null \
   | grep -i "arena" | head -n 1 | grep -q .; then
   record "modem-data-no-crash" "FAIL (arena.vpn fatal during data flap)"
 else
