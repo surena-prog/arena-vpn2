@@ -444,7 +444,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   appfatal_ln="$(grep -n 'Process: com\.arena\.vpn' "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 1 | cut -d: -f1 || true)"
   if [[ -n "$appfatal_ln" ]]; then
-    local start_ln=$((appfatal_ln - 3))
+    start_ln=$((appfatal_ln - 3))
     (( start_ln < 1 )) && start_ln=1
     crashhead="$(sed -n "${start_ln},$((appfatal_ln + 26))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
       | tr '\n' ';' | head -c 1500 || true)"
