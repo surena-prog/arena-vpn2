@@ -324,9 +324,8 @@ tap_consent_dialog() {
     # pass re-fires the trampoline so consent relaunches (singleTask +
     # onNewIntent make this idempotent).
     if (( _tap_i % 8 == 7 )); then
-      # run-as only: the trampoline is exported=false, so a shell am start
-      # is a guaranteed SecurityException (f3baa59 key=).
-      adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
+      # plain am: adbd is root by now (uid0 is export-exempt)
+      adb -s "$serial" shell am start --user 0 -n "$trampoline" \
         -a com.arena.vpn.action.SURFACE_CONNECT >/dev/null 2>&1 || true
       sleep 3
     fi
@@ -358,22 +357,18 @@ connect_headless() {
     done
   } >> "$out" 2>&1 || true
 
-  echo "--- strategy1: appops + top-activity + service ---" >> "$out"
+  echo "--- strategy1: appops + root + trampoline + taps ---" >> "$out"
   adb -s "$serial" shell appops set "$pkg" ACTIVATE_VPN allow >> "$out" 2>&1 || true
-  # The trampoline must be TOP: a background uid cannot startForegroundService
-  # (ForegroundServiceStartNotAllowedException in run1a3a303), and a top
-  # activity also lifts the FGS restriction for the run-as start below.
-  # shell `am start` is DENIED — VpnPermissionLaunchActivity is
-  # android:exported=false (SecurityException from uid2000, key= of
-  # f3baa59). run-as runs as the app's own uid, so non-exported is fine.
-  adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
-    -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
-  sleep 3
-  if adb -s "$serial" shell run-as "$pkg" am start-foreground-service --user 0 \
-      -n "$service" -a com.arena.vpn.action.CONNECT >> "$out" 2>&1; then
-    if wait_for 20 tun_up; then return 0; fi
-  fi
 
+  # ROOT FIRST: adbd-as-root makes plain `am start` uid0, which is exempt
+  # from the exported=false check — this is the launch that actually
+  # opened the trampoline in ebf2c2e (WindowManager task evidence).
+  # Pre-root shell am is uid2000 (denied, f3baa59) and run-as am is
+  # denied by the callerPackage=shell/uid mismatch (da688c9) — neither
+  # can ever work. The run-as startForegroundService leg is gone too:
+  # BSFL sees callingPackage=com.android.shell + uidState NONE and
+  # denies unconditionally — only the app's own in-app
+  # startForegroundVpnSafely (after a consent RESULT_OK) can pass.
   adb -s "$serial" root >> "$out" 2>&1 || true
   adb -s "$serial" wait-for-device || true
   local waited=0
@@ -383,12 +378,10 @@ connect_headless() {
     if (( waited > 30 )); then break; fi
   done
 
-  # The consent host can ANR and get killed ("bg anr"), taking the dialog
-  # with it — relaunch the trampoline up to three times.
   local attempt
   for attempt in 1 2 3; do
-    echo "--- strategy2.$attempt: run-as trampoline + consent taps ---" >> "$out"
-    adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
+    echo "--- strategy1.$attempt: root trampoline + consent taps ---" >> "$out"
+    adb -s "$serial" shell am start --user 0 -n "$trampoline" \
       -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
     sleep 3
     tap_consent_dialog || true
@@ -397,9 +390,9 @@ connect_headless() {
   done
   wait_for 30 tun_up && return 0
 
-  # Last resort: run-as form again with a longer tap window.
-  echo "--- strategy3: run-as trampoline ---" >> "$out"
-  adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
+  # Last resort: another root launch with a longer tap window.
+  echo "--- strategy2: root trampoline, extended taps ---" >> "$out"
+  adb -s "$serial" shell am start --user 0 -n "$trampoline" \
     -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
   sleep 3
   if ! tun_up; then
@@ -427,7 +420,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2 | tr '\n' ';' | tr -d '\r' || true)"
   # App-side evidence only: bare "permission" matched thousands of
   # AconfigFlags lines and drowned the ArenaIpc/consent lines out.
-  recent_log="$(grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]|com\.arena\.vpn' \
+  recent_log="$(grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]' \
     "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 40 | tr '\n' ';' | head -c 1800 || true)"
   # tr: the ::error workflow command is single-line — raw grep newlines
