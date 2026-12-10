@@ -436,15 +436,20 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
     | head -c 500 | tr '\n' ';' || true)"
-  # The HEAD of the last crash (exception class + first app frame) — tail
-  # frames alone (2d0b05e) only showed KillApplicationHandler boilerplate.
+  # The APP's crash head — the last FATAL belongs to whatever died last
+  # (f0b3350 caught uiautomator's own DumpCommand timeout, not the app's
+  # service crash). Anchor on `Process: com.arena.vpn.debug` and take the
+  # lines around it; fall back to native Fatal signal / process death.
   crashhead=""
-  fatal_ln="$(grep -n 'FATAL EXCEPTION' "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
-  if [[ -n "$fatal_ln" ]]; then
-    crashhead="$(sed -n "${fatal_ln},$((fatal_ln + 28))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
+  appfatal_ln="$(grep -n 'Process: com\.arena\.vpn' "$diag_dir/logcat-run.txt" 2>/dev/null \
+    | tail -n 1 | cut -d: -f1 || true)"
+  if [[ -n "$appfatal_ln" ]]; then
+    local start_ln=$((appfatal_ln - 3))
+    (( start_ln < 1 )) && start_ln=1
+    crashhead="$(sed -n "${start_ln},$((appfatal_ln + 26))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
       | tr '\n' ';' | head -c 1500 || true)"
   else
-    crashhead="$(grep -E 'Process: com\.arena\.vpn|has died' \
+    crashhead="$(grep -E 'Fatal signal|has died|Scheduling restart of crashed service' \
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 6 \
       | tr '\n' ';' | head -c 700 || true)"
   fi
