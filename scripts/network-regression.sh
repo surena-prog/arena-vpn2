@@ -427,8 +427,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   recent_log="$(grep -E 'ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z]|com\.arena\.vpn|permissioncontroller' \
     "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 40 | tr '\n' ';' | head -c 1800 || true)"
+  # tr: the ::error workflow command is single-line — raw grep newlines
+  # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
-    "$diag_dir/netreg-connect.txt" 2>/dev/null | head -c 700 || true)"
+    "$diag_dir/netreg-connect.txt" 2>/dev/null \
+    | head -c 700 | tr '\n' ';' || true)"
   record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] log=[${recent_log}]"
   exit 1
 fi
