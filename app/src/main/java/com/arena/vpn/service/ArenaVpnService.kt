@@ -1,5 +1,6 @@
 package com.arena.vpn.service
 
+import android.util.Log
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -60,6 +61,11 @@ import com.arena.vpn.data.NetworkPolicyManager
 class ArenaVpnService : VpnService() {
 
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, err ->
+        Log.e(
+            "ArenaVpnService",
+            "Handled service coroutine exception: ${err.javaClass.simpleName}: ${err.message}",
+            err
+        )
         LogBuffer.append(
             "WARN",
             "[VPN-Safe] Handled service coroutine exception: ${err.javaClass.simpleName}: ${err.message}"
@@ -551,6 +557,7 @@ class ArenaVpnService : VpnService() {
         }
         processActivityEpoch.incrementAndGet()
         val action = intent.action ?: ArenaIpc.ACTION_CONNECT
+        Log.i("ArenaVpnService", "onStartCommand action=$action startId=$startId")
 
         when (action) {
             SERVICE_INTERFACE -> {
@@ -573,12 +580,15 @@ class ArenaVpnService : VpnService() {
                     protocolSummary = summary
                 )
                 promoteToForeground(initialBootTel)
+                Log.i("ArenaVpnService", "promoteToForeground done phase=${initialBootTel.phase}")
                 publishTelemetry(initialBootTel, forceWidgetUpdate = false)
+                Log.i("ArenaVpnService", "publishTelemetry done")
                 launchFreshConnectSession(
                     explicitProfileId = explicitProfileId,
                     explicitEngineMode = explicitEngineMode,
                     keepExistingTun = false
                 )
+                Log.i("ArenaVpnService", "launchFreshConnectSession scheduled")
             }
 
             ArenaIpc.ACTION_RECONNECT -> {

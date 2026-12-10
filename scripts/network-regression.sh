@@ -453,9 +453,9 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     crashhead="$(sed -n "${start_ln},$((appfatal_ln + 26))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
       | tr '\n' ';' | head -c 1500 || true)"
   else
-    crashhead="$(grep -E 'Fatal signal|Process: com\.arena\.vpn|has died.*arena|crashed service com\.arena\.vpn' \
-      "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 6 \
-      | tr '\n' ';' | head -c 700 || true)"
+    crashhead="$(grep -E 'Fatal signal|Process: com\.arena\.vpn|has died.*arena|crashed service com\.arena\.vpn|lmkd.*arena|Killing.*arena.*adj|am_kill.*arena' \
+      "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
+      | tr '\n' ';' | head -c 900 || true)"
   fi
   record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashhead}] log=[${recent_log}]"
   exit 1
