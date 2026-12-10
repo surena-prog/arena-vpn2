@@ -340,11 +340,11 @@ connect_headless() {
   #     it, establish works with no dialog at all) + direct service start.
   #     The service runs under run-as so its same-uid start sidesteps the
   #     BIND_VPN_SERVICE caller check.
-  #  2. run-as am start of the exported=false trampoline (same uid —
-  #     shell uid2000 is denied: SecurityException in f3baa59 key=) then
+  #  2. adb root, then plain am start of the exported=false trampoline
+  #     (uid0 is export-exempt — the launch evidenced in ebf2c2e) with
   #     consent taps until tun appears.
-  #  3. run-as trampoline retry (kept as the last-resort leg).
-  # The consent tap only matters for strategies 2/3.
+  #  3. One more root launch with an extended tap window.
+  # The consent tap only matters for legs 2/3.
   local out="$diag_dir/netreg-connect.txt"
   : > "$out"
 
