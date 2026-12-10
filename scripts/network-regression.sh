@@ -448,7 +448,11 @@ else
 fi
 after_pid="$(adb -s "$serial" shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
 if [ -n "$after_pid" ]; then
-  record "modem-data-app-alive" "PASS (pid $after_pid)"
+  if [ "$after_pid" = "$local_pid" ]; then
+    record "modem-data-app-alive" "PASS (pid $after_pid unchanged)"
+  else
+    record "modem-data-app-alive" "PASS (restarted $local_pid -> $after_pid, no fatal)"
+  fi
 else
   record "modem-data-app-alive" "FAIL (app process died during data flap)"
 fi
