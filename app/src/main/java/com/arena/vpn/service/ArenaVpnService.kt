@@ -1161,6 +1161,11 @@ class ArenaVpnService : VpnService() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Throwable) {
+                Log.e(
+                    "ArenaVpnService",
+                    "Connect orchestration failed: ${e.javaClass.simpleName}: ${e.message}",
+                    e
+                )
                 LogBuffer.append(
                     "WARN",
                     "[VPN-Safe] Connect orchestration failed: " +

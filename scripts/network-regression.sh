@@ -434,11 +434,16 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # byte budget (c3959ee).
   recent_log="$(grep -E ' [IEW]/(ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z])\(' \
     "$diag_dir/logcat-run.txt" 2>/dev/null \
-    | tail -n 40 | tr '\n' ';' | head -c 1800 || true)"
+    | tail -n 60 | tr '\n' ';' | head -c 3000 || true)"
   # tr: the ::error workflow command is single-line — raw grep newlines
   # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
   proclist="$(adb -s "$serial" shell ps -A 2>/dev/null | grep -i arena \
     | awk '{print $9, $2}' | tr '\n' ';' | head -c 300 || true)"
+  # The :vpn process is repeatedly killed with "bg anr" (b664d6a) — the
+  # ANR trace names the exact main-thread stack blocking the service.
+  anrdump="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' \
+    | awk 'BEGIN{n=0} /Cmd line: com.arena.vpn.debug:vpn/{inv=1} inv&&/"main"/{cap=1;n=0;buf=""} cap{buf=buf $0 "|"; n++} cap&&n>34{cap=0;inv=0;last=buf} END{printf "%s", last}' \
+    | head -c 1400 || true)"
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
     | head -c 500 | tr '\n' ';' || true)"
@@ -456,7 +461,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
       | tr '\n' ';' | head -c 900 || true)"
   fi
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashhead}] ps=[${proclist}] log=[${recent_log}]"
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashhead}] ps=[${proclist}] anr=[${anrdump}] log=[${recent_log}]"
   exit 1
 fi
 
