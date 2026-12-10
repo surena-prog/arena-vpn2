@@ -430,6 +430,35 @@ echo "::notice title=NetRegPhase::phase=through-tunnel"
 if dns_ok; then record "through-tunnel-dns" "PASS"; else record "through-tunnel-dns" "FAIL"; fi
 if tcp_ok; then record "through-tunnel-tcp" "PASS"; else record "through-tunnel-tcp" "FAIL"; fi
 
+echo "::notice title=NetRegPhase::phase=modem-data-flap"
+
+# ---------------------------------------------------------------- 3b. modem/mobile data
+# The field complaint verbatim: "the app kills my modem / SIM data dies".
+# Mobile data is flapped WHILE the tunnel is up — the exact state where
+# the crash was reported — and the contract is: data comes back, the app
+# survives it, and no arena.vpn fatal lands in logcat.
+local_pid="$(adb -s "$serial" shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
+adb -s "$serial" shell svc data disable >/dev/null 2>&1 || true
+sleep 10
+adb -s "$serial" shell svc data enable >/dev/null 2>&1 || true
+if wait_for 30 net_ok; then
+  record "modem-data-flap-restore" "PASS"
+else
+  record "modem-data-flap-restore" "FAIL (mobile data did not come back after flap — modem killed)"
+fi
+after_pid="$(adb -s "$serial" shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
+if [ -n "$after_pid" ]; then
+  record "modem-data-app-alive" "PASS (pid $after_pid)"
+else
+  record "modem-data-app-alive" "FAIL (app process died during data flap)"
+fi
+if grep -E 'FATAL EXCEPTION|Process.*crash|has died' "$diag_dir/logcat.txt" 2>/dev/null \
+  | grep -i "arena" | head -n 1 | grep -q .; then
+  record "modem-data-no-crash" "FAIL (arena.vpn fatal during data flap)"
+else
+  record "modem-data-no-crash" "PASS"
+fi
+
 echo "::notice title=NetRegPhase::phase=force-stop"
 
 # ---------------------------------------------------------------- 4. force-stop = THE contract
