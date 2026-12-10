@@ -368,7 +368,13 @@ class ArenaVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { cachedLanguage = ArenaRepository.loadStore(this).settings.language }
+        // loadStore triggers kotlinx.serialization <clinit> (netreg 2e39127
+        // ANR: main thread in AetherProtocolSerializer.<clinit> while the
+        // system_server was congested) — that work must never delay the
+        // startForeground deadline on the main thread.
+        serviceScope.launch {
+            runCatching { cachedLanguage = ArenaRepository.loadStore(this@ArenaVpnService).settings.language }
+        }
         systemWatchers = ServiceWatchersManager(
             service = this,
             serviceScope = serviceScope,

@@ -34,11 +34,13 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         Log.i(TAG, "consent result code=${result.resultCode} retry=$consentRetries")
         if (result.resultCode == Activity.RESULT_CANCELED &&
-            storeNeedsConsent() && consentRetries < 3
+            storeNeedsConsent() && consentRetries < 10
         ) {
             // permissioncontroller can be ANR-killed under CI load and the
-            // consent returns CANCELED instantly — retry while we are still
-            // the top activity instead of silently giving up.
+            // consent returns CANCELED instantly — retry with a stagger so
+            // the permission stack can settle between attempts (a tight
+            // retry loop was hammering the already-congested
+            // system_server and every attempt bounced instantly).
             consentRetries++
             Log.i(TAG, "consent canceled but still needed — retry #$consentRetries")
             val retryPrep = VpnService.prepare(this)
@@ -46,7 +48,9 @@ class VpnPermissionLaunchActivity : ComponentActivity() {
                 finishQuietly()
                 return@registerForActivityResult
             }
-            vpnConsentLauncher.launch(retryPrep)
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed) vpnConsentLauncher.launch(retryPrep)
+            }, 2_000L)
             return@registerForActivityResult
         }
         if (result.resultCode == Activity.RESULT_OK) {
