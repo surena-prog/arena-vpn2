@@ -437,6 +437,8 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | tail -n 40 | tr '\n' ';' | head -c 1800 || true)"
   # tr: the ::error workflow command is single-line — raw grep newlines
   # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
+  proclist="$(adb -s "$serial" shell ps -A 2>/dev/null | grep -i arena \
+    | awk '{print $9, $2}' | tr '\n' ';' | head -c 300 || true)"
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
     | head -c 500 | tr '\n' ';' || true)"
@@ -445,19 +447,16 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # service crash). Anchor on `Process: com.arena.vpn.debug` and take the
   # lines around it; fall back to native Fatal signal / process death.
   crashhead=""
-  appfatal_ln="$(grep -n 'Process: com\.arena\.vpn' "$diag_dir/logcat-run.txt" 2>/dev/null \
-    | tail -n 1 | cut -d: -f1 || true)"
-  if [[ -n "$appfatal_ln" ]]; then
-    start_ln=$((appfatal_ln - 3))
-    (( start_ln < 1 )) && start_ln=1
-    crashhead="$(sed -n "${start_ln},$((appfatal_ln + 26))p" "$diag_dir/logcat-run.txt" 2>/dev/null \
-      | tr '\n' ';' | head -c 1500 || true)"
+  if grep -q 'Process: com\.arena\.vpn' "$diag_dir/logcat-run.txt" 2>/dev/null; then
+    # every app FATAL block, newest last — byte-tail keeps the recent ones
+    crashhead="$(grep -B3 -A18 'Process: com\.arena\.vpn' "$diag_dir/logcat-run.txt" 2>/dev/null \
+      | tr '\n' ';' | tail -c 1500 || true)"
   else
     crashhead="$(grep -E 'Fatal signal|Process: com\.arena\.vpn|has died.*arena|crashed service com\.arena\.vpn|lmkd.*arena|Killing.*arena.*adj|am_kill.*arena' \
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
       | tr '\n' ';' | head -c 900 || true)"
   fi
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashhead}] log=[${recent_log}]"
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashhead}] ps=[${proclist}] log=[${recent_log}]"
   exit 1
 fi
 
