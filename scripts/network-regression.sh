@@ -341,9 +341,10 @@ connect_headless() {
   #     it, establish works with no dialog at all) + direct service start.
   #     The service runs under run-as so its same-uid start sidesteps the
   #     BIND_VPN_SERVICE caller check.
-  #  2. adb root (google_apis images allow it) then plain am start of the
-  #     exported=false trampoline — root is exempt from the export check.
-  #  3. Plain am start (works if the component is ever exported).
+  #  2. run-as am start of the exported=false trampoline (same uid —
+  #     shell uid2000 is denied: SecurityException in f3baa59 key=) then
+  #     consent taps until tun appears.
+  #  3. run-as trampoline retry (kept as the last-resort leg).
   # The consent tap only matters for strategies 2/3.
   local out="$diag_dir/netreg-connect.txt"
   : > "$out"
@@ -386,8 +387,8 @@ connect_headless() {
   # with it — relaunch the trampoline up to three times.
   local attempt
   for attempt in 1 2 3; do
-    echo "--- strategy2.$attempt: root + trampoline ---" >> "$out"
-    adb -s "$serial" shell am start --user 0 -n "$trampoline" \
+    echo "--- strategy2.$attempt: run-as trampoline + consent taps ---" >> "$out"
+    adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
       -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
     sleep 3
     tap_consent_dialog || true
@@ -396,8 +397,7 @@ connect_headless() {
   done
   wait_for 30 tun_up && return 0
 
-  # Last resort: run-as form (kept for completeness; callerPackage mismatch
-  # on API35 usually rejects it, but a future platform may not).
+  # Last resort: run-as form again with a longer tap window.
   echo "--- strategy3: run-as trampoline ---" >> "$out"
   adb -s "$serial" shell run-as "$pkg" am start --user 0 -n "$trampoline" \
     -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
