@@ -127,6 +127,14 @@ record "emulator-ready" "PASS"
 # Let the post-boot GMS/NearbySharing churn settle: those first-minute storms
 # produced the systemui/permissioncontroller ANRs that block uiautomator
 # dumps (runs fc7a3fb..1a3a303).
+# Root BEFORE the logcat capture: strategy1's adb root restarts adbd
+# and would kill a running capture (68f0fd6 log=[] was empty exactly
+# this way while Starting: proved the trampoline ran). Once root is
+# established here, strategy1's `adb root` is a no-op and never restarts
+# adbd again.
+adb root >/dev/null 2>&1 || true
+adb wait-for-device >/dev/null 2>&1 || true
+
 sleep 45
 
 # Persistent logcat capture: the ring buffer churns thousands of system
@@ -427,8 +435,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
-    | head -c 700 | tr '\n' ';' || true)"
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] log=[${recent_log}]"
+    | head -c 500 | tr '\n' ';' || true)"
+  crashlines="$(grep -E 'FATAL EXCEPTION|AndroidRuntime|Process: com\.arena\.vpn|has died' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
+    | tr '\n' ';' | head -c 700 || true)"
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] crash=[${crashlines}] log=[${recent_log}]"
   exit 1
 fi
 
