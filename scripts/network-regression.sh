@@ -473,6 +473,10 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
   proclist="$(adb -s "$serial" shell ps -A 2>/dev/null | grep -i arena \
     | awk '{print $9, $2}' | tr '\n' ';' | head -c 300 || true)"
+  # The ANR *subject* (events buffer) says what timed out — service, broadcast,
+  # input — without needing the trace at all.
+  amanr="$(adb -s "$serial" shell logcat -d -b events 2>/dev/null \
+    | grep -E 'am_anr' | tail -n 4 | tr '\n' ';' | head -c 700 || true)"
   # The :vpn process is repeatedly killed with "bg anr" (b664d6a) — the
   # ANR trace names the exact main-thread stack blocking the service.
   anrdump="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' \
@@ -500,7 +504,13 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
       | tr '\n' ';' | head -c 900 || true)"
   fi
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] anr=[${anrdump}] log=[${recent_log}]"
+  # GitHub caps one annotation at ~4096 bytes; the combined message always
+  # squeezed anr=[...] and log=[...] out (only the ANR header survived —
+  # ca5389d). Emit the stack and the log as their own annotations.
+  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
+  [ -n "$amanr" ] && record "vpn-anr-subject" "${amanr}"
+  [ -n "$anrdump" ] && record "vpn-anr" "${anrdump}"
+  [ -n "$recent_log" ] && record "vpn-log" "${recent_log}"
   exit 1
 fi
 

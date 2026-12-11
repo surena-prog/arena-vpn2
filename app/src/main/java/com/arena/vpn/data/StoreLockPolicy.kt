@@ -16,21 +16,24 @@ package com.arena.vpn.data
  *  - **[Stage.READ]** proceeds — refusing to read would make the app unusable during a transient
  *    filesystem hiccup — but always warns, so a lockless read is never invisible.
  *
- * Both paths retry [ATTEMPTS] times with [RETRY_DELAY_MS] between attempts (≈2s budget), because the
+ * Both paths retry [ATTEMPTS] times with [RETRY_DELAY_MS] between attempts (≈1s write budget), because the
  * common cause is a momentary overlap with the other process, not a broken filesystem.
  */
 internal object StoreLockPolicy {
 
     /**
-     * Lock-acquisition attempts and pause between them. With `tryLock()` (see
-     * `ArenaRepository.withCrossProcessLockStrict`) the loop polls instead of
-     * blocking in fcntl: 40 x 50ms ≈ 2s worst case — safely under the 5s ANR
-     * threshold, while still absorbing a normal cross-process store overlap.
-     * The previous 3 x 12ms budget only existed because `lock()` was assumed
-     * to fail fast; it never returned while contended, which is exactly how
-     * the `:vpn` process ANR'd in netreg run 6130af7.
+     * Lock-acquisition attempts and pause between them for WRITES. With
+     * `tryLock()` (see `ArenaRepository.withCrossProcessLockStrict`) the loop
+     * polls instead of blocking in fcntl: 20 x 50ms = 1s worst case — several
+     * stacked writes still fit inside the 5s ANR threshold, while a normal
+     * cross-process overlap (tens of ms) is absorbed on the first attempts.
+     * Reads never enter this loop at all: `withCrossProcessLock` does a single
+     * tryLock and falls back lockless immediately (atomic rename makes that
+     * safe). The original 3 x 12ms budget only existed because `lock()` was
+     * assumed to fail fast; it never returned while contended, which is how
+     * the `:vpn` process ANR'd in netreg runs 6130af7/ca5389d.
      */
-    const val ATTEMPTS: Int = 40
+    const val ATTEMPTS: Int = 20
     const val RETRY_DELAY_MS: Long = 50L
 
     enum class Stage { WRITE, READ }

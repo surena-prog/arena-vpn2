@@ -39,25 +39,27 @@ class StoreLockPolicyTest {
 
     @Test
     fun `retries stop after the configured number of attempts`() {
-        assertEquals(40, StoreLockPolicy.ATTEMPTS)
+        assertEquals(20, StoreLockPolicy.ATTEMPTS)
         assertTrue(StoreLockPolicy.shouldRetry(1))
-        assertTrue(StoreLockPolicy.shouldRetry(39))
-        assertFalse(StoreLockPolicy.shouldRetry(40))
-        assertFalse(StoreLockPolicy.shouldRetry(41))
+        assertTrue(StoreLockPolicy.shouldRetry(19))
+        assertFalse(StoreLockPolicy.shouldRetry(20))
+        assertFalse(StoreLockPolicy.shouldRetry(21))
     }
 
     /**
-     * The lock wait must stay bounded well under the 5s ANR threshold. This is
-     * the regression that let `FileChannel.lock()` park `:vpn` in fcntl
-     * indefinitely while the main process held the store lock (netreg 6130af7:
-     * `FileDispatcherImpl_lock0` in the ANR trace). The loop now polls
-     * `tryLock()` with this budget, so the worst case is the budget, not forever.
+     * The WRITE lock wait must stay bounded well under the 5s ANR threshold,
+     * and reads must not wait at all (single tryLock, immediate lockless
+     * fallback — `withCrossProcessLock`). This is the regression that let
+     * `FileChannel.lock()` park `:vpn` in fcntl indefinitely while the main
+     * process held the store lock (netreg 6130af7: `FileDispatcherImpl_lock0`
+     * in the ANR trace), and its stacked 2s read waits kept the ANR alive in
+     * ca5389d.
      */
     @Test
-    fun `the lock wait budget stays under the ANR threshold`() {
+    fun `the write lock budget stays under the ANR threshold`() {
         val worstCaseMs = StoreLockPolicy.ATTEMPTS * StoreLockPolicy.RETRY_DELAY_MS
         assertTrue("budget=${worstCaseMs}ms must beat the 5s ANR limit", worstCaseMs < 5_000)
-        assertTrue("budget must still absorb a real store overlap", worstCaseMs >= 1_000)
+        assertTrue("budget must still absorb a real store overlap", worstCaseMs >= 500)
     }
 
     @Test
