@@ -12,6 +12,9 @@
 # Every check is recorded as PASS/FAIL; any FAIL fails the job.
 set -Eeuo pipefail
 
+# Monotonic annotation-position counter (see record()).
+ANN_SEQ=0
+
 serial="${ANDROID_SERIAL:-emulator-5554}"
 diag_dir="${RUNNER_TEMP:-/tmp}/android-emulator-diagnostics"
 mkdir -p "$diag_dir"
@@ -33,7 +36,12 @@ record() {
   if [[ "$2" == FAIL* ]]; then
     failures=$((failures + 1))
     # GitHub keeps only the first line of an annotation — keep it single-line.
-    echo "::error title=NetReg:${1}::${2}"
+    # Unique file/line per call: the checks API stores ONE annotation per
+    # (path, line, level), and the default position (file=.github, line=1)
+    # made every record overwrite the previous one — only the last survived
+    # (65fe908: vpn-diag emitted, never stored).
+    ANN_SEQ=$((ANN_SEQ + 1))
+    echo "::error file=scripts/network-regression.sh,line=${ANN_SEQ},title=NetReg:${1}::${2}"
   fi
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf '| %s | %s |\n' "$1" "$2" >> "$GITHUB_STEP_SUMMARY"
@@ -50,10 +58,12 @@ on_err() {
   # Inside $( ) the inherited trap would emit nested annotations into the
   # very string being built — skip; the parent sees the non-zero status anyway.
   if (( BASH_SUBSHELL > 0 )); then return 0; fi
-  echo "::error title=NetRegCrash::unexpected exit=$rc at script line $line"
+  ANN_SEQ=$((ANN_SEQ + 1))
+  echo "::error file=scripts/network-regression.sh,line=${ANN_SEQ},title=NetRegCrash::unexpected exit=$rc at script line $line"
   if [[ -f "$results" ]]; then
     while IFS=$'\t' read -r name res; do
-      echo "::error title=NetRegResult::${name}: ${res}"
+      ANN_SEQ=$((ANN_SEQ + 1))
+      echo "::error file=scripts/network-regression.sh,line=${ANN_SEQ},title=NetRegResult::${name}: ${res}"
     done < "$results"
   fi
   return 0
@@ -443,7 +453,7 @@ adb -s "$serial" shell svc bluetooth disable >/dev/null 2>&1 || true
 adb -s "$serial" shell 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 || true
 adb -s "$serial" shell am kill-all >/dev/null 2>&1 || true
 
-echo "::notice title=NetRegPhase::phase=connect"
+echo "::notice file=scripts/network-regression.sh,line=446,title=NetRegPhase::phase=connect"
 
 # ---------------------------------------------------------------- 2. connect
 if connect_headless; then
@@ -516,13 +526,13 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   exit 1
 fi
 
-echo "::notice title=NetRegPhase::phase=through-tunnel"
+echo "::notice file=scripts/network-regression.sh,line=519,title=NetRegPhase::phase=through-tunnel"
 
 # ---------------------------------------------------------------- 3. through-tunnel
 if dns_ok; then record "through-tunnel-dns" "PASS"; else record "through-tunnel-dns" "FAIL"; fi
 if tcp_ok; then record "through-tunnel-tcp" "PASS"; else record "through-tunnel-tcp" "FAIL"; fi
 
-echo "::notice title=NetRegPhase::phase=modem-data-flap"
+echo "::notice file=scripts/network-regression.sh,line=525,title=NetRegPhase::phase=modem-data-flap"
 
 # ---------------------------------------------------------------- 3b. modem/mobile data
 # The field complaint verbatim: "the app kills my modem / SIM data dies".
@@ -556,7 +566,7 @@ else
   record "modem-data-no-crash" "PASS"
 fi
 
-echo "::notice title=NetRegPhase::phase=force-stop"
+echo "::notice file=scripts/network-regression.sh,line=559,title=NetRegPhase::phase=force-stop"
 
 # ---------------------------------------------------------------- 4. force-stop = THE contract
 adb shell am force-stop "$pkg"
@@ -573,7 +583,7 @@ fi
 if dns_ok; then record "force-stop-dns-restored" "PASS"; else record "force-stop-dns-restored" "FAIL"; fi
 ping_ok && record "force-stop-ping" "PASS" || record "force-stop-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
 
-echo "::notice title=NetRegPhase::phase=reconnect-disconnect"
+echo "::notice file=scripts/network-regression.sh,line=576,title=NetRegPhase::phase=reconnect-disconnect"
 
 # ---------------------------------------------------------------- 5. reconnect + clean disconnect
 # No MainActivity launch here either (see the note in the install phase).
@@ -604,7 +614,7 @@ fi
 if dns_ok; then record "disconnect-dns-ok" "PASS"; else record "disconnect-dns-ok" "FAIL"; fi
 ping_ok && record "disconnect-ping" "PASS" || record "disconnect-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
 
-echo "::notice title=NetRegPhase::phase=final-logcat"
+echo "::notice file=scripts/network-regression.sh,line=607,title=NetRegPhase::phase=final-logcat"
 
 # ---------------------------------------------------------------- 6. no fatal errors during the run
 if adb -s "$serial" logcat -d -t 4000 2>/dev/null \
