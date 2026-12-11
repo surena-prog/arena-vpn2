@@ -508,9 +508,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # squeezed anr=[...] and log=[...] out (only the ANR header survived —
   # ca5389d). Emit the stack and the log as their own annotations.
   record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
-  [ -n "$amanr" ] && record "vpn-anr-subject" "${amanr}"
-  [ -n "$anrdump" ] && record "vpn-anr" "${anrdump}"
-  [ -n "$recent_log" ] && record "vpn-log" "${recent_log}"
+  # if-guards, not `&&`: under set -e a failing `[ -n "" ] && record` list
+  # exits the script and silently dropped these annotations in bcbe101.
+  if [ -n "$amanr" ]; then record "vpn-anr-subject" "${amanr}"; fi
+  if [ -n "$anrdump" ]; then record "vpn-anr" "${anrdump}"; fi
+  if [ -n "$recent_log" ]; then record "vpn-log" "${recent_log}"; fi
   exit 1
 fi
 
