@@ -528,18 +528,25 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   if [ -n "$recent_log" ]; then record "vpn-log" "len=${#recent_log} ${recent_log}"; fi
   record "vpn-diag" "seq=$ANN_SEQ am=${#amanr} anr=${#anrdump} log=${#recent_log} vpl=${#vpllog} set=[${amanr+Y}${anrdump+Y}${recent_log+Y}] logf=$([ -f "$diag_dir/logcat-run.txt" ] && echo Y || echo n)"
 
+  # ANR java frames, compacted: `at pkg.Class.method(File.java:12)` ->
+  # `pkg.Class.method:12`. The thread header ate the whole 120-char budget
+  # in 336d30f; frames are what identify the blocker.
+  anr_frames="$(printf '%s' "$anrdump" \
+    | grep -oE 'at [A-Za-z0-9_.$]+\([A-Za-z0-9_.$]+:[0-9]+\)' \
+    | head -n 5 \
+    | sed -e 's/^at //' -e 's/([^)]*)$//' -e 's/(.*:/ :/' \
+    | tr '\n' '+' | cut -c1-160)"
+
   # Side-channel GitHub CAN see even when annotations dedupe: the artifact
-  # name (readable via the actions API without downloading it). Sanitized
-  # head of the ANR main-thread window rides in the name — that is the
-  # stack we have been chasing since 6130af7.
-  anr_head="$(printf '%s' "$anrdump" \
-    | tr -c 'A-Za-z0-9._:-' ' ' | tr -s ' ' | cut -c1-120)"
-  diag_name="diag-s${ANN_SEQ}-a${#amanr}-n${#anrdump}-l${#recent_log}-${anr_head:-noanr}"
+  # name (readable via the actions API without downloading it).
+  diag_name="diag-s${ANN_SEQ}-a${#amanr}-n${#anrdump}-l${#recent_log}-${anr_frames:-noanr}"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "diag=${diag_name}" >> "$GITHUB_OUTPUT"
   fi
 
-  record "vpn-connect" "FAIL seq=$ANN_SEQ (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
+  # The vpn-connect record is the one annotation that has survived every
+  # run (last-error-wins in the checks API) — lead it with the frames.
+  record "vpn-connect" "FAIL seq=$ANN_SEQ anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
   exit 1
 fi
 
