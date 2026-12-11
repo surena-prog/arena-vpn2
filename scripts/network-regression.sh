@@ -529,8 +529,12 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   record "vpn-diag" "seq=$ANN_SEQ am=${#amanr} anr=${#anrdump} log=${#recent_log} vpl=${#vpllog} set=[${amanr+Y}${anrdump+Y}${recent_log+Y}] logf=$([ -f "$diag_dir/logcat-run.txt" ] && echo Y || echo n)"
 
   # Side-channel GitHub CAN see even when annotations dedupe: the artifact
-  # name (readable via the actions API without downloading it).
-  diag_name="diag-seq${ANN_SEQ}-am${#amanr}-anr${#anrdump}-log${#recent_log}-vpl${#vpllog}"
+  # name (readable via the actions API without downloading it). Sanitized
+  # head of the ANR main-thread window rides in the name — that is the
+  # stack we have been chasing since 6130af7.
+  anr_head="$(printf '%s' "$anrdump" \
+    | tr -c 'A-Za-z0-9._:-' ' ' | tr -s ' ' | cut -c1-120)"
+  diag_name="diag-s${ANN_SEQ}-a${#amanr}-n${#anrdump}-l${#recent_log}-${anr_head:-noanr}"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "diag=${diag_name}" >> "$GITHUB_OUTPUT"
   fi
