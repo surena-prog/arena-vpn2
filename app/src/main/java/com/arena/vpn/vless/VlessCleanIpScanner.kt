@@ -261,7 +261,22 @@ object VlessCleanIpScanner {
             filesDir.mkdirs()
             val openedLock = RandomAccessFile(File(filesDir, "$POOL_CACHE_FILENAME.lock"), "rw")
             lockFile = openedLock
-            fileLock = openedLock.channel.lock()
+            // Bounded tryLock, never lock(): FileChannel.lock() parks in fcntl
+            // forever if another process holds the pool lock — the exact wait
+            // that ANR'd :vpn in netreg 6130af7. Writers are already safe
+            // without the lock (unique per-thread tmp + atomic rename), so a
+            // lockless save after the budget is a correct fallback, not a risk.
+            var waited = 0
+            while (fileLock == null && waited < 2_000) {
+                fileLock = runCatching { openedLock.channel.tryLock() }.getOrNull()
+                if (fileLock == null) {
+                    runCatching { Thread.sleep(50) }
+                    waited += 50
+                }
+            }
+            if (fileLock == null) {
+                LogBuffer.append("WARN", "[VLESS-Pool] pool lock busy after ${waited}ms; saving lockless")
+            }
             val target = File(filesDir, POOL_CACHE_FILENAME)
             tmp.writeText(poolJson.encodeToString(cache), Charsets.UTF_8)
             try {

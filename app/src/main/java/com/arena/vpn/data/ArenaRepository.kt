@@ -98,7 +98,12 @@ object ArenaRepository {
             attempt++
             val opened = runCatching { RandomAccessFile(lockFile, "rw") }.getOrNull()
             if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
+                // tryLock, never lock(): FileChannel.lock() parks in fcntl
+                // indefinitely while the other process holds the lock, and that
+                // wait is unbounded by StoreLockPolicy — the :vpn ANR seen in
+                // netreg 6130af7 (FileDispatcherImpl_lock0). tryLock returns
+                // null on contention so the retry budget actually applies.
+                val acquired = runCatching { opened.channel.tryLock() }.getOrNull()
                 if (acquired != null) {
                     held = opened
                     lock = acquired
