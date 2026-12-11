@@ -490,7 +490,12 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # The :vpn process is repeatedly killed with "bg anr" (b664d6a) — the
   # ANR trace names the exact main-thread stack blocking the service.
   anrdump="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' \
-    | awk 'BEGIN{n=0} /Cmd line: com.arena.vpn.debug:vpn/{inv=1} inv&&/"main"/{cap=1;n=0;buf=""} cap{buf=buf $0 "|"; n++} cap&&n>90{cap=0;inv=0;last=buf} END{printf "%s", last}' \
+    | awk 'BEGIN{n=0}
+      /Cmd line: com.arena.vpn.debug:vpn/{inv=1}
+      inv && !cap && /"main"/ {cap=1; n=0; buf=""; next}
+      cap && (/^"/ || /^-----/) {cap=0; inv=0; last=buf; next}
+      cap {buf=buf $0 "|"; n++; if (n>90) {cap=0; inv=0; last=buf}}
+      END {printf "%s", last}' \
     | head -c 3500 || true)"
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
@@ -523,9 +528,9 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # its length so an empty capture is distinguishable from a dropped
   # annotation: d11e878 emitted all three after vpn-connect and GitHub
   # stored none of them, while their inputs demonstrably existed.
-  if [ -n "$amanr" ]; then record "vpn-anr-subject" "len=${#amanr} ${amanr}"; fi
-  if [ -n "$anrdump" ]; then record "vpn-anr" "len=${#anrdump} ${anrdump}"; fi
-  if [ -n "$recent_log" ]; then record "vpn-log" "len=${#recent_log} ${recent_log}"; fi
+  record "vpn-anr-subject" "len=${#amanr} ${amanr}"
+  record "vpn-anr" "len=${#anrdump} ${anrdump}"
+  record "vpn-log" "len=${#recent_log} ${recent_log}"
   record "vpn-diag" "seq=$ANN_SEQ am=${#amanr} anr=${#anrdump} log=${#recent_log} vpl=${#vpllog} set=[${amanr+Y}${anrdump+Y}${recent_log+Y}] logf=$([ -f "$diag_dir/logcat-run.txt" ] && echo Y || echo n)"
 
   # ANR java frames, compacted: `at pkg.Class.method(File.java:12)` ->
@@ -543,7 +548,8 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
 
   # Side-channel GitHub CAN see even when annotations dedupe: the artifact
   # name (readable via the actions API without downloading it).
-  diag_name="diag-s${ANN_SEQ}-a${#amanr}-n${#anrdump}-l${#recent_log}-${anr_frames:-noanr}"
+  script_ck="$(cksum scripts/network-regression.sh 2>/dev/null | awk '{print $1}' | cut -c1-8)"
+  diag_name="diag-s${ANN_SEQ}-c${script_ck:-na}-a${#amanr}-n${#anrdump}-l${#recent_log}-${anr_frames:-noanr}"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "diag=${diag_name}" >> "$GITHUB_OUTPUT"
   fi
