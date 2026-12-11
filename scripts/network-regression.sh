@@ -531,11 +531,15 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # ANR java frames, compacted: `at pkg.Class.method(File.java:12)` ->
   # `pkg.Class.method:12`. The thread header ate the whole 120-char budget
   # in 336d30f; frames are what identify the blocker.
+  # TAIL of the frame list: the deepest frames are where the thread is
+  # actually stuck (f7b5661's head-5 only showed FutureTask plumbing —
+  # `ege.a+dli.a+jjw.call+FutureTask.run+RunnableAdapter.call` — with
+  # the blocking primitive still below the cut).
   anr_frames="$(printf '%s' "$anrdump" \
     | grep -oE 'at [A-Za-z0-9_.$]+\([A-Za-z0-9_.$]+:[0-9]+\)' \
-    | head -n 5 \
-    | sed -e 's/^at //' -e 's/([^)]*)$//' -e 's/(.*:/ :/' \
-    | tr '\n' '+' | cut -c1-160)"
+    | tail -n 8 \
+    | sed -e 's/^at //' -e 's/([^)]*)$//' \
+    | tr '\n' '+' | cut -c1-190)"
 
   # Side-channel GitHub CAN see even when annotations dedupe: the artifact
   # name (readable via the actions API without downloading it).
