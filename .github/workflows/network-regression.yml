@@ -92,6 +92,14 @@ jobs:
         shell: bash
         run: bash scripts/network-regression.sh
 
+      - name: Upload netreg diag tag
+        if: failure() && steps.netreg.outputs.diag != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.netreg.outputs.diag }}
+          path: scripts/network-regression.sh
+          retention-days: 7
+
       - name: Collect Android emulator diagnostics
         if: always() && steps.netreg.outcome != 'success'
         shell: bash

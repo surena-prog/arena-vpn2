@@ -514,6 +514,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
       | tr '\n' ';' | head -c 900 || true)"
   fi
+  # Canary: prove this block was reached at all (317e314 stored vpn-connect
+  # with line=1 — i.e. ANN_SEQ=1 — as if the diag records never ran).
+  ANN_SEQ=$((ANN_SEQ + 1))
+  echo "::notice file=scripts/network-regression.sh,line=517,title=NetReg:canary::fail-block seq=$ANN_SEQ am_set=${amanr+Y} anr_set=${anrdump+Y} log_set=${recent_log+Y} vpl_set=${vpllog+Y}"
+
   # Diagnostics FIRST (they are the whole point of a failed run), each with
   # its length so an empty capture is distinguishable from a dropped
   # annotation: d11e878 emitted all three after vpn-connect and GitHub
@@ -521,8 +526,16 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   if [ -n "$amanr" ]; then record "vpn-anr-subject" "len=${#amanr} ${amanr}"; fi
   if [ -n "$anrdump" ]; then record "vpn-anr" "len=${#anrdump} ${anrdump}"; fi
   if [ -n "$recent_log" ]; then record "vpn-log" "len=${#recent_log} ${recent_log}"; fi
-  record "vpn-diag" "amanr_len=${#amanr} anrdump_len=${#anrdump} recent_len=${#recent_log} vpl_len=${#vpllog} log_exists=$([ -f "$diag_dir/logcat-run.txt" ] && echo yes || echo no)"
-  record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
+  record "vpn-diag" "seq=$ANN_SEQ am=${#amanr} anr=${#anrdump} log=${#recent_log} vpl=${#vpllog} set=[${amanr+Y}${anrdump+Y}${recent_log+Y}] logf=$([ -f "$diag_dir/logcat-run.txt" ] && echo Y || echo n)"
+
+  # Side-channel GitHub CAN see even when annotations dedupe: the artifact
+  # name (readable via the actions API without downloading it).
+  diag_name="diag-seq${ANN_SEQ}-am${#amanr}-anr${#anrdump}-log${#recent_log}-vpl${#vpllog}"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "diag=${diag_name}" >> "$GITHUB_OUTPUT"
+  fi
+
+  record "vpn-connect" "FAIL seq=$ANN_SEQ (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
   exit 1
 fi
 
