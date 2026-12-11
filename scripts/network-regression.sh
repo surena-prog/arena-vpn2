@@ -504,15 +504,15 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
       | tr '\n' ';' | head -c 900 || true)"
   fi
-  # GitHub caps one annotation at ~4096 bytes; the combined message always
-  # squeezed anr=[...] and log=[...] out (only the ANR header survived —
-  # ca5389d). Emit the stack and the log as their own annotations.
+  # Diagnostics FIRST (they are the whole point of a failed run), each with
+  # its length so an empty capture is distinguishable from a dropped
+  # annotation: d11e878 emitted all three after vpn-connect and GitHub
+  # stored none of them, while their inputs demonstrably existed.
+  if [ -n "$amanr" ]; then record "vpn-anr-subject" "len=${#amanr} ${amanr}"; fi
+  if [ -n "$anrdump" ]; then record "vpn-anr" "len=${#anrdump} ${anrdump}"; fi
+  if [ -n "$recent_log" ]; then record "vpn-log" "len=${#recent_log} ${recent_log}"; fi
+  record "vpn-diag" "amanr_len=${#amanr} anrdump_len=${#anrdump} recent_len=${#recent_log} vpl_len=${#vpllog} log_exists=$([ -f "$diag_dir/logcat-run.txt" ] && echo yes || echo no)"
   record "vpn-connect" "FAIL (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
-  # if-guards, not `&&`: under set -e a failing `[ -n "" ] && record` list
-  # exits the script and silently dropped these annotations in bcbe101.
-  if [ -n "$amanr" ]; then record "vpn-anr-subject" "${amanr}"; fi
-  if [ -n "$anrdump" ]; then record "vpn-anr" "${anrdump}"; fi
-  if [ -n "$recent_log" ]; then record "vpn-log" "${recent_log}"; fi
   exit 1
 fi
 
