@@ -499,10 +499,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # ANR trace names the exact main-thread stack blocking the service.
   anrdump="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' \
     | awk 'BEGIN{n=0}
-      /Cmd line: com.arena.vpn.debug:vpn/{inv=1}
-      inv && !cap && /"main"/ {cap=1; n=0; buf=""; next}
-      cap && (/^"/ || /^-----/) {cap=0; inv=0; last=buf; next}
-      cap {buf=buf $0 "|"; n++; if (n>90) {cap=0; inv=0; last=buf}}
+      /^----- pid /{inours=0}
+      /Cmd line: com.arena.vpn.debug:vpn/{inours=1}
+      inours && !cap && /"main"/ {cap=1; n=0; buf=""; next}
+      cap && (/^"/ || /^-----/) {cap=0; last=buf; next}
+      cap {buf=buf $0 "|"; n++; if (n>90) {cap=0; last=buf}}
       END {printf "%s", last}' \
     | head -c 3500 || true)"
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \

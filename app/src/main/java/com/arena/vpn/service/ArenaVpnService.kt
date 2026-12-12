@@ -149,6 +149,13 @@ class ArenaVpnService : VpnService() {
 
     @Volatile
     internal var connectOrchestratorJob: Job? = null
+    /**
+     * Raw target of the in-flight `launchFreshConnectSession` — profile,
+     * engine mode, keepExistingTun. Used to coalesce duplicate triggers
+     * (netreg 6994ec6): an identical target joins the running orchestration
+     * instead of cancelling it and restarting from zero.
+     */
+    internal var inFlightConnectTarget: Triple<String?, CoreEngineMode?, Boolean>? = null
 
     @Volatile
     internal var monitorJob: Job? = null
@@ -1125,9 +1132,37 @@ class ArenaVpnService : VpnService() {
         keepExistingTun: Boolean,
         isWatchdogSoftRebind: Boolean = false
     ) {
+        // Coalesce duplicate triggers (netreg 6994ec6). Every CONNECT intent
+        // used to cancel the in-flight orchestration and restart it from
+        // zero: the run logged triggerConnect 8s apart, startId=1 and
+        // startId=2 within 1s, two `launchFreshConnectSession scheduled`
+        // lines a second apart — each cancelling the previous — so no
+        // attempt ever survived long enough to reach establish() and tun
+        // never appeared in 90s. On real devices the same storm comes from
+        // widget + tile + boot + watchdog firing together ("connect loops
+        // forever, internet looks dead"). While an orchestration is active
+        // and still building, an identical target JOINS it instead.
+        val target = Triple(explicitProfileId, explicitEngineMode, keepExistingTun)
+        val buildingPhase = currentTelemetry.phase.let {
+            it != TunnelPhase.CONNECTED && it != TunnelPhase.DISCONNECTED &&
+                it != TunnelPhase.DISCONNECTING && it != TunnelPhase.ERROR
+        }
+        if (!isWatchdogSoftRebind &&
+            connectOrchestratorJob?.isActive == true &&
+            buildingPhase &&
+            target == inFlightConnectTarget
+        ) {
+            Log.i(
+                "ArenaVpnService",
+                "launchFreshConnectSession coalesced " +
+                    "(phase=${currentTelemetry.phase}, gen=${sessionGeneration.get()})"
+            )
+            return
+        }
         processActivityEpoch.incrementAndGet()
         idleRecycleJob?.cancel()
         val gen = sessionGeneration.incrementAndGet()
+        inFlightConnectTarget = target
         activeConnectScanCancelFlag.getAndSet(null)?.set(true)
         inFlightVlessSession.getAndSet(null)?.let { runCatching { it.stop() } }
         activeVlessSession?.abortOutboundProbes()
