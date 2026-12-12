@@ -235,7 +235,7 @@ jobs:
 
       - name: Install Go 1.22 (first-run bootstrap only)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.22"
           cache: false
