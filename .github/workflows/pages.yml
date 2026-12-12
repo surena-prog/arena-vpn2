@@ -80,7 +80,7 @@ jobs:
           HTML
           echo "✅ Pages site ready — $(find user-guide -name '*.md' | wc -l) pages + sitemap" >> $GITHUB_STEP_SUMMARY
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
