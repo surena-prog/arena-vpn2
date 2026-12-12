@@ -497,13 +497,22 @@ class ArenaVpnService : VpnService() {
     internal fun handlePhysicalNetworkChanged() = RoamingCoordinator.handle(this)
 
     internal fun initNativeEngine(): Result<Unit> {
-        return ArenaNative.ensureLoaded(this).mapCatching { libDir ->
+        // Pinpoint breadcrumbs: netreg 0ba4cf8 stalled exactly between
+        // "orch: init native engine..." and "orch: native ready" — split
+        // the two native steps (dlopen vs JNI nativeInit) so the next run
+        // names the hanger.
+        Log.i("ArenaVpnService", "orch: ensureLoaded...")
+        val loaded = ArenaNative.ensureLoaded(this)
+        Log.i("ArenaVpnService", "orch: ensureLoaded done ok=${loaded.isSuccess}")
+        return loaded.mapCatching { libDir ->
             val effectiveLibDir = libDir.ifBlank { applicationInfo.nativeLibraryDir }
+            Log.i("ArenaVpnService", "orch: nativeInit...")
             ArenaNative.nativeInit(
                 filesDir.absolutePath,
                 cacheDir.absolutePath,
                 effectiveLibDir
             )
+            Log.i("ArenaVpnService", "orch: nativeInit done")
         }
     }
 

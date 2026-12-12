@@ -138,6 +138,7 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         val initRes = initNativeEngine()
         if (initRes.isFailure) {
             val err = initRes.exceptionOrNull()?.message ?: "Native Aether library failed to load"
+            Log.i("ArenaVpnService", "orch: native init FAILED: $err")
             abortFailedConnectSession(
                 RuntimeTelemetry(
                     phase = TunnelPhase.ERROR,
