@@ -4,6 +4,7 @@ import android.content.Context
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.NetworkSenseSnapshot
 import com.arena.vpn.model.PersistedStore
+import com.arena.vpn.model.SenseIpVerdict
 import com.arena.vpn.util.LogBuffer
 import java.net.DatagramSocket
 import java.net.Socket
@@ -31,6 +32,9 @@ object NetworkSenseResolver {
             val prevCached = if (!forceRefresh) {
                 NetworkCacheStore.slotFor(context.filesDir, netIdentity)?.lastSense
                     ?.takeIf { SmartNetworkSense.isSenseFresh(it) }
+                    // An OFFLINE verdict is "probes failed, unknown", never a network property:
+                    // never serve it as the authoritative cached sense (re-probe instead).
+                    ?.takeIf { it.ipVerdict != SenseIpVerdict.OFFLINE }
             } else {
                 null
             }

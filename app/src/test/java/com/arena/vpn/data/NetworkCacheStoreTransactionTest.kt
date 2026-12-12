@@ -31,8 +31,8 @@ import org.junit.Test
  *  - every mutator going through the same transaction, so a later one cannot drop an earlier
  *    one's field.
  *
- * `clearAll` takes an Android `Context` and this module has no Robolectric or Mockito, so it is
- * not covered here; it uses the same lock path every test below exercises.
+ * `clearAll(Context)` is a thin Android wrapper; its file deletion semantics are covered through
+ * `clearAllFiles(filesDir)` so the same lock and artifact paths are exercised without a mock Context.
  */
 class NetworkCacheStoreTransactionTest {
 
@@ -299,6 +299,38 @@ class NetworkCacheStoreTransactionTest {
             assertEquals(50, slot!!.lastBurstLossPercent)
             assertTrue("UDP preference was overwritten by a stale trap snapshot", slot.preferTcpUntilEpochMs > 0L)
             assertTrue(slot.v4TrapUntilEpochMs > 0L || slot.v4TrapStrikes > 0)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `clear all removes primary backup corrupt and staged cache artifacts`() {
+        val dir = tempDir()
+        try {
+            val initial = NetworkCacheStore.upsertSuccessPure(
+                db = NetworkCacheDatabase(),
+                networkHash = hash,
+                networkLabel = label,
+                endpoint = "1.1.1.1:443",
+                protocol = AetherProtocol.MASQUE_H2,
+                rttMs = 80L,
+                nowMs = 1_000L
+            )
+            requireWritableCache(dir, initial)
+            val backupName = "$cacheName.bak"
+            assertTrue(File(dir, backupName).isFile)
+
+            File(dir, "$cacheName.corrupt").writeText("forensics")
+            File(dir, "$cacheName.tmp").writeText("legacy temp")
+            File(dir, ".$cacheName.old.tmp").writeText("staged temp")
+            File(dir, ".$cacheName.old.copy").writeText("staged copy")
+
+            assertEquals(true, NetworkCacheStore.clearAllFiles(dir))
+
+            val remaining = dir.listFiles()?.map { it.name }?.toSet().orEmpty()
+            assertEquals(setOf("$cacheName.lock"), remaining)
+            assertTrue(NetworkCacheStore.load(dir).slots.isEmpty())
         } finally {
             dir.deleteRecursively()
         }

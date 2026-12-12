@@ -29,9 +29,28 @@ object SmartNetworkSense {
     const val SENSE_CACHE_TTL_MS: Long = 10L * 60_000L
     const val QUIC_PROBE_SIZE_BYTES: Int = 1200
 
-    private val IPV4_TLS_TARGETS = listOf("1.1.1.1" to 443, "8.8.8.8" to 443)
+    // BUG-2026-263 (field log 2026-12-12): `1.1.1.1`/`8.8.8.8` are the most
+    // DPI-interfered anycast addresses on some links — with only them probed, a
+    // perfectly live network whose resolver anycast is intercepted reads
+    // `OFFLINE` (false "network crash" verdict while the gateway answers in
+    // 2ms). speed.cloudflare.com / Fastly / Quad9 anycast stay reachable where
+    // the resolver IPs are intercepted, so `OFFLINE` now means "no route to ANY
+    // well-known anycast". All targets race in parallel inside the same budget.
+    private val IPV4_TLS_TARGETS = listOf(
+        "1.1.1.1" to 443,
+        "8.8.8.8" to 443,
+        "104.16.132.229" to 443,
+        "151.101.1.69" to 443,
+        "9.9.9.9" to 443,
+    )
     private val IPV6_TLS_TARGETS = listOf("2606:4700:4700::1111" to 443, "2001:4860:4860::8888" to 443)
-    private val QUIC_UDP_TARGETS = listOf("1.1.1.1" to 443, "8.8.8.8" to 443)
+    // Same BUG-2026-263 rationale as IPV4_TLS_TARGETS: resolver-only QUIC
+    // probes turn resolver-IP censorship into a false `QUIC_BLOCKED_STEER_TCP`.
+    private val QUIC_UDP_TARGETS = listOf(
+        "1.1.1.1" to 443,
+        "8.8.8.8" to 443,
+        "104.16.132.229" to 443,
+    )
 
     private val COMMON_CPE_SUBNET_OCTETS = setOf(
         0, 1, 2, 3, 8, 10, 11, 16, 18, 31, 50, 88, 100, 178
@@ -96,7 +115,15 @@ object SmartNetworkSense {
             protectUdp = protectUdp,
             nowMs = nowMs
         )
-        if (NetworkCacheStore.isKnownNetworkHash(identity.networkHash)) {
+        // OFFLINE means "the probes did not respond" - a transient condition (VPN teardown
+        // window, radio re-validation, 480ms budget on a slow cell) and not a property of the
+        // network. Persisting it made one bad probe window authoritative for the whole
+        // SENSE_CACHE_TTL_MS: every connect within the next 10 minutes served the cached
+        // OFFLINE snapshot without re-probing, so the app kept reporting "network probes did
+        // not respond" while the link was fine. Healthy verdicts still overwrite each other.
+        if (NetworkCacheStore.isKnownNetworkHash(identity.networkHash) &&
+            measured.ipVerdict != SenseIpVerdict.OFFLINE
+        ) {
             NetworkCacheStore.recordSense(filesDir, identity, measured, nowMs)
         }
         return measured

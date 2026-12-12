@@ -25,12 +25,15 @@ run_gate() {
   fi
 }
 
-run_gate "Shroudly C11 test suites" scripts/test-shroudly-c.sh
+# These helper scripts are tracked without executable mode (100644). Invoke them
+# through bash so the documented `bash scripts/preflight.sh` entry point works
+# identically on fresh clones and filesystems that preserve Git's mode bits.
+run_gate "Shroudly C11 test suites" bash scripts/test-shroudly-c.sh
 
 # Executes the shipped JNI bridge against a fake JNIEnv. The C suite above tests
 # what the bridge calls; this tests the bridge, which is where the "an unknown
 # preset must be refused, not clamped to preset 0" guard lives.
-run_gate "Shroudly JNI bridge" scripts/test-shroudly-jni.sh
+run_gate "Shroudly JNI bridge" bash scripts/test-shroudly-jni.sh
 
 # Sub-second, no toolchain needed. A flag the host emits but the core does not parse, or a JNI
 # method with no export, fails here instead of on a device.

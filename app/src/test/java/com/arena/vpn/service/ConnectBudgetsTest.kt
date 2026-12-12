@@ -178,7 +178,8 @@ class ConnectBudgetsTest {
     fun `the Shroudly carrier clamp never fires on any budget declared today`() {
         // This replaces an earlier test that only checked "no budget loses more than 5 s", which
         // was true but hid the actual question. The question is whether the clamp is reachable:
-        // the only steps that reach `ArenaVpnService:5175` are the GEPH_ONLY entries of
+        // the only steps that reach the Shroudly-carrier clamp (GEPH_ONLY branch of
+        // AetherBridgeOrchestrator.startAetherBridgeLegInternal) are the GEPH_ONLY entries of
         // buildAetherBridgeStepsForVless, and all three declare 36_000 -- inside [15_000, 50_000].
         // So the clamp is a guard, not a rewrite. Asserted rather than described, because the
         // 50_000 ceiling *would* fire on 180_000 and 52_000 if those ever reached it.
@@ -214,16 +215,17 @@ class ConnectBudgetsTest {
 
     @Test
     fun `the scanner cap shortens four overlay declarations, and only the scanner`() {
-        // Every value above 22_000 is cut to 22_000 here. The four that matter are the overlay
+        // Every value above 24_000 is cut to 24_000 here. The four that matter are the overlay
         // steps: 28_000, 34_000, 36_000, 38_000, 40_000, 42_000, 45_000, 48_000 -- the scanner
-        // gets at most 22 s for any of them. That is deliberate (the scanner's job is cheap
+        // gets at most 24 s for any of them. That is deliberate (the scanner's job is cheap
         // probing, not a full overlay bootstrap) but it means the scanner's budgets report a wait
-        // the Aether plan did not ask for. Pinned so a change to 22_000 is visible.
+        // the Aether plan did not ask for. Pinned so a change to the cap is visible: the cap is
+        // VlessScanBudget.CAP_MS = 24_000 (an older revision of this file still said 22_000).
         for (b in listOf(28_000L, 34_000L, 36_000L, 38_000L, 40_000L, 42_000L, 45_000L, 48_000L)) {
-            assertEquals("$b should be capped", 22_000L, ConnectBudgets.effective(b, Path.SCANNER_TEMP_AETHER))
+            assertEquals("$b should be capped", 24_000L, ConnectBudgets.effective(b, Path.SCANNER_TEMP_AETHER))
         }
         // Values at or below the cap are untouched.
-        for (b in listOf(8_000L, 13_000L, 18_000L, 22_000L)) {
+        for (b in listOf(8_000L, 13_000L, 18_000L, 22_000L, 24_000L)) {
             assertEquals(b, ConnectBudgets.effective(b, Path.SCANNER_TEMP_AETHER))
         }
         assertTrue(ConnectBudgets.clampFires(Path.SCANNER_TEMP_AETHER))

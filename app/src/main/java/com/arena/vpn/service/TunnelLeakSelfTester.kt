@@ -498,6 +498,14 @@ object TunnelLeakSelfTester {
                 ?: fetchCloudflareTraceHttpDirect(sf, "1.1.1.1", "one.one.one.one")?.get("ip")?.takeIf { it.isNotBlank() }
                 ?: fetchHttpIpDirect(sf, "ipinfo.io", "/json")?.get("ip")?.takeIf { it.isNotBlank() }
                 ?: fetchHttpIpDirect(sf, "api.ipify.org", "/?format=json")?.get("ip")?.takeIf { it.isNotBlank() }
+                // BUG-2026-130 addendum (field log 2026-12-12): on DPI'd links the
+                // whole fixed baseline (Cloudflare trace/HTTP + ipinfo + ipify) can be
+                // blocked at once, which logs "all probes failed" on a live tunnel
+                // (309KiB mid-test). Two resolver-independent plain-HTTP echoes —
+                // fetchHttpIpDirect parses both JSON and bare-IP bodies — keep the
+                // physical-IP baseline honest.
+                ?: fetchHttpIpDirect(sf, "checkip.amazonaws.com", "/")?.get("ip")?.takeIf { it.isNotBlank() }
+                ?: fetchHttpIpDirect(sf, "icanhazip.com", "/")?.get("ip")?.takeIf { it.isNotBlank() }
                 ?: "".also { com.arena.vpn.util.LogBuffer.append("WARN", "[LeakTest] Physical baseline all probes failed") }
                 ?: ""
         }
