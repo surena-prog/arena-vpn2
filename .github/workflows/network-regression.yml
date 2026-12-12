@@ -109,7 +109,7 @@ jobs:
 
       - name: Upload netreg diag tag
         if: failure() && steps.netreg.outputs.diag != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.netreg.outputs.diag }}
           path: scripts/network-regression.sh
