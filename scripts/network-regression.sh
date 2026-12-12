@@ -173,6 +173,31 @@ adb -s "$serial" shell settings put global animator_duration_scale 0 >/dev/null 
 # underlying ANRs still log; only the blocking windows disappear.
 adb -s "$serial" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 
+# Guest memory diet: under swiftshader the stock Google components
+# SIGABRT (f0d9516: com.google.android.as x2, bluetooth x2) and LMKD
+# reschedules our service restart at "0ms for mem-pressure-event".
+# Drop the crashers + reclaim page cache BEFORE the connect phase.
+adb -s "$serial" shell pm uninstall --user 0 com.google.android.as \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell pm uninstall --user 0 com.google.android.partnersetup \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell pm disable-user --user 0 com.android.bluetooth \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell pm disable-user --user 0 com.android.printspooler \
+  >/dev/null 2>&1 || true
+adb -s "$serial" shell svc bluetooth disable >/dev/null 2>&1 || true
+adb -s "$serial" shell 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 || true
+adb -s "$serial" shell am kill-all >/dev/null 2>&1 || true
+
+# The diet runs HERE, right after boot settings and BEFORE baseline:
+# `pm disable-user com.android.bluetooth` flips the RoleManager
+# ROLE_BLUETOOTH slot — doing it immediately before connect seeded the
+# RoleController/PermissionService contention that starved
+# handleBindApplication, phone startup and our own service exec
+# (netreg 6994ec6/451848c am_anr subjects). Baseline now measures the
+# radio AFTER the diet + its settle time.
+sleep 10
+
 # ---------------------------------------------------------------- install + launch
 install_ok=0
 for attempt in 1 2 3; do
@@ -420,7 +445,10 @@ connect_headless() {
   echo "--- strategy0: root startservice CONNECT ---" >> "$out"
   adb -s "$serial" shell am startservice --user 0 -n "$service" \
     -a com.arena.vpn.action.CONNECT >> "$out" 2>&1 || true
-  if wait_for 25 tun_up; then return 0; fi
+  # 45s: under system_server congestion the aether boot + establish needs
+  # more than the old 25s (451848c run: start intent delivery alone took
+  # 72s). This leg is the cleanest path — no activity, no role churn.
+  if wait_for 45 tun_up; then return 0; fi
 
   local attempt
   for attempt in 1 2 3; do
@@ -444,22 +472,6 @@ connect_headless() {
   fi
   wait_for 60 tun_up
 }
-
-# Guest memory diet: under swiftshader the stock Google components
-# SIGABRT (f0d9516: com.google.android.as x2, bluetooth x2) and LMKD
-# reschedules our service restart at "0ms for mem-pressure-event".
-# Drop the crashers + reclaim page cache BEFORE the connect phase.
-adb -s "$serial" shell pm uninstall --user 0 com.google.android.as \
-  >/dev/null 2>&1 || true
-adb -s "$serial" shell pm uninstall --user 0 com.google.android.partnersetup \
-  >/dev/null 2>&1 || true
-adb -s "$serial" shell pm disable-user --user 0 com.android.bluetooth \
-  >/dev/null 2>&1 || true
-adb -s "$serial" shell pm disable-user --user 0 com.android.printspooler \
-  >/dev/null 2>&1 || true
-adb -s "$serial" shell svc bluetooth disable >/dev/null 2>&1 || true
-adb -s "$serial" shell 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 || true
-adb -s "$serial" shell am kill-all >/dev/null 2>&1 || true
 
 echo "::notice file=scripts/network-regression.sh,line=446,title=NetRegPhase::phase=connect"
 
@@ -501,7 +513,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | awk 'BEGIN{n=0}
       /^----- pid /{inours=0}
       /Cmd line: com.arena.vpn.debug:vpn/{inours=1}
-      inours && !cap && /"main"/ {cap=1; n=0; buf=""; next}
+      inours && !cap && /^"main" prio=/ {cap=1; n=0; buf=""; next}
       cap && (/^"/ || /^-----/) {cap=0; last=buf; next}
       cap {buf=buf $0 "|"; n++; if (n>90) {cap=0; last=buf}}
       END {printf "%s", last}' \
