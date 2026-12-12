@@ -1,5 +1,6 @@
 package com.arena.vpn.service
 
+import android.util.Log
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -142,6 +143,7 @@ object ArenaIpc {
         val effectiveEngine = explicitEngineMode ?: store.settings.engineMode
         val needsVpnConsent = store.settings.vpnMode == VpnRunMode.TUN_VPN &&
             VpnService.prepare(context) != null
+        Log.i(TAG, "triggerConnect needsVpnConsent=$needsVpnConsent engine=$effectiveEngine")
 
         if (needsVpnConsent) {
             val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
@@ -312,8 +314,14 @@ object ArenaIpc {
     private fun startForegroundVpnSafely(context: Context, svcIntent: Intent) {
         runCatching {
             ContextCompat.startForegroundService(context, svcIntent)
-        }.onFailure {
+        }.onFailure { fgError ->
+            Log.w(TAG, "startForegroundService failed: $fgError — falling back to startService")
             runCatching { context.startService(svcIntent) }
+                .onFailure { plainError ->
+                    Log.e(TAG, "startService fallback failed: $plainError")
+                }
         }
     }
+
+    private const val TAG = "ArenaIpc"
 }

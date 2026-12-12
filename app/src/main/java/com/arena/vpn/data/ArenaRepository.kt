@@ -71,10 +71,36 @@ object ArenaRepository {
         jvmMonitor: Any,
         lockFile: File,
         block: () -> T
-    ): T = withCrossProcessLockStrict(jvmMonitor, lockFile, block) ?: run {
-        warnLockUnavailable(StoreLockPolicy.Stage.READ)
-        // Still serialised inside this JVM (`synchronized` is reentrant, so nesting is free).
-        synchronized(jvmMonitor) { block() }
+    ): T = synchronized(jvmMonitor) {
+        // Reads take the lock with ONE tryLock and never sleep: a lockless
+        // read is safe (writes are atomic renames — see the policy docs), so
+        // any wait here is pure ANR fuel. The :vpn process stacked several
+        // 2s strict-lock waits during connect and got killed at 5s (netreg
+        // ca5389d). Monitor stays OUTER so the lock order is still
+        // monitor -> file-lock, exactly as nested callers expect.
+        lockFile.parentFile?.mkdirs()
+        val opened = runCatching { RandomAccessFile(lockFile, "rw") }.getOrNull()
+        var lock: FileLock? = null
+        var held: RandomAccessFile? = null
+        if (opened != null) {
+            lock = runCatching { opened.channel.tryLock() }.getOrNull()
+            if (lock != null) {
+                held = opened
+            } else {
+                runCatching { opened.close() }
+            }
+        }
+        if (lock == null) {
+            warnLockUnavailable(StoreLockPolicy.Stage.READ)
+            block()
+        } else {
+            try {
+                block()
+            } finally {
+                runCatching { lock.release() }
+                runCatching { held?.close() }
+            }
+        }
     }
 
     /**
@@ -98,7 +124,12 @@ object ArenaRepository {
             attempt++
             val opened = runCatching { RandomAccessFile(lockFile, "rw") }.getOrNull()
             if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
+                // tryLock, never lock(): FileChannel.lock() parks in fcntl
+                // indefinitely while the other process holds the lock, and that
+                // wait is unbounded by StoreLockPolicy — the :vpn ANR seen in
+                // netreg 6130af7 (FileDispatcherImpl_lock0). tryLock returns
+                // null on contention so the retry budget actually applies.
+                val acquired = runCatching { opened.channel.tryLock() }.getOrNull()
                 if (acquired != null) {
                     held = opened
                     lock = acquired

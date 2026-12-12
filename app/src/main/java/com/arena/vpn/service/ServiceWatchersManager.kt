@@ -36,6 +36,17 @@ internal class ServiceWatchersManager(
     private var controlCommandReceiver: BroadcastReceiver? = null
     private var physicalNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
+    // Registering a receiver / network callback is a binder transaction into
+    // system_server. On congested systems the service main thread parked in
+    // registerReceiver long enough to ANR the process before establish()
+    // could ever run (netreg 2659ab4 ANR trace: main thread in
+    // BinderProxy.transact -> registerReceiverWithFeature). All register
+    // calls therefore run on serviceScope (IO); `closed` keeps a late launch
+    // from re-registering after teardown.
+    @Volatile
+    private var closed = false
+    private val physicalRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
     @Volatile
     var screenInteractive: Boolean = true
     @Volatile
@@ -44,7 +55,7 @@ internal class ServiceWatchersManager(
     @Volatile
     var lastObservedPhysicalSig: String = ""
 
-    fun hasPhysicalWatcher(): Boolean = physicalNetworkCallback != null
+    fun hasPhysicalWatcher(): Boolean = physicalRequested.get()
 
     fun registerScreenAndPowerWatcher(
         setStandby: (Boolean) -> Unit,
@@ -83,9 +94,12 @@ internal class ServiceWatchersManager(
                 }
             }
         }
-        runCatching {
-            ContextCompat.registerReceiver(service, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            screenPowerReceiver = receiver
+        serviceScope.launch {
+            if (closed) return@launch
+            runCatching {
+                ContextCompat.registerReceiver(service, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                if (closed) runCatching { service.unregisterReceiver(receiver) } else screenPowerReceiver = receiver
+            }
         }
     }
 
@@ -98,9 +112,12 @@ internal class ServiceWatchersManager(
                 }
             }
         }
-        runCatching {
-            ContextCompat.registerReceiver(service, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            controlCommandReceiver = receiver
+        serviceScope.launch {
+            if (closed) return@launch
+            runCatching {
+                ContextCompat.registerReceiver(service, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                if (closed) runCatching { service.unregisterReceiver(receiver) } else controlCommandReceiver = receiver
+            }
         }
     }
 
@@ -137,7 +154,7 @@ internal class ServiceWatchersManager(
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
-        lastObservedPhysicalSig = observePrimaryPhysicalSignature()
+        physicalRequested.set(true)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { onPhysicalCallbackEvent(false) }
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
@@ -147,10 +164,18 @@ internal class ServiceWatchersManager(
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) { onPhysicalCallbackEvent(false) }
             override fun onLost(network: Network) { onPhysicalCallbackEvent(true) }
         }
-        runCatching { cm.registerNetworkCallback(req, cb); physicalNetworkCallback = cb }
+        serviceScope.launch {
+            if (closed) return@launch
+            runCatching {
+                lastObservedPhysicalSig = observePrimaryPhysicalSignature()
+                cm.registerNetworkCallback(req, cb)
+                if (closed) runCatching { cm.unregisterNetworkCallback(cb) } else physicalNetworkCallback = cb
+            }
+        }
     }
 
     fun unregisterAll() {
+        closed = true
         screenPowerReceiver?.let { runCatching { service.unregisterReceiver(it) } }
         controlCommandReceiver?.let { runCatching { service.unregisterReceiver(it) } }
         physicalNetworkCallback?.let { cb ->

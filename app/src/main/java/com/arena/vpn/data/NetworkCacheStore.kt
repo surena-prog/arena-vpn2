@@ -144,7 +144,9 @@ object NetworkCacheStore {
             attempt++
             val opened = runCatching { RandomAccessFile(cacheLockFile(filesDir), "rw") }.getOrNull()
             if (opened != null) {
-                val acquired = runCatching { opened.channel.lock() }.getOrNull()
+                // tryLock, never lock(): see ArenaRepository — an indefinite
+                // fcntl park here ANR'd the :vpn process (netreg 6130af7).
+                val acquired = runCatching { opened.channel.tryLock() }.getOrNull()
                 if (acquired != null) {
                     held = opened
                     lock = acquired

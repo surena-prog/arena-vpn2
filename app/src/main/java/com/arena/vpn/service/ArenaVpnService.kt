@@ -1,5 +1,6 @@
 package com.arena.vpn.service
 
+import android.util.Log
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -60,6 +61,11 @@ import com.arena.vpn.data.NetworkPolicyManager
 class ArenaVpnService : VpnService() {
 
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, err ->
+        Log.e(
+            "ArenaVpnService",
+            "Handled service coroutine exception: ${err.javaClass.simpleName}: ${err.message}",
+            err
+        )
         LogBuffer.append(
             "WARN",
             "[VPN-Safe] Handled service coroutine exception: ${err.javaClass.simpleName}: ${err.message}"
@@ -143,6 +149,13 @@ class ArenaVpnService : VpnService() {
 
     @Volatile
     internal var connectOrchestratorJob: Job? = null
+    /**
+     * Raw target of the in-flight `launchFreshConnectSession` — profile,
+     * engine mode, keepExistingTun. Used to coalesce duplicate triggers
+     * (netreg 6994ec6): an identical target joins the running orchestration
+     * instead of cancelling it and restarting from zero.
+     */
+    internal var inFlightConnectTarget: Triple<String?, CoreEngineMode?, Boolean>? = null
 
     @Volatile
     internal var monitorJob: Job? = null
@@ -362,7 +375,13 @@ class ArenaVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { cachedLanguage = ArenaRepository.loadStore(this).settings.language }
+        // loadStore triggers kotlinx.serialization <clinit> (netreg 2e39127
+        // ANR: main thread in AetherProtocolSerializer.<clinit> while the
+        // system_server was congested) — that work must never delay the
+        // startForeground deadline on the main thread.
+        serviceScope.launch {
+            runCatching { cachedLanguage = ArenaRepository.loadStore(this@ArenaVpnService).settings.language }
+        }
         systemWatchers = ServiceWatchersManager(
             service = this,
             serviceScope = serviceScope,
@@ -478,13 +497,22 @@ class ArenaVpnService : VpnService() {
     internal fun handlePhysicalNetworkChanged() = RoamingCoordinator.handle(this)
 
     internal fun initNativeEngine(): Result<Unit> {
-        return ArenaNative.ensureLoaded(this).mapCatching { libDir ->
+        // Pinpoint breadcrumbs: netreg 0ba4cf8 stalled exactly between
+        // "orch: init native engine..." and "orch: native ready" — split
+        // the two native steps (dlopen vs JNI nativeInit) so the next run
+        // names the hanger.
+        Log.i("ArenaVpnService", "orch: ensureLoaded...")
+        val loaded = ArenaNative.ensureLoaded(this)
+        Log.i("ArenaVpnService", "orch: ensureLoaded done ok=${loaded.isSuccess}")
+        return loaded.mapCatching { libDir ->
             val effectiveLibDir = libDir.ifBlank { applicationInfo.nativeLibraryDir }
+            Log.i("ArenaVpnService", "orch: nativeInit...")
             ArenaNative.nativeInit(
                 filesDir.absolutePath,
                 cacheDir.absolutePath,
                 effectiveLibDir
             )
+            Log.i("ArenaVpnService", "orch: nativeInit done")
         }
     }
 
@@ -551,6 +579,7 @@ class ArenaVpnService : VpnService() {
         }
         processActivityEpoch.incrementAndGet()
         val action = intent.action ?: ArenaIpc.ACTION_CONNECT
+        Log.i("ArenaVpnService", "onStartCommand action=$action startId=$startId")
 
         when (action) {
             SERVICE_INTERFACE -> {
@@ -573,12 +602,15 @@ class ArenaVpnService : VpnService() {
                     protocolSummary = summary
                 )
                 promoteToForeground(initialBootTel)
+                Log.i("ArenaVpnService", "promoteToForeground done phase=${initialBootTel.phase}")
                 publishTelemetry(initialBootTel, forceWidgetUpdate = false)
+                Log.i("ArenaVpnService", "publishTelemetry done")
                 launchFreshConnectSession(
                     explicitProfileId = explicitProfileId,
                     explicitEngineMode = explicitEngineMode,
                     keepExistingTun = false
                 )
+                Log.i("ArenaVpnService", "launchFreshConnectSession scheduled")
             }
 
             ArenaIpc.ACTION_RECONNECT -> {
@@ -1109,9 +1141,37 @@ class ArenaVpnService : VpnService() {
         keepExistingTun: Boolean,
         isWatchdogSoftRebind: Boolean = false
     ) {
+        // Coalesce duplicate triggers (netreg 6994ec6). Every CONNECT intent
+        // used to cancel the in-flight orchestration and restart it from
+        // zero: the run logged triggerConnect 8s apart, startId=1 and
+        // startId=2 within 1s, two `launchFreshConnectSession scheduled`
+        // lines a second apart — each cancelling the previous — so no
+        // attempt ever survived long enough to reach establish() and tun
+        // never appeared in 90s. On real devices the same storm comes from
+        // widget + tile + boot + watchdog firing together ("connect loops
+        // forever, internet looks dead"). While an orchestration is active
+        // and still building, an identical target JOINS it instead.
+        val target = Triple(explicitProfileId, explicitEngineMode, keepExistingTun)
+        val buildingPhase = currentTelemetry.phase.let {
+            it != TunnelPhase.CONNECTED && it != TunnelPhase.DISCONNECTED &&
+                it != TunnelPhase.DISCONNECTING && it != TunnelPhase.ERROR
+        }
+        if (!isWatchdogSoftRebind &&
+            connectOrchestratorJob?.isActive == true &&
+            buildingPhase &&
+            target == inFlightConnectTarget
+        ) {
+            Log.i(
+                "ArenaVpnService",
+                "launchFreshConnectSession coalesced " +
+                    "(phase=${currentTelemetry.phase}, gen=${sessionGeneration.get()})"
+            )
+            return
+        }
         processActivityEpoch.incrementAndGet()
         idleRecycleJob?.cancel()
         val gen = sessionGeneration.incrementAndGet()
+        inFlightConnectTarget = target
         activeConnectScanCancelFlag.getAndSet(null)?.set(true)
         inFlightVlessSession.getAndSet(null)?.let { runCatching { it.stop() } }
         activeVlessSession?.abortOutboundProbes()
@@ -1151,6 +1211,11 @@ class ArenaVpnService : VpnService() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Throwable) {
+                Log.e(
+                    "ArenaVpnService",
+                    "Connect orchestration failed: ${e.javaClass.simpleName}: ${e.message}",
+                    e
+                )
                 LogBuffer.append(
                     "WARN",
                     "[VPN-Safe] Connect orchestration failed: " +
@@ -2789,7 +2854,25 @@ class ArenaVpnService : VpnService() {
             onSurfacesRefresh = { refreshExternalSurfaces() }
         )
 
-    internal fun refreshExternalSurfaces() = WidgetRefreshManager.refresh(this)
+    internal fun refreshExternalSurfaces() {
+        // publishTelemetry runs on the main thread inside onStartCommand, and
+        // WidgetRefreshManager does a binder call into system_server
+        // (TileService.requestListeningState → StatusBarManager →
+        // ServiceManager.getService). netreg 554e28a caught that call blocked
+        // for 33.7s under the emulator's system_server stall — the entire
+        // connect pipeline (promote → publish → launchFresh) froze at
+        // onStartCommand:606 and no tun could ever come up. Surface refreshes
+        // are cosmetic; run them off-main so they can never gate connect.
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { WidgetRefreshManager.refresh(this@ArenaVpnService) }
+                .onFailure {
+                    LogBuffer.append(
+                        "WARN",
+                        "[Surfaces] refresh failed: ${it.javaClass.simpleName}: ${it.message}"
+                    )
+                }
+        }
+    }
 
     internal fun promoteToForeground(telemetry: RuntimeTelemetry) =
         ServiceNotificationManager.promoteToForeground(

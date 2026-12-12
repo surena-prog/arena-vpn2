@@ -16,7 +16,17 @@ class ArenaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashResilienceGuard()
-        ServiceNotificationManager.createChannel(this)
+        // createNotificationChannel is a binder call into system_server, and
+        // loadStore inside it adds file+JSON work — during the permission/role
+        // congestion seen in CI that blocked handleBindApplication for >5s and
+        // ANR'd every process spawn in ArenaApplication.onCreate (netreg
+        // 4ccd722 artifact diag: tail frames
+        // Instrumentation.callApplicationOnCreate -> ArenaApplication.onCreate).
+        // Bind must never wait on it: run it on a daemon thread; the service
+        // memo-guarantees the channel again before startForeground.
+        Thread({
+            runCatching { ServiceNotificationManager.createChannel(this@ArenaApplication) }
+        }, "arena-channel-init").start()
         // Register widget refresh hooks here (once per process, before any component
         // runs) so service/ui can trigger SurfaceRefresh without importing widget/.
         SurfaceRefresh.register { ArenaControlWidgetProvider.updateAllWidgets(it) }

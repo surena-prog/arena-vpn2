@@ -26,20 +26,48 @@ object ServiceNotificationManager {
     /** Notification channel id for the persistent VPN status notification. */
     const val CHANNEL_VPN_STATUS = "arena_vpn_tunnel_status"
 
-    /** Creates the status channel (idempotent; called once per process from ArenaApplication). */
+    /**
+     * Creates the status channel (idempotent per process). Memoized because it
+     * now runs from two places: ArenaApplication's background initializer and
+     * promoteToForeground's last-line guarantee.
+     */
+    @Volatile
+    private var channelReady = false
+
     fun createChannel(context: Context) {
+        if (channelReady) return
+        synchronized(this) {
+            if (channelReady) return
+            createChannelLocked(context)
+        }
+    }
+
+    private fun createChannelLocked(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // null manager = transient system failure: do NOT memoize, retry next call.
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            // Localized + engine-agnostic: the channel name is user-visible in
+            // system settings, and the tunnel may run Aether/Shroudly/Geph/Vless —
+            // never promise one engine in system copy (UI↔backend consistency).
+            val isFa = runCatching {
+                com.arena.vpn.data.ArenaRepository
+                    .loadStore(context).settings.language == AppLanguage.PERSIAN
+            }.getOrDefault(false)
             val channel = NotificationChannel(
                 CHANNEL_VPN_STATUS,
-                "Arena Tunnel Status",
+                if (isFa) "وضعیت تونل Arena" else "Arena Tunnel Status",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Persistent status and quick controls for the active Aether tunnel"
+                description = if (isFa) {
+                    "وضعیت پایدار و کنترل‌های سریع تونل VPN فعال"
+                } else {
+                    "Persistent status and quick controls for the active VPN tunnel"
+                }
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
         }
+        channelReady = true
     }
 
     fun promoteToForeground(
@@ -56,6 +84,11 @@ object ServiceNotificationManager {
     ) {
         setLastPhase(telemetry.phase)
         setLastMs(System.currentTimeMillis())
+        // Channel first: Application.onCreate no longer creates it synchronously
+        // (netreg 4ccd722 — the binder call ANR'd handleBindApplication), so the
+        // memoized call here is instant when the background initializer won the
+        // race and only does the work itself when it lost.
+        createChannel(service)
         val notif = buildNotif(telemetry)
         val typed = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

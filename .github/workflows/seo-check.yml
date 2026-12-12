@@ -2,6 +2,12 @@ name: "4 • SEO & Public Readiness"
 on:
   push:
     branches: [main, "arena/**"]
+    paths:
+      - "README.md"
+      - "PRIVACY.md"
+      - "user-guide/**"
+      - "docs/**"
+      - ".github/workflows/seo-check.yml"
   pull_request:
   workflow_dispatch:
 
@@ -17,5 +23,45 @@ jobs:
           test -f PRIVACY.md && echo "✓ PRIVACY exists" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing PRIVACY" >> $GITHUB_STEP_SUMMARY
           test -f user-guide/fa/README.md && echo "✓ fa guide exists" >> $GITHUB_STEP_SUMMARY
           grep -q "فیلترشکن" README.md && echo "✓ Persian SEO keywords present" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing Persian keywords" >> $GITHUB_STEP_SUMMARY
-          test -f user-guide/fa/16-inspirations.md && echo "✓ Inspirations chapter exists" >> $GITHUB_STEP_SUMMARY || echo "✗ Missing inspirations" >> $GITHUB_STEP_SUMMARY
+          test -f user-guide/fa/16-inspirations.md && echo "✓ Inspirations chapter exists" >> $GITHUB_STEP_SUMMARY
           ls user-guide/fa/*.md | wc -l | xargs -I {} echo "fa chapters: {}" >> $GITHUB_STEP_SUMMARY
+      - name: Persian/English guide chapter parity
+        run: |
+          fa=$(find user-guide/fa -name '*.md' -printf '%f\n' | sort)
+          en=$(find user-guide/en -name '*.md' -printf '%f\n' | sort)
+          diff <(echo "$fa") <(echo "$en") > /tmp/parity.txt || true
+          if [ -s /tmp/parity.txt ]; then
+            echo "::error title=SEO::user-guide fa/en chapter sets differ:"
+            cat /tmp/parity.txt
+            exit 1
+          fi
+          echo "✓ fa/en chapter parity" >> $GITHUB_STEP_SUMMARY
+      - name: Internal markdown links resolve
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          roots = [pathlib.Path("README.md"), *pathlib.Path("user-guide").rglob("*.md")]
+          broken = []
+          for md in roots:
+              text = md.read_text(encoding="utf-8", errors="replace")
+              for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", text):
+                  if target.startswith(("http://", "https://", "#", "mailto:")):
+                      continue
+                  path = target.split("#", 1)[0]
+                  if not path:
+                      continue
+                  resolved = (md.parent / path).resolve()
+                  if not resolved.exists():
+                      broken.append(f"{md}: {target}")
+          if broken:
+              print("::error title=SEO::broken internal links:")
+              print("\n".join(broken[:20]))
+              sys.exit(1)
+          print(f"✓ all internal links resolve ({len(roots)} files)")
+          PY
+      - name: README carries an English identity section
+        run: |
+          grep -q "^## English" README.md && echo "✓ English section present" >> $GITHUB_STEP_SUMMARY || {
+            echo "::error title=SEO::README lacks '## English' section"; exit 1; }
+          head -40 README.md | grep -qi "arena" && echo "✓ brand in first viewport" >> $GITHUB_STEP_SUMMARY || {
+            echo "::error title=SEO::brand missing from README head"; exit 1; }

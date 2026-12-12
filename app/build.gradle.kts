@@ -368,11 +368,13 @@ val canonicalTestKt = setOf(
     "com/arena/vpn/diagnostics/ArenaDiagnosticsTest.kt",
     "com/arena/vpn/diagnostics/DpiFingerprintTest.kt",
     "com/arena/vpn/geph/GephRelaySuiteTest.kt",
+    "com/arena/vpn/i18n/ArenaStringsParityTest.kt",
     "com/arena/vpn/model/BatteryOptPromptTest.kt",
     "com/arena/vpn/model/GlobalSettingsIpv6PreferenceTest.kt",
     "com/arena/vpn/model/OnboardingStateTest.kt",
     "com/arena/vpn/model/VlessScanPolicyDefaultTest.kt",
     "com/arena/vpn/service/AetherJobReaperTest.kt",
+    "com/arena/vpn/service/ArenaIntentContractTest.kt",
     "com/arena/vpn/service/ConnectBudgetsTest.kt",
     "com/arena/vpn/service/DestroyTeardownBudgetTest.kt",
     "com/arena/vpn/service/HevStopGuardTest.kt",
@@ -548,4 +550,6 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
 
     testImplementation(libs.junit)
+    // ArenaStringsParityTest reflects over ArenaStrings fields.
+    testImplementation(kotlin("reflect"))
 }

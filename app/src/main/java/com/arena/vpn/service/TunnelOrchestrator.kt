@@ -13,6 +13,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.util.Log
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -52,6 +53,15 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         keepExistingTun: Boolean,
         isWatchdogSoftRebind: Boolean
     ) {
+        // logcat breadcrumbs: LogBuffer is memory-only, so CI (and field
+        // logcat captures) were blind past "launchFreshConnectSession
+        // scheduled" — netreg 3295ed5 had to guess where the orchestration
+        // stalled. One line per step boundary.
+        Log.i(
+            "ArenaVpnService",
+            "orch: entry gen=$generation profile=$explicitProfileId " +
+                "engine=$explicitEngineMode keepTun=$keepExistingTun watchdog=$isWatchdogSoftRebind"
+        )
         // If a disconnected manual VLESS Clean-IP scan is running a temporary pre-tunnel, cancel
         // and await its cleanup before bringing up the primary tunnel so native jobs never overlap.
         val runningManualScan = vlessCleanScanJob
@@ -69,9 +79,11 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         lifecycleMutex.withLock {
             stopTunnelResourcesOnly(closeTun = !keepExistingTun)
         }
+        Log.i("ArenaVpnService", "orch: pre-clean done gen=$generation")
         if (!isGenerationCurrent(generation)) return
 
         var store = ArenaRepository.loadStore(this)
+        Log.i("ArenaVpnService", "orch: store loaded engine=${store.settings.engineMode}")
         // The snapshot this orchestrator's edits are based on; lets the save merge with a
         // concurrent UI write instead of overwriting it (`BUG-2026-050`).
         val storeBase = store
@@ -92,6 +104,7 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         // Smart Network Sense (`SNS-01..05`): Resolve physical wire capabilities in <=480ms (or 0ms cached)
         val (effectiveStore, effectiveSense) = resolveEffectiveStoreForActiveNetwork(store)
         store = effectiveStore
+        Log.i("ArenaVpnService", "orch: sns resolved sense=${effectiveSense != null}")
 
         // Branch into Shroudly Direct C11 engine when ChainMode is DIRECT or HYBRID_SMART
         if (store.settings.engineMode == CoreEngineMode.SHROUDLY_DIRECT &&
@@ -121,9 +134,11 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
             return
         }
 
+        Log.i("ArenaVpnService", "orch: init native engine...")
         val initRes = initNativeEngine()
         if (initRes.isFailure) {
             val err = initRes.exceptionOrNull()?.message ?: "Native Aether library failed to load"
+            Log.i("ArenaVpnService", "orch: native init FAILED: $err")
             abortFailedConnectSession(
                 RuntimeTelemetry(
                     phase = TunnelPhase.ERROR,
@@ -135,6 +150,7 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
             return
         }
 
+        Log.i("ArenaVpnService", "orch: native ready")
         val userProfile = ArenaRepository.resolveActiveProfile(store)
         val settings = store.settings
         val effectiveEngineMode = settings.engineMode
@@ -159,6 +175,7 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         val netIdentity = NetworkCacheStore.identifyPhysicalNetwork(this)
         activeNetworkHash = netIdentity.networkHash
         activeNetworkLabel = netIdentity.displayLabel
+        Log.i("ArenaVpnService", "orch: net identity ${netIdentity.displayLabel}")
         val cacheDb = NetworkCacheStore.load(filesDir)
         val cachedSlot = if (NetworkCacheStore.isKnownNetworkHash(netIdentity.networkHash)) {
             cacheDb.slots[netIdentity.networkHash]
