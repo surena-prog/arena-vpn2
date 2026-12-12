@@ -1031,6 +1031,41 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
                     downDeltaBytes = downDelta,
                     nowMs = nowMs
                 )
+                if (action == AutoPilotSupervisor.WatchdogAction.RECOVERY_EXHAUSTED) {
+                    // `BUG-2026-263`: the fast recovery ladder is spent, but traffic is still
+                    // one-way. Falling through here did nothing, so the UI stayed CONNECTED
+                    // over a black hole until the user noticed and force-stopped. Mirror the
+                    // Aether loop (`BUG-2026-254`): surface it, then let a long, capped
+                    // slow-retry ladder keep rebuilding the session.
+                    LogBuffer.append(
+                        "WARN",
+                        "[Watchdog] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.MONITOR_LOOP_LOST} " +
+                            "recovery budget exhausted (${watchdog.consecutiveRecoveries}) with traffic still " +
+                            "one-way; escalating to slow retry instead of silently reporting CONNECTED"
+                    )
+                    com.arena.vpn.diagnostics.ArenaFlightRecorder.appendRaw(
+                        "WARN",
+                        "[Watchdog] id=${com.arena.vpn.diagnostics.DiagnosticsLogIds.MONITOR_LOOP_LOST} " +
+                            "burst-recovers exhausted; slow retry armed"
+                    )
+                    watchdog.armSlowRetry(System.currentTimeMillis())
+                }
+                if (watchdog.isSlowRetryArmed &&
+                    watchdog.consumeSlowRetryIfDue(System.currentTimeMillis()) &&
+                    isGenerationCurrent(generation) && activeVlessSession === vlessSession
+                ) {
+                    // The path has been one-way for long enough that the fast ladder gave up.
+                    // Rebuild the session on a fresh endpoint instead of staying wedged; the
+                    // interval doubles so a permanently dead route costs minutes, not seconds.
+                    sessionAutoRecoveries++
+                    launchFreshConnectSession(
+                        explicitProfileId = null,
+                        explicitEngineMode = CoreEngineMode.VLESS_ENGINE,
+                        keepExistingTun = settings.vpnMode == VpnRunMode.TUN_VPN,
+                        isWatchdogSoftRebind = true
+                    )
+                    return
+                }
                 if (action == AutoPilotSupervisor.WatchdogAction.VERIFY_WITH_PROBE &&
                     watchdogProbeInFlight.compareAndSet(false, true)
                 ) {

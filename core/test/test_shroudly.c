@@ -35,7 +35,7 @@
 #include "l7_profile.h"
 
 /* sup_* lives in supervise.c, which the build links into every test binary
- * ($SRC_DIR/*.c) but which had no test of its own. */
+ * alongside the other core sources, but which had no test of its own. */
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/wait.h>
