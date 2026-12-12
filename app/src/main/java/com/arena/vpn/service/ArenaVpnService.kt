@@ -2854,7 +2854,25 @@ class ArenaVpnService : VpnService() {
             onSurfacesRefresh = { refreshExternalSurfaces() }
         )
 
-    internal fun refreshExternalSurfaces() = WidgetRefreshManager.refresh(this)
+    internal fun refreshExternalSurfaces() {
+        // publishTelemetry runs on the main thread inside onStartCommand, and
+        // WidgetRefreshManager does a binder call into system_server
+        // (TileService.requestListeningState → StatusBarManager →
+        // ServiceManager.getService). netreg 554e28a caught that call blocked
+        // for 33.7s under the emulator's system_server stall — the entire
+        // connect pipeline (promote → publish → launchFresh) froze at
+        // onStartCommand:606 and no tun could ever come up. Surface refreshes
+        // are cosmetic; run them off-main so they can never gate connect.
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { WidgetRefreshManager.refresh(this@ArenaVpnService) }
+                .onFailure {
+                    LogBuffer.append(
+                        "WARN",
+                        "[Surfaces] refresh failed: ${it.javaClass.simpleName}: ${it.message}"
+                    )
+                }
+        }
+    }
 
     internal fun promoteToForeground(telemetry: RuntimeTelemetry) =
         ServiceNotificationManager.promoteToForeground(
