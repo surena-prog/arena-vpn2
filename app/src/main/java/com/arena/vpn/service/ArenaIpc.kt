@@ -65,6 +65,14 @@ object ArenaIpc {
 
     const val EXTRA_PROFILE_ID = "extra_profile_id"
     const val EXTRA_ENGINE_MODE = "extra_engine_mode"
+    /**
+     * Set on the [VpnPermissionLaunchActivity] trampoline hand-off when the caller wanted a
+     * keep-TUN reconnect (`triggerReconnect` / `triggerSwitchToAetherTunnel` /
+     * `triggerChainShroudlyExit`). Without it the trampoline's consent path completes with a
+     * plain `ACTION_CONNECT`, which rebuilds tun0 and loses the soft-rebind semantics the
+     * direct (already-consented) path would have used.
+     */
+    const val EXTRA_IS_RECONNECT = "extra_is_reconnect"
     const val EXTRA_WIDGET_ID = "extra_widget_id"
     const val EXTRA_SHROUDLY_CHAIN_MODE = "extra_shroudly_chain_mode"
     const val EXTRA_SMART_SCAN_DEEP = "extra_smart_scan_deep"
@@ -192,6 +200,7 @@ object ArenaIpc {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 if (explicitProfileId != null) putExtra(EXTRA_PROFILE_ID, explicitProfileId)
                 putExtra(EXTRA_ENGINE_MODE, effectiveEngine.name)
+                putExtra(EXTRA_IS_RECONNECT, true)
             }
             runCatching { context.startActivity(permIntent) }
         } else {
@@ -267,6 +276,7 @@ object ArenaIpc {
             val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(EXTRA_ENGINE_MODE, CoreEngineMode.AETHER_TUNNEL.name)
+                putExtra(EXTRA_IS_RECONNECT, true)
             }
             runCatching { context.startActivity(permIntent) }
         } else {
@@ -299,6 +309,7 @@ object ArenaIpc {
             val permIntent = Intent().setClassName(context, "com.arena.vpn.ui.VpnPermissionLaunchActivity").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(EXTRA_ENGINE_MODE, CoreEngineMode.SHROUDLY_DIRECT.name)
+                putExtra(EXTRA_IS_RECONNECT, true)
             }
             runCatching { context.startActivity(permIntent) }
         } else {

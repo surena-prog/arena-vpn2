@@ -103,9 +103,12 @@ data class DpiFingerprint(
      */
     fun toCompactLog(): String {
         val prefix = if (scopeHash == "*") "*" else scopeHash.take(4)
+        // Locale-invariant on purpose: this is a machine-readable key=value diagnostics line.
+        // The default-locale "%.2f" rendered Persian digits (۰٫۲۵) on fa-locale devices,
+        // producing a mixed-script log line unlike every other field of the buffer.
         return "fp scope=$prefix wifi=$isWifi hotspot=$isHotspot quic_blocked=$quicBlocked " +
-            "sni_rate=${"%.2f".format(sniBlockRate)} blocked=$totalBlocked/$totalProbed cut=$totalCut " +
-            "cap=${byteCapBytes ?: "-"} conf=${"%.2f".format(byteCapConfidence)} " +
+            "sni_rate=${"%.2f".format(java.util.Locale.US, sniBlockRate)} blocked=$totalBlocked/$totalProbed cut=$totalCut " +
+            "cap=${byteCapBytes ?: "-"} conf=${"%.2f".format(java.util.Locale.US, byteCapConfidence)} " +
             "ech_sus=$echBlockSuspected pack=$packName profile=$closestProfile"
     }
 
@@ -337,7 +340,11 @@ object DpiFingerprintBuilder {
         val totCut = (a.totalCut + b.totalCut).coerceAtMost(totProbed)
         val sniRate = if (totProbed > 0) totBlocked.toFloat() / totProbed.toFloat() else 0f
 
-        val capDetected = totCut >= 2 || (totCut == 1 && sniRate >= 0.3f)
+        // Single-cut cap heuristic must match the direct builders (fromBlockCheck /
+        // fromEngineEvents use 0.5f). With 0.3f here, merging two cap-free observations could
+        // newly set byteCapDetected and flip closestProfile to a capped carrier profile that
+        // neither source fingerprint claimed.
+        val capDetected = totCut >= 2 || (totCut == 1 && sniRate >= 0.5f)
         val capBytes: Int? = when {
             !capDetected -> null
             listOfNotNull(a.byteCapBytes, b.byteCapBytes).maxOrNull() != null -> listOfNotNull(a.byteCapBytes, b.byteCapBytes).maxOrNull()

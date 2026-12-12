@@ -96,7 +96,15 @@ object SmartNetworkSense {
             protectUdp = protectUdp,
             nowMs = nowMs
         )
-        if (NetworkCacheStore.isKnownNetworkHash(identity.networkHash)) {
+        // OFFLINE means "the probes did not respond" - a transient condition (VPN teardown
+        // window, radio re-validation, 480ms budget on a slow cell) and not a property of the
+        // network. Persisting it made one bad probe window authoritative for the whole
+        // SENSE_CACHE_TTL_MS: every connect within the next 10 minutes served the cached
+        // OFFLINE snapshot without re-probing, so the app kept reporting "network probes did
+        // not respond" while the link was fine. Healthy verdicts still overwrite each other.
+        if (NetworkCacheStore.isKnownNetworkHash(identity.networkHash) &&
+            measured.ipVerdict != SenseIpVerdict.OFFLINE
+        ) {
             NetworkCacheStore.recordSense(filesDir, identity, measured, nowMs)
         }
         return measured
