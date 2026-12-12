@@ -45,6 +45,21 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      # Root cause of every "no tun in 90s" failure: the netreg APK was
+      # assembled with -PallowMissingNativeLibs=true and NO native step, so
+      # libarena_jni.so was absent — ensureLoaded failed ("build made
+      # without scripts/build-native.sh") and the tunnel could never come
+      # up. The arena-native-cache release carries the verified x86_64
+      # prebuilts (~3s); fail fast if libarena_jni.so is still missing so
+      # this can never regress into another silent 90s timeout.
+      - name: Fetch prebuilt native libraries (x86_64)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x ./scripts/fetch-native.sh
+          ./scripts/fetch-native.sh x86_64
+          test -s app/src/main/jniLibs/x86_64/libarena_jni.so
+
       - name: Assemble non-publishing x86_64 debug APK
         run: |
           chmod +x ./gradlew
