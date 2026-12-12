@@ -498,7 +498,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # byte budget (c3959ee).
   recent_log="$(grep -E ' [IEW]/(ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z])\(' \
     "$diag_dir/logcat-run.txt" 2>/dev/null \
-    | tail -n 60 | tr '\n' ';' | head -c 3000 || true)"
+    | tail -n 60 | tr '\n' ';' | tail -c 3000 || true)"
   # tr: the ::error workflow command is single-line — raw grep newlines
   # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
   proclist="$(adb -s "$serial" shell ps -A 2>/dev/null | grep -i arena \
@@ -525,7 +525,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # The generic log= field truncated at "needsConse" (2e39127) — right
   # before the answer to "did permissioncontroller ever return a result".
   vpllog="$(grep -E ' [IEW]/VpnPermissionLaunch\(' "$diag_dir/logcat-run.txt" 2>/dev/null \
-    | tail -n 30 | tr '\n' ';' | head -c 1500 || true)"
+    | tail -n 30 | tr '\n' ';' | tail -c 1500 || true)"
   # The APP's crash head — the last FATAL belongs to whatever died last
   # (f0b3350 caught uiautomator's own DumpCommand timeout, not the app's
   # service crash). Anchor on `Process: com.arena.vpn.debug` and take the
