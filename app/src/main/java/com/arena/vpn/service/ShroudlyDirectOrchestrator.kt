@@ -167,6 +167,30 @@ internal suspend fun ArenaVpnService.startShroudlyDirectOrchestratorInternal(
         currentTunTargetPort = boundPort
 
         if (settings.vpnMode == VpnRunMode.TUN_VPN) {
+            // BUG-2026-264 upstream gate (field log 2026-12-12): `session.start`
+            // returning only proves the LOCAL listener bound. Establishing the tun
+            // on a dead engine black-holes ALL device traffic — the user watched
+            // their network "crash" for 3-6s (the UNREACHABLE bursts were their
+            // apps' retries dying inside tun0) and had to disconnect by hand.
+            // probeShroudlyExit dials THROUGH the engine itself (Cloudflare trace
+            // → ipinfo.io fallback, SNI-independent of the resolver IPs), so a
+            // dead upstream aborts with ERROR before routing is taken over and
+            // the physical network is never touched.
+            val exitProbe = probeShroudlyExit(session)
+            if (!isGenerationCurrent(generation)) {
+                session.stop()
+                return
+            }
+            if (exitProbe.isFailure) {
+                abortFailedConnectSession(
+                    startingTel.copy(
+                        phase = TunnelPhase.ERROR,
+                        lastError = "Shroudly upstream unreachable (DPI or no route) — physical network left untouched"
+                    )
+                )
+                return
+            }
+
             val tunRes = lifecycleMutex.withLock {
                 ensureTunAndHevForShroudly(settings, session)
             }

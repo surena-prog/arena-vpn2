@@ -11,6 +11,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.channels.FileLock
 import java.util.Locale
 
 /**
