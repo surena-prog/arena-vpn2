@@ -15,6 +15,14 @@ set -Eeuo pipefail
 # Monotonic annotation-position counter (see record()).
 ANN_SEQ=0
 
+# Diagnostics as ::warning: the checks API keeps only the LAST custom
+# ::error (every record before vpn-connect vanished across 6 runs, even
+# unconditional ones) while notices coexist — warnings are the open lane.
+record_warn() {
+    ANN_SEQ=$((ANN_SEQ + 1))
+    echo "::warning file=scripts/network-regression.sh,line=${ANN_SEQ},title=NetReg:${1}::${2}"
+}
+
 serial="${ANDROID_SERIAL:-emulator-5554}"
 diag_dir="${RUNNER_TEMP:-/tmp}/android-emulator-diagnostics"
 mkdir -p "$diag_dir"
@@ -528,10 +536,10 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # its length so an empty capture is distinguishable from a dropped
   # annotation: d11e878 emitted all three after vpn-connect and GitHub
   # stored none of them, while their inputs demonstrably existed.
-  record "vpn-anr-subject" "len=${#amanr} ${amanr}"
-  record "vpn-anr" "len=${#anrdump} ${anrdump}"
-  record "vpn-log" "len=${#recent_log} ${recent_log}"
-  record "vpn-diag" "seq=$ANN_SEQ am=${#amanr} anr=${#anrdump} log=${#recent_log} vpl=${#vpllog} set=[${amanr+Y}${anrdump+Y}${recent_log+Y}] logf=$([ -f "$diag_dir/logcat-run.txt" ] && echo Y || echo n)"
+  record_warn "vpn-anr-subject" "len=${#amanr} ${amanr}"
+  record_warn "vpn-anr" "len=${#anrdump} ${anrdump}"
+  record_warn "vpn-log" "len=${#recent_log} ${recent_log}"
+  record_warn "vpn-diag" "seq=$ANN_SEQ am=${#amanr} anr=${#anrdump} log=${#recent_log} vpl=${#vpllog} set=[${amanr+Y}${anrdump+Y}${recent_log+Y}] logf=$([ -f "$diag_dir/logcat-run.txt" ] && echo Y || echo n)"
 
   # ANR java frames, compacted: `at pkg.Class.method(File.java:12)` ->
   # `pkg.Class.method:12`. The thread header ate the whole 120-char budget
