@@ -23,6 +23,28 @@ the emulator network-regression suite that now runs on each change.
 - **Silent connect hang** — duplicate `CONNECT` intents used to cancel
   the in-flight orchestration, so the tunnel never finished coming up.
   Identical targets now join the running session instead of restarting it.
+- **Shroudly-direct "connected but dead" black-hole** (field log
+  2026-12-12, BUG-2026-264) — the engine's local socks `Ready` was enough
+  to take over routing, so when the upstream desync path was DPI-blocked
+  ALL device traffic died until a manual disconnect (3–6 s in the field).
+  A full exit probe (Cloudflare trace → ipinfo.io fallback) must now
+  succeed **before** the tun is established; failure aborts with ERROR
+  and leaves the physical network untouched.
+- **False `OFFLINE` network verdict** (BUG-2026-263) — SENSE probed only
+  `1.1.1.1`/`8.8.8.8`, the most DPI-interfered anycast addresses, so a
+  live network whose resolver anycast was intercepted read `OFFLINE`
+  (gateway answered in 2 ms in the same log). Added speed.cloudflare.com,
+  Fastly and Quad9 anycast probes — racing in parallel inside the same
+  430 ms budget — so `OFFLINE` now means "no route to ANY well-known
+  anycast".
+- **Leak-test false alarm on DPI'd links** — the physical-IP baseline
+  chain (Cloudflare trace/HTTP + ipinfo + ipify) could be blocked as a
+  whole and log "all probes failed" on a live tunnel (309 KiB mid-test);
+  `checkip.amazonaws.com` and `icanhazip.com` plain-HTTP echoes were
+  added as fallbacks.
+- **Storage-rewrite compile regression** — `RandomAccessFile`/`FileLock`
+  imports used by the read-path lock were dropped during the cross-process
+  lock rewrite; restored.
 - **App startup ANR storm** — `createNotificationChannel` (a binder call
   plus store load) could block `handleBindApplication` past the 5 s ANR
   budget on a congested device, killing and respawning every process.
@@ -49,6 +71,17 @@ the emulator network-regression suite that now runs on each change.
 - **Prebuilt native fetch for emulator builds** — CI now pulls verified
   `libarena_jni.so` (and companions) from the `arena-native-cache`
   release and hard-fails if the package would ship without them.
+- **Cross-process store hardening** — `CrossProcessFileLocks` bounded
+  try-lock (20 × 50 ms, interrupt-safe) backs the strict/write paths,
+  `AtomicFileWriter` performs crash-safe replaces, `NetworkCacheStore`
+  writes run inside explicit transaction boundaries, and
+  `StarterProfileFactory` unifies the nine starter presets.
+- **Connect-budget & DPI-fingerprint diagnostics** — `ConnectBudgets`
+  staleness guards, `DpiFingerprint` capture for DPI-scoped routing, and
+  `verify-release-emulator.sh` for post-build emulator verification.
+- Dependabot configuration (GitHub Actions + Gradle update PRs) and a
+  single bilingual pull-request template (the two divergent templates
+  were merged).
 - Owner-only history scrub tool (`scrub-owner-only-history.sh`).
 - Issue templates (bug / feature), security policy, privacy policy,
   contributor guide, and Pages-based docs with sitemap + SEO checks.
