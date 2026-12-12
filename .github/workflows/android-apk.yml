@@ -146,7 +146,13 @@ jobs:
           # Keep Android versionCode monotonic for users upgrading from the prior 2.4.x line.
           if [ -n "$GITCNT" ]; then VCODE=$(( 25000000 + GITCNT )); else VCODE=$(( 25000000 + ( $(date +%s) - 1735689600 ) / 10 )); fi
           echo "version_code=${VCODE}" >> "$GITHUB_OUTPUT"
-          echo "version_name=1.0.0-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          # Single source of truth: the version base comes from
+          # app/build.gradle.kts `computedVersionName`. A hardcoded literal
+          # drifted to 1.0.0 during the 1.1.0 bump, so pinned releases and
+          # their notes claimed the wrong version while the APK shipped 1.1.0.
+          VN_BASE=$(sed -n 's/^val computedVersionName = if (ciRunNumber != null) "\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -n1)
+          if [ -z "$VN_BASE" ]; then VN_BASE="1.1.0"; fi
+          echo "version_name=${VN_BASE}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17 with Gradle cache
         uses: actions/setup-java@v6
