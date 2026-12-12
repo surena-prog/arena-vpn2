@@ -52,12 +52,13 @@ val gitCountVersionCode: Int? = runCatching {
     proc.inputStream.bufferedReader().readText().trim().toInt()
 }.getOrNull()
 // Keep versionCode above the previous 2.4.x line so existing installs can upgrade,
-// even though the user-facing versionName restarts at 1.0.0.
+// even though the user-facing versionName restarted at 1.0.0.
 val defaultTickVersionCode = 25_000_000 + (gitCountVersionCode
     ?: (((System.currentTimeMillis() / 1000L) - 1_735_689_600L).coerceAtLeast(1L) / 10L).toInt())
 val computedVersionCode = System.getenv("ARENA_VERSION_CODE")?.toIntOrNull() ?: defaultTickVersionCode
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
-val computedVersionName = if (ciRunNumber != null) "1.0.0-r$ciRunNumber" else "1.0.0"
+// 1.1.0 = the modem-survival + connectivity-regression release (see CHANGELOG.md).
+val computedVersionName = if (ciRunNumber != null) "1.1.0-r$ciRunNumber" else "1.1.0"
 
 val gitCommitShort = (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
     .replace("\\", "").replace("\"", "")
