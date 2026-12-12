@@ -584,8 +584,24 @@ fi
 echo "::notice file=scripts/network-regression.sh,line=519,title=NetRegPhase::phase=through-tunnel"
 
 # ---------------------------------------------------------------- 3. through-tunnel
-if dns_ok; then record "through-tunnel-dns" "PASS"; else record "through-tunnel-dns" "FAIL"; fi
-if tcp_ok; then record "through-tunnel-tcp" "PASS"; else record "through-tunnel-tcp" "FAIL"; fi
+# efc0f56: the FIRST run where the tunnel came up (native fetch fixed) —
+# and the only red was through-tunnel-dns. A bare "FAIL" says nothing, so
+# carry the evidence: what the resolver printed, which DNS Android bound
+# to the tun, and the resolver-side logcat lines.
+dns_detail() {
+  local out props logc route
+  out="$(adb -s "$serial" shell timeout 8 ping -c 1 -W 3 github.com 2>&1 | head -n 3 | tr -d '\r' | tr '\n' ';' || true)"
+  props="$(adb -s "$serial" shell getprop 2>/dev/null | grep -E '^\[(net\.dns|dns1|dns2)' | tr '\n' ';' | tr -d '\r' || true)"
+  logc="$(adb -s "$serial" logcat -d -t 500 2>/dev/null | grep -iE 'getaddrinfo|resolv|DnsResolver|dns' | tail -n 6 | tr '\n' ';' | tr -d '\r' || true)"
+  route="$(adb -s "$serial" shell ip route 2>/dev/null | head -n 3 | tr '\n' ';' | tr -d '\r' || true)"
+  echo "ping=[${out}] props=[${props}] route=[${route}] log=[${logc}]" | head -c 1600
+}
+if dns_ok; then
+  record "through-tunnel-dns" "PASS"
+else
+  record "through-tunnel-dns" "FAIL $(dns_detail)"
+fi
+if tcp_ok; then record "through-tunnel-tcp" "PASS"; else record "through-tunnel-tcp" "FAIL (nc to all targets refused/timeout)"; fi
 
 echo "::notice file=scripts/network-regression.sh,line=525,title=NetRegPhase::phase=modem-data-flap"
 
