@@ -112,6 +112,21 @@ jobs:
               CHANNEL_REASON="auto prerelease (v* with suffix)"
             fi
           fi
+          # Channel tag: crash candidates get their own channel; main and v* tag builds
+          # advance the canonical `arena-latest` alias; every other ref (arena/** feature
+          # branches) publishes to the experimental `arena-vless-lab` channel so an
+          # unmerged build can never advance the production in-app updater
+          # (docs/06-build-ci-and-release.md, "Release Channels").
+          if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
+            CHANNEL_TAG="arena-crash-candidate"
+          elif [[ "$REF_NAME" == "main" || "$REF_NAME" == v* ]]; then
+            CHANNEL_TAG="arena-latest"
+          else
+            CHANNEL_TAG="arena-vless-lab"
+            IS_PRERELEASE="true"
+            CHANNEL_REASON="${CHANNEL_REASON}; lab channel (feature branch)"
+          fi
+          echo "tag=${CHANNEL_TAG}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
           echo "reason=${CHANNEL_REASON}" >> "$GITHUB_OUTPUT"
           # GH helper flags: gh release create/edit accept --prerelease or --latest
@@ -754,6 +769,9 @@ jobs:
           nstamp = os.environ["NSTAMP"]
           now_utc = os.popen("date -u '+%Y-%m-%d %H:%M UTC'").read().strip()
           changelog = open("/tmp/changelog.md", encoding="utf-8").read().strip()
+          # The manifest must describe the channel it is published on: lab builds point at
+          # `arena-vless-lab`, main/v* builds at `arena-latest` (steps.release.outputs.tag).
+          channel = os.environ.get("CHANNEL_TAG") or "arena-latest"
 
           manifest = {
               "version_code": vcode,
@@ -761,8 +779,8 @@ jobs:
               "git_commit": short_sha,
               "built_at_utc": now_utc,
               "native_core_stamp": nstamp,
-              "apk_arm64_url": f"https://github.com/{repo}/releases/download/arena-latest/Arena-arm64-v8a-release.apk",
-              "release_page_url": f"https://github.com/{repo}/releases/tag/arena-latest",
+              "apk_arm64_url": f"https://github.com/{repo}/releases/download/{channel}/Arena-arm64-v8a-release.apk",
+              "release_page_url": f"https://github.com/{repo}/releases/tag/{channel}",
               "changelog": changelog,
           }
           with open("dist-apks/arena-update.json", "w", encoding="utf-8") as f:
@@ -773,6 +791,7 @@ jobs:
           VCODE: ${{ steps.meta.outputs.version_code }}
           VNAME: ${{ steps.meta.outputs.version_name }}
           NSTAMP: ${{ steps.fetch-native.outputs.native_stamp }}
+          CHANNEL_TAG: ${{ steps.release.outputs.tag }}
 
       - name: Sign update manifest (pinned build-time trust anchor)
         env:
@@ -802,22 +821,28 @@ jobs:
           EDIT_FLAGS="${{ steps.release.outputs.edit_flags }}"
           REASON="${{ steps.release.outputs.reason }}"
           CHANGELOG="$(cat /tmp/changelog.md)"
-          if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
-            TAG="arena-crash-candidate"
+          TAG="${{ steps.release.outputs.tag }}"
+          if [[ "$TAG" == "arena-crash-candidate" ]]; then
             TITLE="UNVERIFIED crash-fix candidate ${VNAME} (${SHORT_SHA})"
             # A candidate must never steal the GitHub "Latest" flag from the verified alias.
             RELEASE_FLAGS="--prerelease"
             BADGE_DISPLAY="🧪 کاندید بدون تأیید / Unverified candidate"
             EFFECTIVE_PRERELEASE="true"
-          else
-            # Every ART-verified build — main, v* tag, or arena/* branch — advances the single
-            # canonical `arena-latest` alias so /releases/latest and the in-app updater
-            # (arena-update.json) always resolve to the newest verified APK.
-            TAG="arena-latest"
+          elif [[ "$TAG" == "arena-latest" ]]; then
+            # Only main and v* tag builds reach this branch: every other ref publishes to
+            # `arena-vless-lab` (computed in the release-channel step above), so the single
+            # canonical `arena-latest` alias — and with it /releases/latest and the in-app
+            # updater (arena-update.json) — only ever advances from main.
             TITLE="Arena VPN ${VNAME} (${SHORT_SHA})"
             RELEASE_FLAGS="--latest --prerelease=false"
             BADGE_DISPLAY="✅ آخرین نسخهٔ تأییدشده (Latest • ART-verified)"
             EFFECTIVE_PRERELEASE="false"
+          else
+            # Feature-branch (arena/**) experimental channel — prerelease, never "Latest".
+            TITLE="Arena VPN ${VNAME} (${SHORT_SHA}) — lab"
+            RELEASE_FLAGS="--prerelease"
+            BADGE_DISPLAY="🧪 نسخهٔ آزمایشی شاخه (Lab • prerelease)"
+            EFFECTIVE_PRERELEASE="true"
           fi
 
           NOTES="$(cat <<EOF
@@ -858,7 +883,7 @@ jobs:
           # page shows users a stale date for the newest APK. Recreate the user-facing alias
           # instead — same tag, so every link, badge and the in-app updater stay valid — and the
           # displayed publish time, target commit and assets all match this build.
-          if [[ "$TAG" == "arena-latest" ]] && gh release view "$TAG" >/dev/null 2>&1; then
+          if [[ ( "$TAG" == "arena-latest" || "$TAG" == "arena-vless-lab" ) ]] && gh release view "$TAG" >/dev/null 2>&1; then
             gh release delete "$TAG" --yes || true
           fi
 
