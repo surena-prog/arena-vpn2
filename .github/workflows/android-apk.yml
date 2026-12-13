@@ -239,11 +239,11 @@ jobs:
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
 
-      - name: Install Go 1.22 (first-run bootstrap only)
+      - name: Install Go 1.26 (first-run bootstrap only)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true'
         uses: actions/setup-go@v7
         with:
-          go-version: "1.22"
+          go-version: "1.26"
           cache: false
 
       - name: Install CMake and Ninja (bootstrap or Rust JNI change)
