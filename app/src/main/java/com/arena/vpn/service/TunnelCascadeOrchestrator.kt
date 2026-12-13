@@ -559,6 +559,11 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 }
                 if (isLocalPortListening(plan.tunTargetSocksPort)) {
                     portBound = true
+                    Log.i(
+                        "ArenaVpnService",
+                        "aether socks bound after ${System.currentTimeMillis() - bindStartedMs}ms " +
+                            "port=${plan.tunTargetSocksPort}"
+                    )
                     break
                 }
                 delay(if (System.currentTimeMillis() - bindStartedMs < 600L) 35L else 80L)
@@ -608,6 +613,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
             var verifiedInnerHop = ""
             var verifiedRtt = 0L
             var prevConnPhase: TunnelPhase? = null
+            var prevRawStage = ""
             var prevConnEp = ""
             var prevConnErr = ""
             var overlayReady = false
@@ -632,6 +638,11 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
 
                 if (!portBound && isLocalPortListening(plan.tunTargetSocksPort)) {
                     portBound = true
+                    Log.i(
+                        "ArenaVpnService",
+                        "aether socks bound late port=${plan.tunTargetSocksPort} " +
+                            "(after the 4.2s startup window; step loop picked it up)"
+                    )
                     if (settings.vpnMode == VpnRunMode.TUN_VPN && tunPfd != null) {
                         val tunRes = lifecycleMutex.withLock {
                             ensureTunAndHevConfigured(candidate, settings, plan)
@@ -644,6 +655,14 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 }
 
                 val rawStage = nativeTel?.get("stage")?.jsonPrimitive?.contentOrNull ?: "scanning"
+                if (rawStage != prevRawStage) {
+                    prevRawStage = rawStage
+                    Log.i(
+                        "ArenaVpnService",
+                        "aether stage=$rawStage cands=${nativeTel?.get("candidates_found")?.jsonPrimitive?.intOrNull ?: 0} " +
+                            "err=${nativeTel?.get("last_error")?.jsonPrimitive?.contentOrNull.orEmpty()}"
+                    )
+                }
                 val mappedPhase = if (isWatchdogSoftRebind && rawStage != "connected") {
                     TunnelPhase.RECONNECTING
                 } else {
