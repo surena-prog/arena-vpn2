@@ -1304,9 +1304,22 @@ class ArenaVpnService : VpnService() {
                     "cfEdge=${diag.cloudflareEdgeReachable} dnsPoison=${diag.dnsPoisoned} " +
                     "strategy=${diag.recommendedStrategy.name}"
             )
+            // logcat too: this value PICKS the cascade ladder (cfEdge=false switches the
+            // default profile to the blackout ladder whose first step is the 180s
+            // PSIPHON_ONLY emergency — netreg's window can never outlast it). LogBuffer
+            // is file-only, so the annotation channel could never see why psiphon ran
+            // first (the same blind spot b40176b closed for terminal errors).
+            Log.i(
+                "ArenaVpnService",
+                "orch: diag udp=${diag.udpQuicReachable} tcpFrag=${diag.tcpTlsFragmentReachable} " +
+                    "cfEdge=${diag.cloudflareEdgeReachable} dnsPoison=${diag.dnsPoisoned} " +
+                    "strategy=${diag.recommendedStrategy.name} elapsed=${diag.elapsedMs}ms"
+            )
             if (settings.perIspCacheEnabled) {
                 NetworkCacheStore.recordDiagnosis(filesDir, netIdentity, diag)
             }
+        } else {
+            Log.i("ArenaVpnService", "orch: diag=null native-diagnose-no-result")
         }
         return diag
     }
