@@ -57,8 +57,8 @@ val defaultTickVersionCode = 25_000_000 + (gitCountVersionCode
     ?: (((System.currentTimeMillis() / 1000L) - 1_735_689_600L).coerceAtLeast(1L) / 10L).toInt())
 val computedVersionCode = System.getenv("ARENA_VERSION_CODE")?.toIntOrNull() ?: defaultTickVersionCode
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
-// 1.1.0 = the modem-survival + connectivity-regression release (see CHANGELOG.md).
-val computedVersionName = if (ciRunNumber != null) "1.1.0-r$ciRunNumber" else "1.1.0"
+// 1.2.0 = the LN-31 correctness + v2.5.0 exposure release (see CHANGELOG.md).
+val computedVersionName = if (ciRunNumber != null) "1.2.0-r$ciRunNumber" else "1.2.0"
 
 val gitCommitShort = (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
     .replace("\\", "").replace("\"", "")
@@ -335,7 +335,6 @@ val canonicalMainKt = setOf(
     "com/arena/vpn/util/FormatUtils.kt",
     "com/arena/vpn/util/Socks5.kt",
     "com/arena/vpn/util/SurfaceRefresh.kt",
-    "com/arena/vpn/vless/EmbeddedDesync.kt",
     "com/arena/vpn/vless/VlessCleanEndpointMemory.kt",
     "com/arena/vpn/vless/VlessCleanIpScanner.kt",
     "com/arena/vpn/vless/VlessDesyncAutoMemory.kt",

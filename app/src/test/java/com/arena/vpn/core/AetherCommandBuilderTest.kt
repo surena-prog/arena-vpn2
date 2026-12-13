@@ -815,4 +815,44 @@ class AetherCommandBuilderTest {
         assertEquals("NL", restored.torCountry)
         assertFalse(restored.autoReprovision)
     }
+
+    /**
+     * v2.5.0 `--handshake-via <CC|url>` exposure (LN review): ArenaProfile.h3HandshakeVia must
+     * reach the argv only on a command that really selects HTTP/3 — upstream rejects the flag on
+     * --h2 / reverse overlays, and a blank value means the upstream default (off).
+     */
+    @Test
+    fun `handshake-via is emitted only for a real h3 command`() {
+        val filesDir = tempFolder.newFolder("files-hv")
+        val nativeDir = tempFolder.newFolder("native-hv")
+        val settings = GlobalSettings()
+
+        val h3 = AetherCommandBuilder.build(
+            ArenaProfile(protocol = AetherProtocol.MASQUE_H3, h3HandshakeVia = "DE"),
+            settings, filesDir, nativeDir.absolutePath
+        )
+        val idx = h3.cliArgs.indexOf("--handshake-via")
+        assertTrue("h3 must carry --handshake-via", idx >= 0)
+        assertEquals("DE", h3.cliArgs[idx + 1])
+
+        val blank = AetherCommandBuilder.build(
+            ArenaProfile(protocol = AetherProtocol.MASQUE_H3, h3HandshakeVia = "   "),
+            settings, filesDir, nativeDir.absolutePath
+        )
+        assertFalse("blank means off", blank.cliArgs.contains("--handshake-via"))
+
+        val h2 = AetherCommandBuilder.build(
+            ArenaProfile(protocol = AetherProtocol.MASQUE_H2, h3HandshakeVia = "DE"),
+            settings, filesDir, nativeDir.absolutePath
+        )
+        assertFalse("h2 must never receive it", h2.cliArgs.contains("--handshake-via"))
+
+        val gool = AetherCommandBuilder.build(
+            ArenaProfile(protocol = AetherProtocol.GOOL, h3HandshakeVia = "socks5://127.0.0.1:1080"),
+            settings, filesDir, nativeDir.absolutePath
+        )
+        val gIdx = gool.cliArgs.indexOf("--handshake-via")
+        assertTrue("gool-over-h3 must carry it", gIdx >= 0)
+        assertEquals("socks5://127.0.0.1:1080", gool.cliArgs[gIdx + 1])
+    }
 }

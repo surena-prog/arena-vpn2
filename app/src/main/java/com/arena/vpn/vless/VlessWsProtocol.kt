@@ -51,9 +51,11 @@ enum class TlsRecordSplitMode {
      * multi-OOB, TLS minor version, HTTP case scrambling, MSS clamp) on a socket Arena dialled
      * itself.
      *
-     * Never selected automatically unless `EmbeddedDesync` says so: the existing AUTO_ADAPTIVE
-     * ladder is the default and is byte-for-byte unchanged, so adding this mode cannot alter the
-     * behaviour of any profile that does not ask for it.
+     * Selecting it (or importing `tlssplit=engine|embedded|desync|l31`) is a standalone request
+     * for the engine: `usesEmbeddedDesync` treats it exactly like `desync=auto` and the session
+     * runs the native Auto ladder on the first flight. The existing AUTO_ADAPTIVE ladder stays
+     * the default and is byte-for-byte unchanged, so no profile that does not ask for it alters
+     * its behaviour.
      */
     ENGINE;
 
@@ -150,7 +152,13 @@ data class VlessWsConfig(
 ) {
     /** True when LN-31 owns the first flight for this config. */
     val usesEmbeddedDesync: Boolean
-        get() = usesDeception || desyncAuto || desyncPreset >= 0 || desyncDsl.isNotBlank()
+        get() = usesDeception || desyncAuto || desyncPreset >= 0 || desyncDsl.isNotBlank() ||
+            // `tlssplit=engine` (aliases: embedded/desync/l31) is a standalone way to ask for the
+            // embedded engine without writing `?desync=`. It used to parse into the enum and then
+            // die at the ladder (ENGINE -> UNSPLIT, no desync fields set), so an imported link
+            // silently degraded to an unsplit handshake; the session now runs the Auto ladder for
+            // it exactly as if `desync=auto` had been written.
+            tlsRecordSplitMode == TlsRecordSplitMode.ENGINE
     val usesDeception: Boolean get() = deceptionDsl.isNotBlank()
     val wireVersion: Byte
         get() = if (isJvless) VlessWire.VERSION_JVLESS else VlessWire.VERSION_0

@@ -1363,8 +1363,17 @@ private fun VlessProfileEditorDialog(
                                     enabled = !cfg.usesDeception,
                                     onClick = {
                                         dslDraft = null
-                                        VlessWsConfig.rebuildUri(uriDraft, desyncOverride = "")
-                                            .onSuccess { uriDraft = it }
+                                        // OFF must also retire a standalone `tlssplit=engine`
+                                        // (usesEmbeddedDesync includes ENGINE), otherwise the
+                                        // chip clears `?desync=` and the engine stays armed.
+                                        val splitClear = if (cfg.tlsRecordSplitMode == TlsRecordSplitMode.ENGINE) {
+                                            TlsRecordSplitMode.AUTO_ADAPTIVE
+                                        } else null
+                                        VlessWsConfig.rebuildUri(
+                                            uriDraft,
+                                            desyncOverride = "",
+                                            tlsRecordSplitOverride = splitClear
+                                        ).onSuccess { uriDraft = it }
                                     },
                                     label = { Text(if (isFa) "خاموش" else "Off", style = MaterialTheme.typography.labelSmall) }
                                 )

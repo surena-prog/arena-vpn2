@@ -7,7 +7,48 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+The **LN-31 correctness + v2.5.0 exposure release**: the Shroudly x VLESS
+desync integration now persists what it learns, `tlssplit=engine` means
+what it says, and the one genuinely missing official v2.5.0 capability
+(`--handshake-via`) reaches Android.
+
 ### Fixed
+
+- **LN-31: disk persistence now feeds the live desync learner**
+  — the per-network engine-preset store (`NetworkCacheStore.enginePresets`,
+  `net:<hash>|<origin>`, 24 h TTL) was installed into `EmbeddedDesync`, a
+  523-line parallel implementation with no production callers, while the
+  Auto ladder the dial path actually runs (`VlessDesyncAutoMemory`) was
+  RAM-only — so a proven preset still died with the process (BUG-2026-197
+  unfixed in practice). The learner now owns `DiskLoader`/`DiskWriter`
+  hooks: seed-on-cold-start before the first trial, write-through on a new
+  winner, forget on demotion, and a throwing store that can never fail a
+  dial. `EmbeddedDesync.kt` is deleted.
+
+- **`tlssplit=engine` was a silent no-op** — the mode (aliases
+  `embedded`/`desync`/`l31`) parsed into `TlsRecordSplitMode.ENGINE` and
+  then died at the ladder (`ENGINE -> UNSPLIT`, desync fields empty), so an
+  imported link degraded to an unsplit handshake. `usesEmbeddedDesync` now
+  includes ENGINE: the session runs the native Auto ladder exactly as if
+  `desync=auto` were written, the warm-pool heuristic treats it like
+  `desyncAuto`, and the editor's OFF chip also retires a lingering
+  `tlssplit=engine` instead of clearing only `?desync=`.
+
+### Added
+
+- **v2.5.0 `--handshake-via <CC|url>` exposed on Android** — the HTTP/3
+  handshake goes through a helper abroad (a two-letter region starts
+  psiphon there; `socks5://`/`http://` uses that proxy) and the connection
+  migrates to this line at full speed; upstream's own help names Iran as a
+  network it is for. New `ArenaProfile.h3HandshakeVia` reaches the argv
+  only on commands that really select h3 (masque/gool/mim without a
+  reverse overlay), with an editor field beside `--exit-loc`, and
+  `AETHER_NATIVE_LIB_DIR` re-applied per session so `psiphon::binary()`
+  finds `libpsiphon.so` in `nativeLibraryDir` — the Android discovery path
+  upstream added for exactly this, previously dead because the variable is
+  session-scoped and the host never set it.
 
 - **Connect-path ANR under notification/channel lock (netreg seq=5/9)**
   — `ServiceNotificationManager.createChannel` held its channel monitor
@@ -44,10 +85,13 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
   resolution, union-merged with all Arena fixes (MASQUE connect-ip lease
   guard, QUIC anti-DPI first-flight reorder + KeptOpen, psiphon SOCKS
   forwarding, reporter/uptime session fixes, strict TLS-verify gating).
-  Host surface unchanged: the five new desktop-only flags
-  (`--handshake-via`, `--insecure`, `--nat64`, `--native-lib-dir`,
-  `--opener`) are documented in `scripts/aether-core-only-flags.txt`, and
-  the six new `AETHER_*` session variables are cleared between sessions.
+  Host surface: `--insecure`, `--nat64`, `--native-lib-dir` and
+  `--opener` remain declared desktop-only in
+  `scripts/aether-core-only-flags.txt` (the defaults already cover the
+  useful behaviour on Android, and `--insecure` is never exposed), while
+  `--handshake-via` is now sent for profiles that ask for it (see the
+  1.2.0 entry above); the six new `AETHER_*` session variables are
+  cleared between sessions.
 
 ## [1.1.0] - 2026-12-12
 

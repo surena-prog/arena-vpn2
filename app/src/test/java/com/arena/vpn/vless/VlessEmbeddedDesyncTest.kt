@@ -1,209 +1,116 @@
 package com.arena.vpn.vless
 
-import com.arena.vpn.vless.EmbeddedDesync.EmbeddedDesyncMode
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
 
 /**
- * LN-31.1 / LN-31.2 — the embedded desync bridge.
+ * LN-31 / LN-31.1 — the embedded Shroudly desync bridge on the VLESS socket.
  *
  * These tests deliberately never load the JNI library: they pin the *policy* (when the engine may
  * fly, and what happens when it declines) and the *wire contract* of the first-flight wrapper,
  * which is where a mistake would silently duplicate a ClientHello. The native half is covered by
  * `ln31_fdflight_foreign_socket` and `ln31_preset_roundtrip` in `core/test/test_shroudly.c`.
+ *
+ * The suite used to also cover an abandoned parallel implementation (`EmbeddedDesync`, a 523-line
+ * ladder/persistence object no dial path ever consulted); its disk-persistence coverage now pins
+ * the wiring the live learner (`VlessDesyncAutoMemory`) actually reaches, and the engine-mode
+ * coverage pins production parse behaviour instead of a helper defined inside the test.
  */
 class VlessEmbeddedDesyncTest {
 
+    @After
+    fun tearDown() {
+        VlessDesyncAutoMemory.clearForTests()
+        VlessDesyncAutoMemory.installDisk(null, null)
+    }
+
     // ---------------------------------------------------------------------
-    // Policy: the default must be OFF, and nothing may fly through a front.
+    // Policy: `tlssplit=engine` is a standalone request for the engine.
     // ---------------------------------------------------------------------
 
-    @Test
-    fun `off mode never enables the engine`() {
-        assertFalse(EmbeddedDesync.isEnabledFor(EmbeddedDesyncMode.OFF, true, 443, 0))
-        assertFalse(EmbeddedDesync.isEnabledFor(null, true, 443, 0))
-        assertNull(EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.OFF, "instagram.com", true, 443))
-        assertNull(EmbeddedDesync.resolveSpec(null, "instagram.com", true, 443))
+    private fun parseWithSplit(mode: String): VlessWsConfig {
+        val uri = "vless://123e4567-e89b-12d3-a456-426614174000@5.6.7.8:443" +
+            "?type=ws&security=tls&sni=front.example.com&path=%2F&tlssplit=$mode#p"
+        return VlessWsConfig.parse(uri).getOrThrow()
     }
 
     @Test
-    fun `a local shroudly front always wins over the embedded engine`() {
-        // docs/26 §2.1 mutual exclusion: with shroudlyFrontPort > 0 the payload is already inside
-        // a local tunnel. Low-TTL / OOB games on a loopback socket corrupt a stream another
-        // component owns, so this must be absolute regardless of mode.
-        for (mode in EmbeddedDesyncMode.values()) {
-            assertFalse(
-                "mode=$mode must not fly through a local front",
-                EmbeddedDesync.isEnabledFor(mode, useTls = true, serverPort = 443, shroudlyFrontPort = 1080)
-            )
+    fun `engine split mode alone arms the embedded engine`() {
+        // Selecting/importing Engine writes only `&tlssplit=engine`; the per-network desync fields
+        // stay empty. Before LN-31.1 was completed this parsed into the enum and then died at the
+        // ladder (ENGINE -> UNSPLIT with no desync fields), so the link silently degraded to an
+        // unsplit handshake. usesEmbeddedDesync must now treat it exactly like `desync=auto`.
+        for (alias in listOf("engine", "embedded", "desync", "l31")) {
+            val cfg = parseWithSplit(alias)
+            assertEquals("alias=$alias", TlsRecordSplitMode.ENGINE, cfg.tlsRecordSplitMode)
+            assertTrue("alias=$alias must arm the engine", cfg.usesEmbeddedDesync)
+            assertFalse("engine is not the auto flag itself", cfg.desyncAuto)
+            assertEquals(-1, cfg.desyncPreset)
+            assertEquals("", cfg.desyncDsl)
+            assertFalse("no deception implied", cfg.usesDeception)
         }
     }
 
     @Test
-    fun `transport decides the preset technique`() {
-        assertEquals("tlsrec(sni)", EmbeddedDesync.presetSpecFor(useTls = true, serverPort = 443))
-        // Port 80 family carries a plaintext Upgrade request: the Host header is the only
-        // unencrypted fingerprint there is, so the HTTP rewrite is the right first move.
-        for (port in listOf(80, 8080, 2052, 8880)) {
-            assertEquals("httpcase", EmbeddedDesync.presetSpecFor(useTls = false, serverPort = port))
-        }
-        // A plaintext port we do not recognise gets no technique at all rather than a guess.
-        assertNull(EmbeddedDesync.presetSpecFor(useTls = false, serverPort = 8443))
+    fun `a profile that does not ask for the engine stays off`() {
+        val uri = "vless://123e4567-e89b-12d3-a456-426614174000@5.6.7.8:443" +
+            "?type=ws&security=tls&sni=front.example.com&path=%2F#p"
+        val cfg = VlessWsConfig.parse(uri).getOrThrow()
+        assertFalse(cfg.usesEmbeddedDesync)
+        assertFalse(cfg.desyncAuto)
+        assertEquals(TlsRecordSplitMode.AUTO_ADAPTIVE, cfg.tlsRecordSplitMode)
     }
 
     @Test
-    fun `custom mode returns the caller's spec verbatim and rejects blank`() {
-        assertEquals(
-            "tlsrec(midsld),oob(sni:1)",
-            EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.CUSTOM, "x.com", true, 443, "tlsrec(midsld),oob(sni:1)")
-        )
-        assertNull(EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.CUSTOM, "x.com", true, 443, "   "))
-        assertNull(EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.CUSTOM, "x.com", true, 443, null))
+    fun `engine plus an explicit desync choice coexist without conflict`() {
+        val uri = "vless://123e4567-e89b-12d3-a456-426614174000@5.6.7.8:443" +
+            "?type=ws&security=tls&sni=front.example.com&path=%2F&tlssplit=engine&desync=auto#p"
+        val cfg = VlessWsConfig.parse(uri).getOrThrow()
+        assertTrue(cfg.usesEmbeddedDesync)
+        assertTrue(cfg.desyncAuto)
+        assertEquals(TlsRecordSplitMode.ENGINE, cfg.tlsRecordSplitMode)
     }
 
     @Test
-    fun `http-only specs are recognised`() {
-        assertTrue(EmbeddedDesync.isHttpOnlySpec("httpcase"))
-        assertTrue(EmbeddedDesync.isHttpOnlySpec("tlsrec(sni),domcase"))
-        assertTrue(EmbeddedDesync.isHttpOnlySpec("RMSPACE"))
-        assertFalse(EmbeddedDesync.isHttpOnlySpec("tlsrec(sni),oob(sni:1)"))
+    fun `deception still refuses legacy desync fields`() {
+        val uri = "vless://123e4567-e89b-12d3-a456-426614174000@5.6.7.8:443" +
+            "?type=ws&security=tls&sni=front.example.com&path=%2F&deception=on&desync=5#p"
+        val err = VlessWsConfig.parse(uri).exceptionOrNull()
+        assertNotNull("independent deception OR embedded desync, not both", err)
     }
 
     // ---------------------------------------------------------------------
-    // Learning is network-scoped and must forget a loser immediately.
+    // URI round-trips: whatever the chips or an import put in a link must
+    // parse back to the same choice, and re-editing must not churn spelling.
     // ---------------------------------------------------------------------
-
-    @Test
-    fun `auto learns a winner per scope and does not leak across scopes`() {
-        EmbeddedDesync.clearForTest()
-        val now = 1_000_000L
-        EmbeddedDesync.recordOutcome("mci-4g", presetIndex = 7, succeeded = true, nowEpochMs = now)
-        assertEquals(7, EmbeddedDesync.learnedPresetFor("mci-4g", nowEpochMs = now))
-        // Same network, different casing/whitespace: still the same scope.
-        assertEquals(7, EmbeddedDesync.learnedPresetFor("  MCI-4G ", nowEpochMs = now))
-        // A different ISP must start fresh, not inherit another network's preset.
-        assertNull(EmbeddedDesync.learnedPresetFor("irancell-5g", nowEpochMs = now))
-    }
-
-    @Test
-    fun `a failed preset stops being the first choice at once`() {
-        EmbeddedDesync.clearForTest()
-        val now = 1_000_000L
-        EmbeddedDesync.recordOutcome("net-a", 3, succeeded = true, nowEpochMs = now)
-        assertEquals(3, EmbeddedDesync.learnedPresetFor("net-a", nowEpochMs = now))
-        EmbeddedDesync.recordOutcome("net-a", 3, succeeded = false, nowEpochMs = now)
-        assertNull("a preset that just failed must not be retried first", EmbeddedDesync.learnedPresetFor("net-a", nowEpochMs = now))
-    }
-
-    @Test
-    fun `learned state expires and falls back to the transport preset`() {
-        EmbeddedDesync.clearForTest()
-        val now = 1_000_000L
-        EmbeddedDesync.recordOutcome("net-b", 11, succeeded = true, nowEpochMs = now)
-        val expired = now + 31 * 60_000L
-        assertNull(EmbeddedDesync.learnedPresetFor("net-b", nowEpochMs = expired))
-        // With nothing native available, AUTO still resolves to the safe transport preset.
-        assertEquals(
-            "tlsrec(sni)",
-            EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.AUTO, "net-b", useTls = true, serverPort = 443, nowEpochMs = expired)
-        )
-    }
-
-    @Test
-    fun `blank scope never learns, but still gets the safe transport preset`() {
-        EmbeddedDesync.clearForTest()
-        EmbeddedDesync.recordOutcome("   ", 4, succeeded = true)
-        assertNull(EmbeddedDesync.learnedPresetFor("   "))
-        // An unidentifiable network must not disable the feature: the scope is only the *learning*
-        // key. Falling back to the transport preset is what keeps AUTO useful on the first dial,
-        // before anything has been measured.
-        assertEquals(
-            "httpcase",
-            EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.AUTO, "", useTls = false, serverPort = 80)
-        )
-        assertEquals(
-            "tlsrec(sni)",
-            EmbeddedDesync.resolveSpec(EmbeddedDesyncMode.AUTO, "", useTls = true, serverPort = 443)
-        )
-    }
-
-    @Test
-    fun `choosing the engine split mode implies the auto policy`() {
-        // Selecting `Engine` in the UI only writes `&tlssplit=engine`; the per-network policy is
-        // separate. If the two disagree the engine declines and the user's choice silently
-        // degrades to an unsplit handshake, so the session promotes OFF to AUTO. This pins the
-        // exact condition that promotion uses.
-        fun effectivePolicy(explicit: EmbeddedDesyncMode, splitMode: TlsRecordSplitMode) =
-            if (explicit == EmbeddedDesyncMode.OFF && splitMode == TlsRecordSplitMode.ENGINE) {
-                EmbeddedDesyncMode.AUTO
-            } else {
-                explicit
-            }
-        assertEquals(
-            EmbeddedDesyncMode.AUTO,
-            effectivePolicy(EmbeddedDesyncMode.OFF, TlsRecordSplitMode.ENGINE)
-        )
-        // Everything else is left exactly as the profile asked for, including an explicit OFF on
-        // a profile that is not using the engine ladder at all.
-        assertEquals(
-            EmbeddedDesyncMode.OFF,
-            effectivePolicy(EmbeddedDesyncMode.OFF, TlsRecordSplitMode.AUTO_ADAPTIVE)
-        )
-        assertEquals(
-            EmbeddedDesyncMode.CUSTOM,
-            effectivePolicy(EmbeddedDesyncMode.CUSTOM, TlsRecordSplitMode.ENGINE)
-        )
-    }
 
     @Test
     fun `url parameter round-trips the mode`() {
-        assertEquals(EmbeddedDesyncMode.OFF, EmbeddedDesyncMode.fromParam(null))
-        assertEquals(EmbeddedDesyncMode.OFF, EmbeddedDesyncMode.fromParam("nonsense"))
-        assertEquals(EmbeddedDesyncMode.AUTO, EmbeddedDesyncMode.fromParam("AUTO"))
-        assertEquals(EmbeddedDesyncMode.PRESET, EmbeddedDesyncMode.fromParam("preset"))
-        assertEquals(EmbeddedDesyncMode.CUSTOM, EmbeddedDesyncMode.fromParam("custom"))
-        assertEquals(EmbeddedDesyncMode.OFF, EmbeddedDesyncMode.fromParam("off"))
+        assertEquals(TlsRecordSplitMode.AUTO_ADAPTIVE, TlsRecordSplitMode.fromParam(null))
+        assertEquals(TlsRecordSplitMode.NEVER_SPLIT, TlsRecordSplitMode.fromParam("never"))
+        assertEquals(TlsRecordSplitMode.ALWAYS_SPLIT, TlsRecordSplitMode.fromParam("always"))
+        assertEquals(TlsRecordSplitMode.OOB_SLICE, TlsRecordSplitMode.fromParam("oob"))
         assertEquals(TlsRecordSplitMode.ENGINE, TlsRecordSplitMode.fromParam("engine"))
+        assertEquals(TlsRecordSplitMode.ENGINE, TlsRecordSplitMode.fromParam("embedded"))
         assertEquals(TlsRecordSplitMode.ENGINE, TlsRecordSplitMode.fromParam("desync"))
+        assertEquals(TlsRecordSplitMode.ENGINE, TlsRecordSplitMode.fromParam("l31"))
         assertEquals("engine", TlsRecordSplitMode.ENGINE.toParamValue())
-    }
-
-    /**
-     * The UI writes these through `rebuildUri`, so the round-trip is the contract: whatever the chips
-     * put in a link must parse back to the same choice, and re-editing must not churn the spelling.
-     *
-     * This exists because the mode chips had no writer before -- `PRESET` and `CUSTOM` were only
-     * reachable by hand-editing a URL, so "user-selectable" was false for two of four modes.
-     */
-    @Test
-    fun `every mode survives a URI round-trip and emits one canonical spelling`() {
-        for (mode in EmbeddedDesyncMode.entries) {
-            val wire = EmbeddedDesyncMode.toParamValue(mode)
-            assertEquals(
-                "mode $mode must parse back from its own spelling '$wire'",
-                mode,
-                EmbeddedDesyncMode.fromParam(wire)
-            )
-            // Aliases exist, but only the canonical form is ever written.
-            assertEquals(
-                "the canonical spelling must be stable for $mode",
-                wire,
-                EmbeddedDesyncMode.toParamValue(EmbeddedDesyncMode.fromParam(wire))
-            )
-        }
-        assertEquals("off", EmbeddedDesyncMode.toParamValue(EmbeddedDesyncMode.OFF))
-        assertEquals("auto", EmbeddedDesyncMode.toParamValue(EmbeddedDesyncMode.AUTO))
-        assertEquals("preset", EmbeddedDesyncMode.toParamValue(EmbeddedDesyncMode.PRESET))
-        assertEquals("custom", EmbeddedDesyncMode.toParamValue(EmbeddedDesyncMode.CUSTOM))
+        assertEquals(
+            TlsRecordSplitMode.ENGINE,
+            TlsRecordSplitMode.fromParam(TlsRecordSplitMode.ENGINE.toParamValue())
+        )
     }
 
     @Test
@@ -294,7 +201,7 @@ class VlessEmbeddedDesyncTest {
         assertFalse(com.arena.vpn.shroudly.ShroudlyNative.desyncSendResult(-1, 100))
         try {
             com.arena.vpn.shroudly.ShroudlyNative.desyncSendResult(50, 100)
-            org.junit.Assert.fail("partial send must throw")
+            fail("partial send must throw")
         } catch (_: java.io.IOException) { }
     }
 
@@ -333,7 +240,7 @@ class VlessEmbeddedDesyncTest {
         out.flush()
         // First was split (+5 header), second passed through verbatim.
         assertEquals(hello.size + 5 + second.size, sink.size())
-        assertArrayEqualsMsg(second, sink.toByteArray().copyOfRange(hello.size + 5, sink.size()))
+        assertArrayEquals(second, sink.toByteArray().copyOfRange(hello.size + 5, sink.size()))
     }
 
     @Test
@@ -386,557 +293,167 @@ class VlessEmbeddedDesyncTest {
         // Single-byte path sets firstWrite=false and passes through
     }
 
-    private fun assertArrayEqualsMsg(expected: ByteArray, actual: ByteArray) {
-        assertEquals(
-            "length ${actual.size} != ${expected.size}",
-            expected.size,
-            actual.size
-        )
-        for (i in expected.indices) {
-            assertEquals("byte $i", expected[i], actual[i])
-        }
-    }
     // ---------------------------------------------------------------------
-    // LN-31.1 Auto: the ladder, and the recording that makes it a ladder
+    // Disk persistence for the LIVE learner (BUG-2026-197).
+    //
+    // The store (`NetworkCacheStore.enginePresets`, scope `net:<hash>|<origin>`, 24 h TTL) was
+    // previously wired into the abandoned EmbeddedDesync object, which no dial path consulted, so
+    // learned winners still died with the process. These tests pin the wiring VlessDesyncAutoMemory
+    // actually reaches: seed-on-cold-start, write-through on a new winner, forget on demotion,
+    // warm lookups never touching disk, and a throwing store never failing a dial.
     // ---------------------------------------------------------------------
 
-    /**
-     * A synthetic stand-in for the native table.
-     *
-     * The policy under test (learned-first, de-duplication, legality, the cap) only shows up when
-     * the table has more rungs than the cap, so the real 37-entry table off-device is not needed and
-     * not available. Specs are distinct per index so de-duplication cannot mask an ordering bug.
-     */
-    private fun fakeTable(
-        order: List<Int> = listOf(0, 36, 33, 18, 1, 32, 8, 14),
-        httpOnly: Set<Int> = setOf(0)
-    ) = EmbeddedDesync.LadderTable(
-        order = order,
-        specOf = { idx ->
-            when {
-                idx == 99 -> null                       // a rung with no spec must be skipped
-                idx in httpOnly -> "httpcase"           // illegal on TLS, legal on plaintext
-                idx % 2 == 0 -> "tlsrec(sni),split(" + idx + ")"
-                else -> "multioob(" + idx + ",75,2)"
-            }
-        }
-    )
+    private val order = intArrayOf(3, 7, 11)
 
-    /**
-     * The bug this suite exists for: `AUTO` resolved a learned winner on every dial, but nothing ever
-     * recorded one, so it always started at the transport default and behaved exactly like `PRESET`.
-     *
-     * Against the fake table the difference is visible: without the reorder the plan starts at 0
-     * (which here is http-only and gets filtered), so a learned 36 must be the first *legal* rung.
-     */
-    @Test
-    fun `a recorded win becomes the first rung of the next plan`() {
-        EmbeddedDesync.clearForTest()
-        val scope = EmbeddedDesync.scopeKey("mci-4g-hash", "edge.example.com")
-        val table = fakeTable()
-
-        val cold = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, scope, useTls = true, serverPort = 443, tableOverride = table
-        )
-        assertEquals("cold plan starts at the front of the native order", 36, cold[0].presetIndex)
-
-        EmbeddedDesync.recordOutcome(scope, presetIndex = 33, succeeded = true)
-        assertEquals(33, EmbeddedDesync.learnedPreset(scope))
-        assertEquals(33, EmbeddedDesync.learnedPresetFor(scope))
-
-        val warm = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, scope, useTls = true, serverPort = 443, tableOverride = table
-        )
-        assertEquals("the learned rung must lead", 33, warm[0].presetIndex)
-        // ...and the rest of the ladder survives, so a network that changes its mind can still fall
-        // back instead of being stuck on one preset.
-        assertTrue("the remaining rungs must still be there", warm.size > 1)
-        assertTrue("no rung may repeat", warm.map { it.presetIndex }.toSet().size == warm.size)
+    private fun configFor(sni: String = "front.example.com"): VlessWsConfig {
+        val uri = "vless://123e4567-e89b-12d3-a456-426614174000@5.6.7.8:443" +
+            "?type=ws&security=tls&sni=$sni&path=%2F#p"
+        return VlessWsConfig.parse(uri).getOrThrow()
     }
 
     @Test
-    fun `a learned index outside the ladder is ignored rather than prepended`() {
-        EmbeddedDesync.clearForTest()
-        val scope = EmbeddedDesync.scopeKey("n", "e")
-        val table = fakeTable()
-        // 123 is not in the native order: prepending it would fly a preset the engine no longer has.
-        EmbeddedDesync.recordOutcome(scope, presetIndex = 123, succeeded = true)
-        val plan = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, scope, useTls = true, serverPort = 443, tableOverride = table
+    fun `disk key is net-hash-origin and refuses unknown networks`() {
+        val cfg = configFor()
+        assertEquals("net:isp-1|front.example.com", VlessDesyncAutoMemory.diskKeyFor("ISP-1", cfg))
+        assertNull(
+            VlessDesyncAutoMemory.diskKeyFor(com.arena.vpn.data.NetworkCacheStore.UNKNOWN_NETWORK_HASH, cfg)
         )
-        assertEquals(36, plan[0].presetIndex)
+        assertNull(VlessDesyncAutoMemory.diskKeyFor("", cfg))
+        assertNull(VlessDesyncAutoMemory.diskKeyFor("  ", cfg))
     }
 
     @Test
-    fun `the cap and the legality filter both apply to a full table`() {
-        EmbeddedDesync.clearForTest()
-        val table = fakeTable()
-        val plan = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, "s", useTls = true, serverPort = 443, tableOverride = table
+    fun `cold start seeds the winner from disk before the first trial`() {
+        var loads = 0
+        VlessDesyncAutoMemory.installDisk(
+            VlessDesyncAutoMemory.DiskLoader { _, _ -> loads++; 7 },
+            VlessDesyncAutoMemory.DiskWriter { _, _, _ -> }
         )
-        assertEquals("the cap must bound a 37-rung table", EmbeddedDesync.AUTO_MAX_STEPS, plan.size)
-        // Index 0 is http-only in this table and must not be scheduled on a TLS dial.
-        assertTrue("no http-only rung on TLS", plan.none { it.spec.contains("httpcase") })
-
-        val plain = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, "s", useTls = false, serverPort = 443, tableOverride = table
+        val key = "net:isp-1|front.example.com"
+        val preset = VlessDesyncAutoMemory.beginTrial(
+            key = key, order = order, preferLearned = true, diskKey = "net:isp-1|front.example.com"
         )
-        // Port 443 without TLS: not a plaintext port, so there is no legal plan at all.
-        assertTrue(plain.isEmpty())
-
-        val port80 = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, "s", useTls = false, serverPort = 80, tableOverride = table
+        assertEquals("the seeded disk winner must be the first trial", 7, preset)
+        assertEquals(1, loads)
+        // The seed lives in RAM now: a second warm trial must not touch the disk again.
+        VlessDesyncAutoMemory.finishTrial(
+            key = key, preset = 7, order = order,
+            firstFlightApplied = true, verifiedWebSocketUpgrade = true,
+            retryableTransportFailure = false, diskKey = "net:isp-1|front.example.com"
         )
-        assertTrue("a plaintext dial may use the http rung", port80.any { it.spec.contains("httpcase") })
-    }
-
-    @Test
-    fun `a spec-less rung is skipped and never becomes a dead attempt`() {
-        EmbeddedDesync.clearForTest()
-        val table = fakeTable(order = listOf(99, 36, 99, 33))
-        val plan = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, "s", useTls = true, serverPort = 443, tableOverride = table
+        val warm = VlessDesyncAutoMemory.beginTrial(
+            key = key, order = order, preferLearned = true, diskKey = "net:isp-1|front.example.com"
         )
-        assertTrue("a null spec must not occupy a step", plan.none { it.presetIndex == 99 })
-        assertEquals(listOf(36, 33), plan.map { it.presetIndex })
+        assertEquals(7, warm)
+        assertEquals("warm lookups never touch the loader", 1, loads)
     }
 
     @Test
-    fun `two indices with the same spec cannot both consume a step`() {
-        EmbeddedDesync.clearForTest()
-        val table = EmbeddedDesync.LadderTable(
-            order = listOf(5, 6, 7),
-            specOf = { idx -> if (idx == 6) "tlsrec(sni)" else "tlsrec(sni)" }
-        )
-        val plan = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, "s", useTls = true, serverPort = 443, tableOverride = table
-        )
-        assertEquals("the same bytes must not be flown twice in one dial", 1, plan.size)
-    }
-
-    @Test
-    fun `an unusable native table degrades to the transport default not to nothing`() {
-        EmbeddedDesync.clearForTest()
-        val plan = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO, "s", useTls = true, serverPort = 443,
-            tableOverride = EmbeddedDesync.LadderTable(order = emptyList(), specOf = { null })
-        )
-        assertEquals(1, plan.size)
-        assertEquals("tlsrec(sni)", plan[0].spec)
-        assertEquals("a degraded rung is not a preset index", -1, plan[0].presetIndex)
-    }
-
-    /**
-     * A rung failing is not evidence against a *different* preset -- it may simply not have been
-     * reached yet -- so it must not disturb what was learned. Only the learned winner losing is
-     * evidence, and that case is covered by `a failed preset is forgotten on disk, not just in ram`.
-     *
-     * The previous version of this test asserted the winner survived *without calling
-     * `recordOutcome` at all*, so it passed no matter what the failure path did.
-     */
-    @Test
-    fun `a different rung failing leaves the learned winner alone`() {
-        EmbeddedDesync.clearForTest()
-        val scope = EmbeddedDesync.scopeKey("net-a", "edge.example")
-        EmbeddedDesync.recordOutcome(scope, 7, succeeded = true)
-        assertEquals(7, EmbeddedDesync.learnedPreset(scope))
-
-        // Preset 12 lost. Preset 7 is still the winner and must stay exactly where it is.
-        EmbeddedDesync.recordOutcome(scope, 12, succeeded = false)
-        assertEquals(
-            "a preset that was never the winner cannot evict one that is",
-            7,
-            EmbeddedDesync.learnedPreset(scope)
-        )
-    }
-
-    @Test
-    fun `learning is scoped per network and per origin`() {
-        EmbeddedDesync.clearForTest()
-        val home = EmbeddedDesync.scopeKey("home-wifi", "edge.example")
-        val mci = EmbeddedDesync.scopeKey("mci-4g", "edge.example")
-        val otherEdge = EmbeddedDesync.scopeKey("mci-4g", "other.example")
-
-        EmbeddedDesync.recordOutcome(mci, 36, succeeded = true)
-        assertEquals(36, EmbeddedDesync.learnedPreset(mci))
-        assertNull("a win behind MCI must not be assumed on home WiFi", EmbeddedDesync.learnedPreset(home))
-        assertNull("nor on another origin", EmbeddedDesync.learnedPreset(otherEdge))
-    }
-
-    /**
-     * An unknown network must learn nothing.
-     *
-     * An empty scope key would be one bucket shared by every network the device ever sees, which is
-     * exactly the cross-network blame [scopeKey] exists to prevent.
-     */
-    @Test
-    fun `an empty scope never learns`() {
-        EmbeddedDesync.clearForTest()
-        assertNull(EmbeddedDesync.learnedPreset(""))
-        EmbeddedDesync.recordOutcome("", 3, succeeded = true)
-        assertNull(EmbeddedDesync.learnedPreset(""))
-        assertTrue(EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.AUTO, "", true, 443).isNotEmpty())
-    }
-
-    @Test
-    fun `scope keys are stable and case insensitive`() {
-        assertEquals(
-            EmbeddedDesync.scopeKey("MCI-4G", "Edge.Example.COM"),
-            EmbeddedDesync.scopeKey("mci-4g", "edge.example.com")
-        )
-        // A trailing dot is a valid FQDN spelling of the same host.
-        assertEquals(
-            EmbeddedDesync.scopeKey("net", "edge.example."),
-            EmbeddedDesync.scopeKey("net", "edge.example")
-        )
-        // Network-only and origin-only keys must not collide with each other.
-        assertTrue(EmbeddedDesync.scopeKey("net", "") != EmbeddedDesync.scopeKey("", "net"))
-    }
-
-    @Test
-    fun `only AUTO has a ladder`() {
-        EmbeddedDesync.clearForTest()
-        val scope = EmbeddedDesync.scopeKey("n", "e")
-        assertTrue(EmbeddedDesync.ladderPlan(null, scope, true, 443).isEmpty())
-        assertTrue(EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.OFF, scope, true, 443).isEmpty())
-        assertTrue(EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.PRESET, scope, true, 443).isEmpty())
-        assertTrue(EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.CUSTOM, scope, true, 443).isEmpty())
-    }
-
-    @Test
-    fun `an unknown plaintext port has no ladder because nothing legal can fly`() {
-        EmbeddedDesync.clearForTest()
-        // Not TLS and not a plaintext port: the engine would decline the payload natively, so a
-        // plan here would be a list of guaranteed no-ops.
-        assertTrue(
-            EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.AUTO, "s", useTls = false, serverPort = 12345)
-                .isEmpty()
-        )
-    }
-
-    @Test
-    fun `the ladder is bounded so a dead network cannot become a hang`() {
-        assertEquals(4, EmbeddedDesync.AUTO_MAX_STEPS)
-        EmbeddedDesync.clearForTest()
-        val plan = EmbeddedDesync.ladderPlan(
-            EmbeddedDesyncMode.AUTO,
-            "s",
-            useTls = true,
-            serverPort = 443,
-            maxSteps = 1
-        )
-        assertTrue("maxSteps must be honoured", plan.size <= 1)
-        assertTrue(EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.AUTO, "s", true, 443, maxSteps = 0).isEmpty())
-    }
-
-    @Test
-    fun `http-only techniques are never scheduled onto a TLS dial`() {
-        assertFalse(EmbeddedDesync.isLegalFor("httpcase", useTls = true))
-        assertFalse(EmbeddedDesync.isLegalFor("domcase,split(sni)", useTls = true))
-        assertFalse(EmbeddedDesync.isLegalFor("rmspace", useTls = true))
-        assertTrue(EmbeddedDesync.isLegalFor("tlsrec(sni)", useTls = true))
-        // On a plaintext dial everything is allowed; the engine sorts out the rest.
-        assertTrue(EmbeddedDesync.isLegalFor("httpcase", useTls = false))
-        assertFalse(EmbeddedDesync.isLegalFor("   ", useTls = false))
-    }
-
-    @Test
-    fun `english and persian mode names round-trip through the canonical form`() {
-        // The UI writes; a link may have been written by hand with an alias.
-        for ((alias, expected) in listOf(
-            "auto" to EmbeddedDesyncMode.AUTO,
-            "adaptive" to EmbeddedDesyncMode.AUTO,
-            "learn" to EmbeddedDesyncMode.AUTO,
-            "preset" to EmbeddedDesyncMode.PRESET,
-            "recommended" to EmbeddedDesyncMode.PRESET,
-            "custom" to EmbeddedDesyncMode.CUSTOM,
-            "dsl" to EmbeddedDesyncMode.CUSTOM,
-            "off" to EmbeddedDesyncMode.OFF,
-            "nonsense" to EmbeddedDesyncMode.OFF
-        )) {
-            assertEquals(alias, expected, EmbeddedDesyncMode.fromParam(alias))
-        }
-    }
-    // ---------------------------------------------------------------------
-    // BUG-2026-197: the learned preset must survive a process restart
-    // ---------------------------------------------------------------------
-
-    /**
-     * The in-memory-only version of this feature made `AUTO` look like it learned and then forget
-     * everything on the next launch: a 30 minute TTL on a store that dies with the process is not a
-     * TTL, it is a running time. The disk store is injected, so this can be tested without Android.
-     */
-    @Test
-    fun `a persisted preset is read back by a cold session`() {
-        EmbeddedDesync.clearForTest()
-        EmbeddedDesync.installPersistence(null, null)
-        val store = HashMap<String, Int>()
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { origin, _ -> store[origin] },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) {
-                    store[scopeKey] = presetIndex
-                }
-                override fun forget(scopeKey: String, nowEpochMs: Long) {
-                    store.remove(scopeKey)
-                }
+    fun `a new winner is written through and a demoted winner is forgotten`() {
+        val saved = mutableListOf<Pair<String, Int>>()
+        val forgotten = mutableListOf<String>()
+        VlessDesyncAutoMemory.installDisk(
+            VlessDesyncAutoMemory.DiskLoader { _, _ -> null },
+            VlessDesyncAutoMemory.DiskWriter { scopeKey, preset, _ ->
+                if (preset == null) forgotten += scopeKey else saved += scopeKey to preset
             }
         )
-        try {
-            val scope = EmbeddedDesync.scopeKey("mci-hash", "edge.example.com")
-            // Nothing learned yet.
-            assertNull(EmbeddedDesync.learnedPreset(scope))
+        val key = "net:isp-1|front.example.com"
+        val disk = "net:isp-1|front.example.com"
+        VlessDesyncAutoMemory.beginTrial(key, order, preferLearned = true, diskKey = disk)
+        VlessDesyncAutoMemory.finishTrial(
+            key = key, preset = 3, order = order,
+            firstFlightApplied = true, verifiedWebSocketUpgrade = true,
+            retryableTransportFailure = false, diskKey = disk
+        )
+        assertEquals(listOf(disk to 3), saved)
+        assertTrue(forgotten.isEmpty())
 
-            EmbeddedDesync.recordOutcome(scope, presetIndex = 21, succeeded = true)
-            // Written through to the store under the full scope key.
-            assertEquals(21, store[scope])
-            assertEquals("disk is consulted", 21, EmbeddedDesync.learnedPreset(scope))
-
-            // Simulate a restart: RAM cache gone, disk store intact.
-            EmbeddedDesync.clearForTest()
-            assertEquals(
-                "a cold process must still know the winner",
-                21,
-                EmbeddedDesync.learnedPreset(scope)
+        // Two retryable first-flight failures demote the winner (threshold = 2) and must be
+        // forgotten on disk too — otherwise the next cold start reads the bad winner back.
+        repeat(2) {
+            VlessDesyncAutoMemory.beginTrial(key, order, preferLearned = true, diskKey = disk)
+            VlessDesyncAutoMemory.finishTrial(
+                key = key, preset = 3, order = order,
+                firstFlightApplied = true, verifiedWebSocketUpgrade = false,
+                retryableTransportFailure = true, diskKey = disk
             )
-            // And the ladder starts there.
-            val plan = EmbeddedDesync.ladderPlan(
-                EmbeddedDesyncMode.AUTO, scope, useTls = true, serverPort = 443,
-                tableOverride = EmbeddedDesync.LadderTable(
-                    order = listOf(0, 21, 5, 9),
-                    specOf = { idx -> "tlsrec(sni),split(" + idx + ")" }
-                )
-            )
-            assertEquals(21, plan[0].presetIndex)
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
         }
-    }
-
-    @Test
-    fun `without a store the feature degrades to ram only instead of failing`() {
-        EmbeddedDesync.clearForTest()
-        EmbeddedDesync.installPersistence(null, null)
-        val scope = EmbeddedDesync.scopeKey("n", "e")
-        EmbeddedDesync.recordOutcome(scope, 5, succeeded = true)
-        assertEquals(5, EmbeddedDesync.learnedPreset(scope))
-        EmbeddedDesync.clearForTest()
-        assertNull("no store means no persistence, which is the documented degradation",
-            EmbeddedDesync.learnedPreset(scope))
+        assertNull(VlessDesyncAutoMemory.learnedPreset(key))
+        assertEquals(listOf(disk), forgotten)
     }
 
     @Test
     fun `a throwing store never propagates into the dial path`() {
-        EmbeddedDesync.clearForTest()
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { _, _ -> throw IllegalStateException("boom") },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) =
-                    throw IllegalStateException("boom")
-                override fun forget(scopeKey: String, nowEpochMs: Long) =
-                    throw IllegalStateException("boom")
-            }
+        VlessDesyncAutoMemory.installDisk(
+            VlessDesyncAutoMemory.DiskLoader { _, _ -> error("disk exploded") },
+            VlessDesyncAutoMemory.DiskWriter { _, _, _ -> error("disk exploded") }
         )
-        try {
-            val scope = EmbeddedDesync.scopeKey("n", "e")
-            // A corrupt store must not fail a connection: the dial falls back to the RAM cache.
-            EmbeddedDesync.recordOutcome(scope, 9, succeeded = true)
-            assertEquals(9, EmbeddedDesync.learnedPreset(scope))
-            assertTrue(
-                "the ladder must still be produced",
-                EmbeddedDesync.ladderPlan(EmbeddedDesyncMode.AUTO, scope, true, 443).isNotEmpty()
-            )
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
-        }
-    }
-
-    /**
-     * A winner must never be stored under a scope with no network, and the origin half of the scope
-     * must be what the store is keyed by -- otherwise the network slot and the store disagree about
-     * what an "origin" is.
-     */
-    @Test
-    fun `the scope key and the store key agree on the origin`() {
-        EmbeddedDesync.clearForTest()
-        val seen = ArrayList<String>()
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { origin, _ -> seen.add(origin); null },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) {
-                    seen.add(scopeKey)
-                }
-                override fun forget(scopeKey: String, nowEpochMs: Long) {
-                    seen.add("forget:" + scopeKey)
-                }
-            }
+        val key = "net:isp-1|front.example.com"
+        val preset = VlessDesyncAutoMemory.beginTrial(
+            key = key, order = order, preferLearned = true, diskKey = "net:isp-1|front.example.com"
         )
-        try {
-            val scope = EmbeddedDesync.scopeKey("hash-1", "Edge.Example.COM")
-            EmbeddedDesync.recordOutcome(scope, 3, succeeded = true)
-            assertEquals(
-                "the store is keyed by the full scope, so the slot follows the dial's network",
-                scope,
-                seen.last()
-            )
-            assertTrue("and the host half is normalised", seen.last().endsWith("|edge.example.com"))
-            assertTrue("while the network half survives", seen.last().startsWith("net:hash-1|"))
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
-        }
-    }
-    /**
-     * The regression this test exists for: with a disk-first read, dropping only the in-memory entry
-     * on failure left the same preset to be read straight back from disk on the next dial, so a
-     * preset that had just failed stayed the first choice forever. The failure must reach the store.
-     */
-    @Test
-    fun `a failed preset is forgotten on disk, not just in ram`() {
-        EmbeddedDesync.clearForTest()
-        val store = HashMap<String, Int>()
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { origin, _ -> store[origin] },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) {
-                    store[scopeKey] = presetIndex
-                }
-                override fun forget(scopeKey: String, nowEpochMs: Long) {
-                    store.remove(scopeKey)
-                }
-            }
+        assertNotNull("loader failure must fall back to the ladder", preset)
+        // Writer failure must not escape finishTrial either.
+        VlessDesyncAutoMemory.finishTrial(
+            key = key, preset = preset!!, order = order,
+            firstFlightApplied = true, verifiedWebSocketUpgrade = true,
+            retryableTransportFailure = false, diskKey = "net:isp-1|front.example.com"
         )
-        try {
-            val scope = EmbeddedDesync.scopeKey("hash-1", "edge.example.com")
-            EmbeddedDesync.recordOutcome(scope, 12, succeeded = true)
-            assertEquals(12, EmbeddedDesync.learnedPreset(scope))
-
-            EmbeddedDesync.recordOutcome(scope, 12, succeeded = false)
-            assertNull("the failure must reach the persistent store", store["edge.example.com"])
-            assertNull("and the lookup must not hand it back", EmbeddedDesync.learnedPreset(scope))
-
-            // A cold process must not resurrect it either.
-            EmbeddedDesync.clearForTest()
-            assertNull(EmbeddedDesync.learnedPreset(scope))
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
-        }
+        assertEquals(preset, VlessDesyncAutoMemory.learnedPreset(key))
     }
 
     @Test
-    fun `a failure in one network scope leaves another scope's winner alone`() {
-        EmbeddedDesync.clearForTest()
-        val store = HashMap<String, Int>()
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { origin, _ -> store[origin] },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) {
-                    store[scopeKey] = presetIndex
-                }
-                override fun forget(scopeKey: String, nowEpochMs: Long) {
-                    store.remove(scopeKey)
-                }
-            }
+    fun `without a store the feature degrades to ram only instead of failing`() {
+        VlessDesyncAutoMemory.installDisk(null, null)
+        val key = "net:isp-1|front.example.com"
+        val preset = VlessDesyncAutoMemory.beginTrial(
+            key = key, order = order, preferLearned = true, diskKey = "net:isp-1|front.example.com"
         )
-        try {
-            val a = EmbeddedDesync.scopeKey("sim-a", "same.example.com")
-            val b = EmbeddedDesync.scopeKey("sim-b", "same.example.com")
-            EmbeddedDesync.recordOutcome(a, 4, succeeded = true)
-            EmbeddedDesync.recordOutcome(b, 30, succeeded = true)
-            assertEquals(4, EmbeddedDesync.learnedPreset(a))
-            assertEquals(30, EmbeddedDesync.learnedPreset(b))
-
-            EmbeddedDesync.recordOutcome(a, 4, succeeded = false)
-            assertNull("the failed scope forgets", EmbeddedDesync.learnedPreset(a))
-            assertEquals(
-                "the other network's winner is a different key and must survive",
-                30,
-                EmbeddedDesync.learnedPreset(b)
-            )
-            assertFalse("and the store still holds it", b in store.keys == false)
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
-        }
+        assertEquals(3, preset)
+        VlessDesyncAutoMemory.finishTrial(
+            key = key, preset = 3, order = order,
+            firstFlightApplied = true, verifiedWebSocketUpgrade = true,
+            retryableTransportFailure = false, diskKey = "net:isp-1|front.example.com"
+        )
+        assertEquals(3, VlessDesyncAutoMemory.learnedPreset(key))
     }
-    /**
-     * -1 is the ladder's marker for "this plan degraded to the transport default", not a preset.
-     * A dial that finishes on the fallback step still calls [EmbeddedDesync.recordOutcome] with a
-     * non-negative index, but callers that report "no preset" must not poison the memory with -1:
-     * it would be replayed as a real preset and would select preset 0 by accident.
-     *
-     * Found by mutation: removing the `>= 0` guard on the write path failed no test before this.
-     */
+
+    @Test
+    fun `seed never overwrites a fresher ram winner`() {
+        VlessDesyncAutoMemory.installDisk(
+            VlessDesyncAutoMemory.DiskLoader { _, _ -> 11 },
+            VlessDesyncAutoMemory.DiskWriter { _, _, _ -> }
+        )
+        val key = "net:isp-1|front.example.com"
+        VlessDesyncAutoMemory.beginTrial(key, order, preferLearned = true, diskKey = "net:isp-1|front.example.com")
+        VlessDesyncAutoMemory.finishTrial(
+            key = key, preset = 3, order = order,
+            firstFlightApplied = true, verifiedWebSocketUpgrade = true,
+            retryableTransportFailure = false, diskKey = "net:isp-1|front.example.com"
+        )
+        // RAM says 3 (just proven); disk still says 11 (stale). The RAM winner must survive a
+        // subsequent seed attempt — the seed only fills an empty slot.
+        VlessDesyncAutoMemory.beginTrial(key, order, preferLearned = false, diskKey = "net:isp-1|front.example.com")
+        assertEquals(3, VlessDesyncAutoMemory.learnedPreset(key))
+    }
+
     @Test
     fun `a negative preset index is never learned or written through`() {
-        EmbeddedDesync.clearForTest()
-        val store = HashMap<String, Int>()
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { key, _ -> store[key] },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) {
-                    store[scopeKey] = presetIndex
-                }
-                override fun forget(scopeKey: String, nowEpochMs: Long) {
-                    store.remove(scopeKey)
-                }
+        val saved = mutableListOf<Pair<String, Int>>()
+        VlessDesyncAutoMemory.installDisk(
+            VlessDesyncAutoMemory.DiskLoader { _, _ -> null },
+            VlessDesyncAutoMemory.DiskWriter { key, preset, _ ->
+                preset?.let { saved += key to it }
             }
         )
-        try {
-            val scope = EmbeddedDesync.scopeKey("hash-neg", "edge.example.com")
-            EmbeddedDesync.recordOutcome(scope, -1, succeeded = true)
-            assertNull("'-1 means nothing learned' must not become a learned preset",
-                EmbeddedDesync.learnedPreset(scope))
-            assertTrue("and it must not be written to the store", store.isEmpty())
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
-        }
-    }
-    /**
-     * The disk store is read through `NetworkCacheStore.load`, which decodes the whole cache file
-     * under a global monitor. Doing that once per ladder resolution would put file I/O on the dial
-     * path and make every connect contend with every other cache writer.
-     *
-     * RAM is written through on every record, so it is a faithful cache; the disk read exists for a
-     * cold start. This test pins that split: a warm entry must not touch the loader at all.
-     */
-    @Test
-    fun `a warm lookup does not touch the disk loader`() {
-        EmbeddedDesync.clearForTest()
-        var loads = 0
-        EmbeddedDesync.installPersistence(
-            loader = EmbeddedDesync.PresetStore { key, _ ->
-                loads++
-                // Deliberately wrong: if the warm path consults the loader, the answer changes.
-                99
-            },
-            writer = object : EmbeddedDesync.PresetWriter {
-                override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) = Unit
-                override fun forget(scopeKey: String, nowEpochMs: Long) = Unit
-            }
+        val key = "net:isp-1|front.example.com"
+        VlessDesyncAutoMemory.finishTrial(
+            key = key, preset = -1, order = order,
+            firstFlightApplied = true, verifiedWebSocketUpgrade = true,
+            retryableTransportFailure = false, diskKey = "net:isp-1|front.example.com"
         )
-        try {
-            val scope = EmbeddedDesync.scopeKey("net-warm", "edge.example")
-            EmbeddedDesync.recordOutcome(scope, 5, succeeded = true)
-            assertEquals(5, EmbeddedDesync.learnedPreset(scope))
-
-            repeat(20) { assertEquals(5, EmbeddedDesync.learnedPreset(scope)) }
-            assertEquals("twenty warm lookups must not read the cache file", 0, loads)
-
-            // A cold key is a miss, and only then does the loader run.
-            val cold = EmbeddedDesync.scopeKey("net-cold", "edge.example")
-            assertEquals(99, EmbeddedDesync.learnedPreset(cold))
-            assertEquals("exactly one load for the one miss", 1, loads)
-            // ...and the result is cached, so the second lookup is warm too.
-            assertEquals(99, EmbeddedDesync.learnedPreset(cold))
-            assertEquals(1, loads)
-        } finally {
-            EmbeddedDesync.clearForTest()
-            EmbeddedDesync.installPersistence(null, null)
-        }
+        assertNull(VlessDesyncAutoMemory.learnedPreset(key))
+        assertTrue("a negative index must never reach disk", saved.isEmpty())
     }
 }

@@ -342,6 +342,10 @@ object AetherCommandBuilder {
 
         val useWiwClassic = profile.usesWiwClassicEngine()
 
+        // Set in every branch that actually selects HTTP/3: `--handshake-via` hands an HTTP/3
+        // connection over, so it is emitted only when this command really runs h3 (v2.5.0).
+        var h3Selected = false
+
         // Protocol & Carrier selection
         when (profile.protocol) {
             AetherProtocol.MASQUE_H3 -> {
@@ -351,6 +355,7 @@ object AetherCommandBuilder {
                     args.add("--h2")
                 } else {
                     args.add("--h3")
+                    h3Selected = true
                     if (!profile.quicV2Opener) args.add("--no-quic-v2")
                 }
             }
@@ -401,6 +406,7 @@ object AetherCommandBuilder {
                         args.add("--h2")
                     } else {
                         args.add("--h3")
+                        h3Selected = true
                         if (!profile.quicV2Opener) args.add("--no-quic-v2")
                     }
                     val inner = profile.resolvedInnerHop()
@@ -417,6 +423,7 @@ object AetherCommandBuilder {
                     args.add("--h2")
                 } else {
                     args.add("--h3")
+                    h3Selected = true
                     if (!profile.quicV2Opener) args.add("--no-quic-v2")
                 }
                 val outer = profile.resolvedOuterHop()
@@ -445,6 +452,15 @@ object AetherCommandBuilder {
             AetherProtocol.GEPH_ONLY -> {
                 args.add("--geph-only")
             }
+        }
+
+        // v2.5.0 `--handshake-via <CC|url>`: hand the HTTP/3 handshake to a helper abroad
+        // (psiphon in a two-letter region, or a socks5:// / http:// proxy URL) and migrate the
+        // connection over afterwards. Emitted only when this command really selected h3 — the
+        // upstream rejects it on --h2 / -6, and a reverse overlay forces h2 above.
+        profile.h3HandshakeVia.trim().takeIf { h3Selected && it.isNotEmpty() }?.let { via ->
+            args.add("--handshake-via")
+            args.add(via)
         }
 
         // Discovery, IP stack, Obfuscation & Smart Gateway Persistence / Rescan Fallback

@@ -1902,7 +1902,7 @@ class VlessWsEngineSession(
 
     private fun noteEarlyIdleWsClose(ageMs: Long) {
         warmPoolEarlyEvictions.incrementAndGet()
-        if (!config.desyncAuto &&
+        if (!config.desyncAuto && config.tlsRecordSplitMode != TlsRecordSplitMode.ENGINE &&
             ageMs < shortHandshakeDetectMs &&
             warmPoolModeRef.compareAndSet(VlessWarmPoolMode.FULL_WS_0RTT, VlessWarmPoolMode.PRE_TLS_WARM)
         ) {
@@ -2166,7 +2166,8 @@ class VlessWsEngineSession(
         abortSocketOut: AtomicReference<Socket?>? = null,
         transportSocketOut: AtomicReference<Socket?>? = null
     ): VlessWebSocketConnection {
-        if (!config.desyncAuto || shroudlyFrontPort > 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        val embeddedAuto = config.desyncAuto || config.tlsRecordSplitMode == TlsRecordSplitMode.ENGINE
+        if (!embeddedAuto || shroudlyFrontPort > 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return dialSingleWebSocketOnce(
                 cand = cand,
                 earlyDataPayload = earlyDataPayload,
@@ -2196,6 +2197,7 @@ class VlessWsEngineSession(
         }
 
         val autoKey = VlessDesyncAutoMemory.keyFor(networkScope, config)
+        val autoDiskKey = VlessDesyncAutoMemory.diskKeyFor(networkScope, config)
         val autoDialEpoch = probeAbortEpoch.get()
         val perAttemptTimeoutMs = timeoutOverrideMs.coerceAtMost(VlessDesyncEngine.MAX_AUTO_DESYNC_ATTEMPT_TIMEOUT_MS).coerceAtLeast(500)
         var lastRetryableError: Throwable? = null
@@ -2203,7 +2205,8 @@ class VlessWsEngineSession(
             val preset = VlessDesyncAutoMemory.beginTrial(
                 key = autoKey,
                 order = order,
-                preferLearned = attemptIndex == 0
+                preferLearned = attemptIndex == 0,
+                diskKey = autoDiskKey
             ) ?: return@repeat
             val firstFlightApplied = AtomicBoolean(false)
             try {
@@ -2225,7 +2228,8 @@ class VlessWsEngineSession(
                     order = order,
                     firstFlightApplied = nativeFirstFlightApplied,
                     verifiedWebSocketUpgrade = true,
-                    retryableTransportFailure = false
+                    retryableTransportFailure = false,
+                    diskKey = autoDiskKey
                 )
                 if (nativeFirstFlightApplied) {
                     LogBuffer.append(
@@ -2248,7 +2252,8 @@ class VlessWsEngineSession(
                     order = order,
                     firstFlightApplied = firstFlightApplied.get(),
                     verifiedWebSocketUpgrade = false,
-                    retryableTransportFailure = retryable
+                    retryableTransportFailure = retryable,
+                    diskKey = autoDiskKey
                 )
                 if (!retryable) {
                     recordAutoEndpointFailure(cand, autoDialEpoch)

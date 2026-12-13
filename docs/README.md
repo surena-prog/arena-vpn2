@@ -154,7 +154,7 @@ Arena-vpn/
 │       │   │       │   ├── VlessRelayEngine.kt · VlessListenerEngine.kt · VlessUdpRelay.kt · VlessSocksCodec.kt
 │       │   │       │   ├── VlessCandidateManager.kt · VlessCleanIpScanner.kt · VlessCleanEndpointMemory.kt · VlessDnsProbe.kt
 │       │   │       │   ├── VlessAdaptiveTlsEngine.kt · VlessTlsSupport.kt · VlessSplitSockets.kt
-│       │   │       │   ├── VlessDesyncEngine.kt · VlessDesyncAutoMemory.kt · EmbeddedDesync.kt · VlessDeceptionSocket.kt
+│       │   │       │   ├── VlessDesyncEngine.kt · VlessDesyncAutoMemory.kt · VlessDeceptionSocket.kt
 │       │   │       │   └── VlessDialCoordinator.kt … (see vless/ for full 22-file list)
 │       │   │       └── widget/                           # 3 providers — 4x2 Control Panel & 2x1 Compact Pill RemoteViews
 │       │   │           ├── ArenaControlWidgetProvider.kt · ArenaCompactWidgetProvider.kt · ArenaWidgetConfigActivity.kt
