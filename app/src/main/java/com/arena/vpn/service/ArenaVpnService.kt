@@ -401,19 +401,22 @@ class ArenaVpnService : VpnService() {
         // `BUG-2026-254`: one cheap poller per service instance; it does nothing until a session
         // arms it, and it is the only thing in the process that notices a dead telemetry loop.
         runCatching { monitorLoopGuardian.start() }
-        // LN-31.1 BUG-2026-197: wire per-network engine preset store (disk survives restart, RAM is cache)
+        // LN-31.1 BUG-2026-197: wire the per-network engine preset store into the LIVE Auto
+        // learner (VlessDesyncAutoMemory). The previous wiring fed the abandoned EmbeddedDesync
+        // object, which no dial path ever consulted, so learned winners still died with the
+        // process — the disk store is now reached from beginTrial/finishTrial write-through.
         runCatching {
             val dir = filesDir
-            com.arena.vpn.vless.EmbeddedDesync.installPersistence(
-                loader = com.arena.vpn.vless.EmbeddedDesync.PresetStore { scopeKey, nowMs ->
+            com.arena.vpn.vless.VlessDesyncAutoMemory.installDisk(
+                loader = com.arena.vpn.vless.VlessDesyncAutoMemory.DiskLoader { scopeKey, nowMs ->
                     runCatching { NetworkCacheStore.enginePresetFor(dir, scopeKey, nowMs) }.getOrNull()
                 },
-                writer = object : com.arena.vpn.vless.EmbeddedDesync.PresetWriter {
-                    override fun record(scopeKey: String, presetIndex: Int, nowEpochMs: Long) {
-                        runCatching { NetworkCacheStore.recordEnginePreset(dir, scopeKey, presetIndex, nowEpochMs) }
+                writer = object : com.arena.vpn.vless.VlessDesyncAutoMemory.DiskWriter {
+                    override fun save(scopeKey: String, preset: Int, nowMs: Long) {
+                        runCatching { NetworkCacheStore.recordEnginePreset(dir, scopeKey, preset, nowMs) }
                     }
-                    override fun forget(scopeKey: String, nowEpochMs: Long) {
-                        runCatching { NetworkCacheStore.forgetEnginePreset(dir, scopeKey, nowEpochMs) }
+                    override fun forget(scopeKey: String, nowMs: Long) {
+                        runCatching { NetworkCacheStore.forgetEnginePreset(dir, scopeKey, nowMs) }
                     }
                 }
             )

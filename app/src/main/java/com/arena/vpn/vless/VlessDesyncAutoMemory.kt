@@ -1,5 +1,6 @@
 package com.arena.vpn.vless
 
+import com.arena.vpn.data.NetworkCacheStore
 import java.security.MessageDigest
 import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -110,6 +111,23 @@ internal class VlessDesyncAutoMemoryStore(
         return state.learnedPreset
     }
 
+    /**
+     * Seed a winner that the disk store already proved on this scope (BUG-2026-197 cold start).
+     * A RAM winner always wins: the in-memory state is fresher (it may have been demoted since
+     * the disk write), so seeding never overwrites it.
+     */
+    @Synchronized
+    fun seedLearned(key: String, preset: Int, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (key.isBlank() || preset < 0) return false
+        val state = states.getOrPut(key) { State() }
+        expireLearned(state, nowMs)
+        if (state.learnedPreset != null) return false
+        state.learnedPreset = preset
+        state.learnedAtEpochMs = nowMs
+        trim()
+        return true
+    }
+
     @Synchronized
     fun nextIndex(key: String): Int? = states[key]?.nextIndex
 
@@ -148,6 +166,54 @@ internal object VlessDesyncAutoMemory {
     private val store = VlessDesyncAutoMemoryStore()
     private val unknownScopeSequence = AtomicLong()
 
+    /**
+     * Disk persistence for learned winners (BUG-2026-197).
+     *
+     * The learner used to be RAM-only, so a winner died with the process and every restart paid
+     * the full ladder again — exactly the bug the per-network disk store was built to fix. That
+     * store (`NetworkCacheStore.enginePresets`, scope `net:<hash>|<origin>`, 24 h TTL) was wired
+     * into the abandoned `EmbeddedDesync` object instead of into this live learner; these hooks
+     * are the wiring the dial path actually reaches. RAM stays the hot path: a warm lookup never
+     * touches the loader, and a throwing loader/writer can never fail a dial.
+     */
+    fun interface DiskLoader {
+        fun load(scopeKey: String, nowMs: Long): Int?
+    }
+
+    fun interface DiskWriter {
+        fun save(scopeKey: String, preset: Int, nowMs: Long)
+        fun forget(scopeKey: String, nowMs: Long)
+    }
+
+    @Volatile
+    private var diskLoader: DiskLoader? = null
+
+    @Volatile
+    private var diskWriter: DiskWriter? = null
+
+    /** Installed once by the service; null (tests, degraded builds) keeps RAM-only behaviour. */
+    fun installDisk(loader: DiskLoader?, writer: DiskWriter?) {
+        diskLoader = loader
+        diskWriter = writer
+    }
+
+    /**
+     * The disk scope for [config] on [networkScope], or null when it must not touch disk.
+     *
+     * `NetworkCacheStore` keys presets by `net:<network-hash>|<origin>` and refuses unknown
+     * networks and empty origins, so those are exactly the cases that return null: an unidentifiable
+     * link must not write a winner into another network's slot.
+     */
+    fun diskKeyFor(networkScope: String, config: VlessWsConfig): String? {
+        val hash = networkScope.trim().lowercase()
+        if (hash.isEmpty() || hash == VlessNetworkScope.UNKNOWN_SCOPE) return null
+        if (!runCatching { NetworkCacheStore.isKnownNetworkHash(hash) }.getOrDefault(false)) return null
+        val origin = config.effectiveSni().trim().lowercase()
+            .removePrefix(".").trimEnd('.')
+            .ifEmpty { config.effectiveHostHeader().trim().lowercase().removePrefix(".").trimEnd('.') }
+        if (origin.isEmpty()) return null
+        return "net:$hash|$origin"
+    }
     fun keyFor(networkScope: String, config: VlessWsConfig): String {
         val target = listOf(
             config.serverAddress.trim().lowercase(),
@@ -178,8 +244,19 @@ internal object VlessDesyncAutoMemory {
         key: String,
         order: IntArray,
         preferLearned: Boolean = true,
-        nowMs: Long = System.currentTimeMillis()
-    ): Int? = store.beginTrial(key, order, preferLearned, nowMs)
+        nowMs: Long = System.currentTimeMillis(),
+        diskKey: String? = null
+    ): Int? {
+        // Cold start: RAM has no winner but the disk store may. Seed first so this very trial
+        // already prefers the proven preset instead of walking the ladder to rediscover it.
+        if (preferLearned && diskKey != null && store.learnedPreset(key, nowMs) == null) {
+            val seeded = runCatching { diskLoader?.load(diskKey, nowMs) }.getOrNull()
+            if (seeded != null && seeded >= 0) {
+                runCatching { store.seedLearned(key, seeded, nowMs) }
+            }
+        }
+        return store.beginTrial(key, order, preferLearned, nowMs)
+    }
 
     fun finishTrial(
         key: String,
@@ -188,16 +265,30 @@ internal object VlessDesyncAutoMemory {
         firstFlightApplied: Boolean,
         verifiedWebSocketUpgrade: Boolean,
         retryableTransportFailure: Boolean,
-        nowMs: Long = System.currentTimeMillis()
-    ) = store.finishTrial(
-        key = key,
-        preset = preset,
-        strategyOrder = order,
-        firstFlightApplied = firstFlightApplied,
-        verifiedWebSocketUpgrade = verifiedWebSocketUpgrade,
-        retryableTransportFailure = retryableTransportFailure,
-        nowMs = nowMs
-    )
+        nowMs: Long = System.currentTimeMillis(),
+        diskKey: String? = null
+    ) {
+        val before = store.learnedPreset(key, nowMs)
+        store.finishTrial(
+            key = key,
+            preset = preset,
+            strategyOrder = order,
+            firstFlightApplied = firstFlightApplied,
+            verifiedWebSocketUpgrade = verifiedWebSocketUpgrade,
+            retryableTransportFailure = retryableTransportFailure,
+            nowMs = nowMs
+        )
+        if (diskKey == null) return
+        val writer = diskWriter ?: return
+        val after = store.learnedPreset(key, nowMs)
+        // Write-through only on an actual winner change: a no-op trial must not pay file I/O,
+        // and a winner demoted after repeated failures must be forgotten on disk too — otherwise
+        // the next cold start would read the bad winner straight back.
+        when {
+            after != null && after != before -> runCatching { writer.save(diskKey, after, nowMs) }
+            after == null && before != null -> runCatching { writer.forget(diskKey, nowMs) }
+        }
+    }
 
     fun learnedPreset(key: String): Int? = store.learnedPreset(key)
 

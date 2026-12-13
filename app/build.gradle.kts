@@ -335,7 +335,6 @@ val canonicalMainKt = setOf(
     "com/arena/vpn/util/FormatUtils.kt",
     "com/arena/vpn/util/Socks5.kt",
     "com/arena/vpn/util/SurfaceRefresh.kt",
-    "com/arena/vpn/vless/EmbeddedDesync.kt",
     "com/arena/vpn/vless/VlessCleanEndpointMemory.kt",
     "com/arena/vpn/vless/VlessCleanIpScanner.kt",
     "com/arena/vpn/vless/VlessDesyncAutoMemory.kt",
