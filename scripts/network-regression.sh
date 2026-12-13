@@ -540,6 +540,14 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
       "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 8 \
       | tr '\n' ';' | head -c 900 || true)"
   fi
+  # Targeted :vpn death probe (2026-12-13): the generic fallback above keeps
+  # being flooded by bluetooth SIGABRTs (tail -n 8), and the annotation is the
+  # only diagnostic channel that survives into the PR log — the artifact blob
+  # store is unreachable from the triage sandbox. Capture the :vpn process's
+  # own native-death / ANR / kill evidence explicitly.
+  vpndeath="$(grep -E 'Fatal signal.*arena\.vpn|ANR in com\.arena\.vpn|am_anr.*arena\.vpn|Process com\.arena\.vpn.*has died|Killing.*arena\.vpn.*adj|crashed service com\.arena\.vpn' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 14 | tr '\n' ';' | head -c 1400 || true)"
+  crashhead="${crashhead}${crashhead:+ | }vpn=[${vpndeath}]"
   # Canary: prove this block was reached at all (317e314 stored vpn-connect
   # with line=1 — i.e. ANN_SEQ=1 — as if the diag records never ran).
   ANN_SEQ=$((ANN_SEQ + 1))
