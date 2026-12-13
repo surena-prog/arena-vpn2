@@ -839,12 +839,20 @@ jobs:
           if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
             NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest.\n\n'"$NOTES"
           fi
+          # Per-run pinned releases are created ONLY for main: they are the durable
+          # per-commit provenance of verified builds. Branch/lab builds already publish
+          # to the mutable `arena-vless-lab` tag and upload run artifacts (14-day),
+          # so pinning every run floods the Releases page (69 stale arena-build-*
+          # releases were purged from this repo on 2026-12-13). v* tag pushes get
+          # their own versioned release below, so they do not need the pin either.
           # Never overwrite this run's test identity when another branch updates a shared alias.
-          PINNED_TAG="arena-build-${SHORT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          # shellcheck disable=SC2086
-          gh release create "$PINNED_TAG" dist-apks/* \
-            --target "$GITHUB_SHA" --title "Pinned ${TITLE}" --notes "$NOTES" $CREATE_FLAGS
-          echo "Pinned APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PINNED_TAG}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            PINNED_TAG="arena-build-${SHORT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            # shellcheck disable=SC2086
+            gh release create "$PINNED_TAG" dist-apks/* \
+              --target "$GITHUB_SHA" --title "Pinned ${TITLE}" --notes "$NOTES" $CREATE_FLAGS
+            echo "Pinned APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PINNED_TAG}" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           # `gh release edit` keeps the original publishedAt/target_commitish, so the Releases
           # page shows users a stale date for the newest APK. Recreate the user-facing alias
