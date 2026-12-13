@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 `versionName`; CI appends `-r<run>` (e.g. `1.1.0-r87`) to pre-releases.
 
+## [Unreleased]
+
+### Changed
+
+- **Aether core updated from official v2.4.0 (`d58f9d56`) to v2.5.0
+  (`88393a6`)** — upstream's typed-error refactor, `modes/` split,
+  settings-in-process work, ECH retry-config pinning, and trailing-dot DNS
+  resolution, union-merged with all Arena fixes (MASQUE connect-ip lease
+  guard, QUIC anti-DPI first-flight reorder + KeptOpen, psiphon SOCKS
+  forwarding, reporter/uptime session fixes, strict TLS-verify gating).
+  Host surface unchanged: the five new desktop-only flags
+  (`--handshake-via`, `--insecure`, `--nat64`, `--native-lib-dir`,
+  `--opener`) are documented in `scripts/aether-core-only-flags.txt`, and
+  the six new `AETHER_*` session variables are cleared between sessions.
+
 ## [1.1.0] - 2026-12-12
 
 The **connectivity-survival release**: the app can no longer take the

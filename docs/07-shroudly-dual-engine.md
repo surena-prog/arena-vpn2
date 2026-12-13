@@ -3,7 +3,7 @@
 > **وضعیت جاری PR20:** جمع‌بندی تحویل، نسخهٔ r183، شواهد و موارد باز (historical/internal reference omitted from public package). بخش‌های تاریخی این سند، وضعیت لحظهٔ ثبت خود را بیان می‌کنند.
 
 
-Arena integrates **[`umutxyp/Shroudly`](https://github.com/umutxyp/Shroudly)** (MIT License, portable zero-dependency C11 anti-DPI engine) alongside **`patterniha/Aether`** (`v2.4.0`, Rust + BoringSSL `=5.3.0`) inside the `:vpn` background process, supporting serverless Direct Anti-DPI (`SH-01`), multi-hop Chained Anti-DPI + Exit IP Relays (`SH-02`), **`zapret2`-grade unrooted-Android userspace evasion (`SH-03`)**, and **`ByeByeDPI` / `hufrea/byedpi` zero-copy `vmsplice` Fake-SNI + `SessionID` verification (`SH-04`)**.
+Arena integrates **[`umutxyp/Shroudly`](https://github.com/umutxyp/Shroudly)** (MIT License, portable zero-dependency C11 anti-DPI engine) alongside **`patterniha/Aether`** (`v2.5.0`, Rust + BoringSSL `=5.3.0`) inside the `:vpn` background process, supporting serverless Direct Anti-DPI (`SH-01`), multi-hop Chained Anti-DPI + Exit IP Relays (`SH-02`), **`zapret2`-grade unrooted-Android userspace evasion (`SH-03`)**, and **`ByeByeDPI` / `hufrea/byedpi` zero-copy `vmsplice` Fake-SNI + `SessionID` verification (`SH-04`)**.
 
 ---
 

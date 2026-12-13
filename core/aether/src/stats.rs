@@ -34,14 +34,7 @@ fn elapsed_ms() -> u64 {
 }
 
 pub fn init() {
-    let on = std::env::var("AETHER_STATS")
-        .map(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false);
+    let on = crate::settings::flag("AETHER_STATS");
 
     ENABLED.store(on, Ordering::Relaxed);
     // Every core start is a new session: byte counters and the uptime origin must restart with
@@ -119,7 +112,7 @@ pub fn format_uptime(uptime: Duration) -> String {
 }
 
 fn report_interval() -> Duration {
-    let secs = std::env::var("AETHER_STATS_SECS")
+    let secs = crate::settings::var("AETHER_STATS_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .filter(|&v| v > 0)
@@ -128,26 +121,13 @@ fn report_interval() -> Duration {
     Duration::from_secs(secs)
 }
 
-/// Claims the single reporter slot. Returns `true` only for the caller that won the race.
-///
-/// Split out of [`spawn_reporter`] so the guard can be tested without a Tokio runtime.
-pub(crate) fn claim_reporter() -> bool {
-    REPORTER_CLAIMED
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok()
-}
-
-fn release_reporter() {
-    REPORTER_CLAIMED.store(false, Ordering::Release);
-}
-
-pub fn spawn_reporter() {
+pub fn spawn_reporter() -> Option<tokio::task::AbortHandle> {
     if !enabled() || !claim_reporter() {
-        return;
+        return None;
     }
 
     let every = report_interval();
-    tokio::spawn(async move {
+    let reporter = tokio::spawn(async move {
         loop {
             tokio::time::sleep(every).await;
             if !enabled() {
@@ -163,6 +143,7 @@ pub fn spawn_reporter() {
             );
         }
     });
+    Some(reporter.abort_handle())
 }
 
 #[cfg(test)]

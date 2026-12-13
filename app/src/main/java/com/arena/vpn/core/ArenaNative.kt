@@ -7,7 +7,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipFile
 
 /**
- * JNI bridge into rust/arena-jni (libarena_jni.so), which embeds patterniha/Aether v2.4.0.
+ * JNI bridge into rust/arena-jni (libarena_jni.so), which embeds patterniha/Aether v2.5.0.
  * Loaded exclusively inside the :vpn process to keep the UI process feather-light.
  *
  * Includes a self-healing 3-stage native loader (ReLinker pattern):

@@ -46,6 +46,11 @@
 
 # ── group 2: no Android surface ──────────────────────────────────────────────
 --access-email
+--handshake-via
+--insecure
+--native-lib-dir
+--nat64
+--opener
 --help
 --mark
 --psiphon-config
@@ -58,3 +63,10 @@
 --version
 -h
 -v
+
+# v2.5.0 additions (group 2, one line each):
+#   --handshake-via  NAT64 handshake routing; Android egress is configured by the host, not argv
+#   --insecure       skips gateway TLS verification; deliberately never exposed by the host
+#   --native-lib-dir desktop-only override for the native library directory
+#   --nat64          NAT64 egress selection; not part of the Android profile surface
+#   --opener         QUIC initial-packet opener tuning; internal knob, config-file only

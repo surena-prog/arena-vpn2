@@ -6,7 +6,7 @@ Every supported Android ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) ships six bin
 
 | File | Language / Upstream | Role at Runtime |
 | :--- | :--- | :--- |
-| **`libarena_jni.so`** | Rust (`rust/arena-jni` + `core/aether` @ `d58f9d56` + `core/quiche`) | Loaded via `ArenaNative`. Runs Aether v2.4.0 (`--features tor`), BoringSSL `=5.3.0`/quiche MASQUE (HTTP/3 & HTTP/2), WireGuard (`boringtun`), `smoltcp`, `arti-client` Tor, routing/sniffing, and Zero Trust enrollment. |
+| **`libarena_jni.so`** | Rust (`rust/arena-jni` + `core/aether` @ `88393a6` + `core/quiche`) | Loaded via `ArenaNative`. Runs Aether v2.5.0 (`--features tor`), BoringSSL `=5.3.0`/quiche MASQUE (HTTP/3 & HTTP/2), WireGuard (`boringtun`), `smoltcp`, `arti-client` Tor, routing/sniffing, and Zero Trust enrollment. |
 | **`libgeph5.so`** | Rust (`core/geph5-relay` — pure-Rust `rustls 0.23.46` + `ring 0.17.14`, zero C/OpenSSL/SQLite, 16 KB page-aligned PIE executable) | Executed as an isolated child process by `GephRelaySession` (`GP-02`..`GP-03.2`). Provides 4-tier CDN/AWS Lambda Domain Fronting, accelerated `MelPoW` + `Mizaru2` blind RSA tokens, `Sosistab3`/`Meeklike`/`ObfsTls` bridges, `PicoMux` multiplexing, `--upstream-socks5` chaining, and `--wifi-modem-guard`. |
 | **`libshroudlycore_jni.so`** | C11 (`core/shroudly/src/*.c` + `jni/shroudly_jni.c`, `-fvisibility=hidden`) | Loaded via `ShroudlyNative` (`shroudly-core-embedded-2.8-sh04.1`). Zero-dependency C11 anti-DPI SOCKS5/HTTP/UDP engine with `zapret2` (`SH-03`) + `ByeByeDPI` (`SH-04`) zero-root evasion, C11 AdBlock, and async `BlockCheck`. |
 | **`libhev-socks5-tunnel.so`** | C + lwIP (`heiher/hev-socks5-tunnel` @ `2.19.3`) | Loaded via `TProxyService`. Bridges the Android `VpnService` TUN file descriptor to the active engine's local SOCKS5 listener, including Mapped DNS (`198.18.0.2` -> `198.19.0.0/16` RFC 2544). |
@@ -34,7 +34,7 @@ To comply with Android security policy without root:
 ## 3. Vendored `core/aether` Modifications & BoringSSL Static `libc++`
 
 1. **Crate Vendoring**:
-   - `core/aether` is pinned to `patterniha/Aether` commit `d58f9d568083129ce2c767c85054021eb3ee6a38` (`v2.4.0`).
+   - `core/aether` is pinned to `patterniha/Aether` commit `88393a60b4976f334446ce59f125fa7426fa4ec7` (`v2.5.0`).
    - Only one line was added to `core/aether/src/lib.rs`: `#![recursion_limit = "256"]` at line 1. Upstream already had `#![recursion_limit = "256"]` in `src/main.rs` for `webpki-roots` 1.0.9 under `--features tor`, and adding it to `src/lib.rs` is required when compiling `aether` as a library dependency on Rust 1.99+.
 2. **Static `libc++` for `boring-sys`**:
    - BoringSSL (`boring = "5.3"` / `quiche`) compiles C++ sources with the NDK toolchain. Without explicit configuration, `boring-sys` links dynamically against `libc++_shared.so`, causing `UnsatisfiedLinkError: dlopen failed: library "libc++_shared.so" not found` at runtime.

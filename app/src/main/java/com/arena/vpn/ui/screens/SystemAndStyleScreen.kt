@@ -1247,7 +1247,7 @@ fun SystemAndStyleScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Powered by CluvexStudio/Aether v2.4.0 (Rust BoringSSL/quiche MASQUE H3/H2, WireGuard, Gool, MiM, Arti + Lyrebird Tor, Psiphon, Zero Trust), " +
+                                text = "Powered by CluvexStudio/Aether v2.5.0 (Rust BoringSSL/quiche MASQUE H3/H2, WireGuard, Gool, MiM, Arti + Lyrebird Tor, Psiphon, Zero Trust), " +
                                     "Shroudly C11 Anti-DPI + 14x DoH + AdBlock, " +
                                     "native Xray-free VLESS+WS with 6h Cloud Clean-IP Scanner, " +
                                     "and 16KB-aligned hev-socks5-tunnel.",
