@@ -18,7 +18,6 @@
   <a href="user-guide/fa/README.md">🇮🇷 فارسی — ۱۵ دقیقه تا وصل</a> &nbsp;·&nbsp;
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest">⬇️ دانلود آخرین نسخه</a> &nbsp;·&nbsp;
   <a href="#english">🇬🇧 English</a> &nbsp;·&nbsp;
-  <a href="https://t.me/arena_vpn">✈️ تلگرام</a>
 </p>
 
 > [!IMPORTANT]
