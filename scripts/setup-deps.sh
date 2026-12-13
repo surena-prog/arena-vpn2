@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Fetches pinned native workspace dependencies required to compile Arena's native libraries:
-# 1) Cloudflare quiche workspace from patterniha/Aether @ d58f9d568083129ce2c767c85054021eb3ee6a38
+# 1) Cloudflare quiche workspace from patterniha/Aether @ 88393a60b4976f334446ce59f125fa7426fa4ec7 (v2.5.0)
 # 2) heiher/hev-socks5-tunnel @ 2.19.3 (with submodules: lwip, yaml, hev-task-system)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-AETHER_COMMIT="d58f9d568083129ce2c767c85054021eb3ee6a38"
+AETHER_COMMIT="88393a60b4976f334446ce59f125fa7426fa4ec7"
 HEV_TAG="2.19.3"
 
 if [ ! -f "$ROOT_DIR/core/quiche/quiche/Cargo.toml" ]; then
@@ -24,7 +24,7 @@ else
 fi
 
 # Pin Cloudflare boring crate inside core/quiche workspace to exact =5.3.0 (matching
-# patterniha/Aether d58f9d56's SSL_CTX_set_grease_sigalgs_enabled BoringSSL ABI;
+# patterniha/Aether 88393a6 (v2.5.0) quiche's SSL_CTX_set_grease_sigalgs_enabled BoringSSL ABI;
 # boring >= 5.4.0 updates BoringSSL and drops SSL_CTX_set_grease_sigalgs_enabled).
 if [ -f "$ROOT_DIR/core/quiche/Cargo.toml" ]; then
     python3 - "$ROOT_DIR/core/quiche/Cargo.toml" <<'PY'

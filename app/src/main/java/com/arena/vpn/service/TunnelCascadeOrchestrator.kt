@@ -710,7 +710,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                         LogBuffer.append("INFO", "[AutoPilot] inside overlay SOCKS listener is answering; checking tunnel readiness")
                     }
                     // Core reports connected!
-                    // Unless the user explicitly enabled --no-data-check (skipDataCheck), Aether v2.4.0
+                    // Unless the user explicitly enabled --no-data-check (skipDataCheck), Aether v2.5.0
                     // has ALREADY performed end-to-end data-plane validation inside the tunnel before
                     // starting socks::serve ("socks5 server listening on ...").
                     val coreAlreadyValidatedDataPlane = !candidate.skipDataCheck ||

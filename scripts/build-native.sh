@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds all native components of Arena VPN for Android:
-#   - libarena_jni.so         (Rust JNI + patterniha/Aether core v2.4.0 with --features tor)
+#   - libarena_jni.so         (Rust JNI + patterniha/Aether core v2.5.0 with --features tor)
 #   - libshroudlycore_jni.so  (Isolated C11 Shroudly anti-DPI + DoH + AdBlock engine, 16KB aligned)
 #   - libhev-socks5-tunnel.so (C + lwIP high-speed TUN-to-SOCKS5 engine, 16KB page aligned)
 #   - liblyrebird.so          (Tor Pluggable Transport: obfs4, webtunnel, snowflake, meek_lite)

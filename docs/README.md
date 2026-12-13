@@ -1,6 +1,6 @@
 # Arena VPN — Engineering & Maintainer Documentation
 
-This `docs/` directory is the canonical technical reference and step-by-step operational guide for **Arena** (`com.arena.vpn`), an Android 10+ (`minSdk = 29`, `targetSdk = 35`) anti-censorship VPN and proxy client powered by **[`patterniha/Aether`](https://github.com/patterniha/Aether/tree/d58f9d568083129ce2c767c85054021eb3ee6a38)** (`v2.4.0`, commit `d58f9d568083129ce2c767c85054021eb3ee6a38`).
+This `docs/` directory is the canonical technical reference and step-by-step operational guide for **Arena** (`com.arena.vpn`), an Android 10+ (`minSdk = 29`, `targetSdk = 35`) anti-censorship VPN and proxy client powered by **[`patterniha/Aether`](https://github.com/patterniha/Aether/tree/88393a60b4976f334446ce59f125fa7426fa4ec7)** (`v2.5.0`, commit `88393a60b4976f334446ce59f125fa7426fa4ec7`).
 
 It helps contributors understand the main subsystems, locate relevant files, and make changes with the project checks in mind.
 
@@ -161,7 +161,7 @@ Arena-vpn/
 │       │   └── res/                                      # Vazirmatn fonts, vector drawables, widget XML, EN/FA strings (values-fa)
 │       └── test/java/com/arena/vpn/                      # 49 tests: CommandBuilder, AutoPilot, Shroudly, VlessWs, 0-RTT/Obfs & Resilience/Leak
 ├── core/
-│   ├── aether/                    # Vendored patterniha/Aether v2.4.0 crate (d58f9d568083129ce2c767c85054021eb3ee6a38)
+│   ├── aether/                    # Vendored patterniha/Aether v2.5.0 crate (88393a60b4976f334446ce59f125fa7426fa4ec7)
 │   ├── geph5-relay/               # Isolated pure-rustls Geph5 native PIE binary crate (libgeph5.so, GP-02)
 │   ├── shroudly/                  # Portable C11 shroudly-core + JNI bridge (zapret2 SH-03 + ByeByeDPI SH-04)
 │   ├── pt-build.sh                # Builds static CGO_ENABLED=0 lyrebird binary

@@ -38,7 +38,7 @@ Each layer can be reasoned about and tested in isolation — see [Architecture](
 
 ## 3. The Four Engines in 30 Seconds
 
-### Aether — `patterniha/Aether v2.4.0`
+### Aether — `patterniha/Aether v2.5.0`
 Vendored Rust crate (`core/aether`, BoringSSL `=5.3.0`, static `libc++`) exposed via `rust/arena-jni` (`libarena_jni.so`). 8 transports — `MASQUE H3 (QUIC v2)`, `MASQUE H2`, `WireGuard WARP`, `Gool`, `Gool Classic`, `MASQUE-in-MASQUE`, `Tor (Arti+Lyrebird)`, `Psiphon` — plus Cloudflare Zero Trust and `aether://` URI import/export. See [Protocols & Chaining](03-protocols-chaining-and-cli-mapping.md).
 
 ### Shroudly — `SH-01..04.1`

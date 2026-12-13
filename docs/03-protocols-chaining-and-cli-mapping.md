@@ -55,7 +55,7 @@ How `tunTargetSocksPort` and `udpOverTcp` resolve across chaining modes:
 | :--- | :--- | :--- |
 | `scanMode` | `--scan turbo\|balanced\|thorough\|verified` | Omitted for `TOR_ONLY` / `PSIPHON_ONLY` and omitted when `customPeer` is pinned (`ScanMode.OFF` or explicit `customPeer`). |
 | `ipFamily` | `-4`, `-6`, `--dual` | `AUTO` emits nothing. |
-| `quickReconnect` | `--no-quick-reconnect` (when `false`) | Enabled by default in Aether v2.4.0. |
+| `quickReconnect` | `--no-quick-reconnect` (when `false`) | Enabled by default in Aether v2.5.0. |
 | `customPeer` | `--peer <ip:port>` | Manual primary endpoint override. |
 | `wgPeer` | `--wg-peer <ip:port>` | Explicit WireGuard endpoint override. |
 | `h2Peer` | `--h2-peer <ip:port>` | Explicit MASQUE HTTP/2 TCP endpoint override. |
@@ -66,7 +66,7 @@ How `tunTargetSocksPort` and `udpOverTcp` resolve across chaining modes:
 | :--- | :--- | :--- |
 | `noizeProfile` | `--noize light\|moderate\|aggressive\|stealth\|gfw\|ru\|ir` | `CUSTOM` + `noizeCustomPath` passes `--noize <path>`. |
 | `customSni` | `--sni <domain>` or `--no-sni` (if `omitSni == true`) | Custom TLS Server Name Indication. |
-| `quicV2` | `--no-quic-v2` (when `false`) | QUIC v2 initial packet opener (`0x6b3343cf`) is ON by default in Aether v2.4.0. |
+| `quicV2` | `--no-quic-v2` (when `false`) | QUIC v2 initial packet opener (`0x6b3343cf`) is ON by default in Aether v2.5.0. |
 | `tlsFragment` / `fragmentSize` / `fragmentDelay` | `--fragment --fragment-size <min-max> --fragment-delay <min-max>` or `--no-fragment` | Splits TCP TLS ClientHello across records/segments. |
 | `tlsRecordSize` / `tcpSegmentSize` | `--tls-record-size <bytes>`, `--tcp-segment-size <bytes>` | Granular TCP/TLS record sizing. |
 | `echMode` / `echDomain` / `echDoh` | `--ech`, `--no-ech`, `--ech-domain <host>`, `--ech-doh <url>` | Encrypted ClientHello via DoH `HTTPS` RR lookup. |
