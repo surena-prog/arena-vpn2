@@ -1002,6 +1002,15 @@ pub fn reset_session_env() {
             std::env::remove_var(key);
         }
     }
+    // v2.5.0 writes session flags into the in-process settings map instead of the
+    // environment; a new session must not inherit the previous one's values. The
+    // removals are per key (the same pattern tor's tests use) so a concurrent test
+    // reading an unrelated setting never sees the map emptied under it.
+    for &key in SESSION_CLI_ENV_VARS {
+        if crate::settings::var(key).is_ok() {
+            crate::settings::remove(key);
+        }
+    }
 }
 
 fn set(key: &str, value: &str) {
@@ -1048,15 +1057,15 @@ mod tests {
         ];
         assert_eq!(parse_args(chained).expect("chained args"), Parsed::Run);
         assert_eq!(
-            std::env::var("AETHER_UPSTREAM").as_deref(),
+            crate::settings::var("AETHER_UPSTREAM").as_deref(),
             Ok("socks5://127.0.0.1:43129")
         );
         assert_eq!(
-            std::env::var("AETHER_PEER").as_deref(),
+            crate::settings::var("AETHER_PEER").as_deref(),
             Ok("162.159.198.2:443")
         );
-        assert_eq!(std::env::var("AETHER_PSIPHON").as_deref(), Ok("only"));
-        assert_eq!(std::env::var("AETHER_ROUTER_SAFE").as_deref(), Ok("1"));
+        assert_eq!(crate::settings::var("AETHER_PSIPHON").as_deref(), Ok("only"));
+        assert_eq!(crate::settings::var("AETHER_ROUTER_SAFE").as_deref(), Ok("1"));
 
         // Starting a fresh standalone MASQUE H3 session must not inherit the dead Shroudly
         // loopback upstream, pinned peer, Psiphon-only mode, router-safe flag, or bridge list.
@@ -1064,12 +1073,18 @@ mod tests {
         let direct = vec!["--masque".to_string(), "--h3".to_string()];
         assert_eq!(parse_args(direct).expect("direct args"), Parsed::Run);
 
+        assert!(crate::settings::var("AETHER_UPSTREAM").is_err());
+        assert!(crate::settings::var("AETHER_PEER").is_err());
+        assert!(crate::settings::var("AETHER_PSIPHON").is_err());
+        assert!(crate::settings::var("AETHER_ROUTER_SAFE").is_err());
+        assert!(crate::settings::var("AETHER_TOR_BRIDGES").is_err());
+        assert_eq!(crate::settings::var("AETHER_MASQUE_HTTP2").as_deref(), Ok("0"));
+
+        // The environment half of the reset still holds for vars set the old way.
+        std::env::set_var("AETHER_UPSTREAM", "socks5://10.9.8.7:1");
+        reset_session_env();
         assert!(std::env::var("AETHER_UPSTREAM").is_err());
-        assert!(std::env::var("AETHER_PEER").is_err());
-        assert!(std::env::var("AETHER_PSIPHON").is_err());
-        assert!(std::env::var("AETHER_ROUTER_SAFE").is_err());
-        assert!(std::env::var("AETHER_TOR_BRIDGES").is_err());
-        assert_eq!(std::env::var("AETHER_MASQUE_HTTP2").as_deref(), Ok("0"));
+        assert!(crate::settings::var("AETHER_UPSTREAM").is_err());
 
         reset_session_env();
     }
@@ -1096,10 +1111,16 @@ mod tests {
             "--no-reprovision".to_string(),
         ];
         assert_eq!(parse_args(args).expect("routing flags"), Parsed::Run);
-        assert_eq!(std::env::var("AETHER_ROUTE_SNIFF").as_deref(), Ok("1"));
-        assert_eq!(std::env::var("AETHER_ROUTE_SNIFF_MS").as_deref(), Ok("150"));
-        assert_eq!(std::env::var("AETHER_TOR_COUNTRY").as_deref(), Ok("DE,NL"));
-        assert_eq!(std::env::var("AETHER_REPROVISION").as_deref(), Ok("0"));
+        assert_eq!(crate::settings::var("AETHER_ROUTE_SNIFF").as_deref(), Ok("1"));
+        assert_eq!(
+            crate::settings::var("AETHER_ROUTE_SNIFF_MS").as_deref(),
+            Ok("150")
+        );
+        assert_eq!(
+            crate::settings::var("AETHER_TOR_COUNTRY").as_deref(),
+            Ok("DE,NL")
+        );
+        assert_eq!(crate::settings::var("AETHER_REPROVISION").as_deref(), Ok("0"));
 
         // The opposite spelling of each must write the opposite value, not append.
         let off = vec![
@@ -1108,14 +1129,14 @@ mod tests {
             "--reprovision".to_string(),
         ];
         assert_eq!(parse_args(off).expect("negative routing flags"), Parsed::Run);
-        assert_eq!(std::env::var("AETHER_ROUTE_SNIFF").as_deref(), Ok("0"));
-        assert_eq!(std::env::var("AETHER_REPROVISION").as_deref(), Ok("1"));
+        assert_eq!(crate::settings::var("AETHER_ROUTE_SNIFF").as_deref(), Ok("0"));
+        assert_eq!(crate::settings::var("AETHER_REPROVISION").as_deref(), Ok("1"));
 
         // A new session must not inherit the previous session's sniff window or country.
         reset_session_env();
-        assert!(std::env::var("AETHER_ROUTE_SNIFF_MS").is_err());
-        assert!(std::env::var("AETHER_TOR_COUNTRY").is_err());
-        assert!(std::env::var("AETHER_ROUTE_SNIFF").is_err());
-        assert!(std::env::var("AETHER_REPROVISION").is_err());
+        assert!(crate::settings::var("AETHER_ROUTE_SNIFF_MS").is_err());
+        assert!(crate::settings::var("AETHER_TOR_COUNTRY").is_err());
+        assert!(crate::settings::var("AETHER_ROUTE_SNIFF").is_err());
+        assert!(crate::settings::var("AETHER_REPROVISION").is_err());
     }
 }
