@@ -121,6 +121,19 @@ fn report_interval() -> Duration {
     Duration::from_secs(secs)
 }
 
+/// Claims the single reporter slot. Returns `true` only for the caller that won the race.
+///
+/// Split out of [`spawn_reporter`] so the guard can be tested without a Tokio runtime.
+pub(crate) fn claim_reporter() -> bool {
+    REPORTER_CLAIMED
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+}
+
+fn release_reporter() {
+    REPORTER_CLAIMED.store(false, Ordering::Release);
+}
+
 pub fn spawn_reporter() -> Option<tokio::task::AbortHandle> {
     if !enabled() || !claim_reporter() {
         return None;

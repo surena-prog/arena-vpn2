@@ -341,17 +341,6 @@ impl Upstream {
         }
     }
 
-    /// Tor accepts credentials only for loopback proxies, to avoid exposing them in logs.
-    pub fn tor_proxy(&self) -> Option<String> {
-        if self.kind != Kind::Socks5 {
-            return None;
-        }
-        let ip: IpAddr = self.host.parse().ok()?;
-        if self.user.is_some() && !ip.is_loopback() {
-            return None;
-        }
-        Some(self.url())
-    }
 
     pub fn as_reqwest_proxy(&self) -> Result<reqwest::Proxy> {
         let proxy = reqwest::Proxy::all(self.url()).map_err(|error| {
