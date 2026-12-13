@@ -2,7 +2,7 @@
   <img src="https://img.shields.io/badge/Arena%20VPN-%F0%9F%9B%A1%EF%B8%8F%20User%20Guide-0EA5E9?style=for-the-badge" alt="Arena Guide"/>
   <img src="https://img.shields.io/badge/17%20Chapters-Ready-22C55E?style=flat-square" alt="chapters"/>
   <img src="https://img.shields.io/badge/No%20Root-0284C7?style=flat-square" alt="no root"/>
-  <img src="https://img.shields.io/badge/v2.4.0-Aether%20%2B%20Shroudly%20C11%20%2B%20Geph5%20%2B%20VLESS-7C3AED?style=flat-square" alt="engines"/>
+  <img src="https://img.shields.io/badge/v2.5.0-Aether%20%2B%20Shroudly%20C11%20%2B%20Geph5%20%2B%20VLESS-7C3AED?style=flat-square" alt="engines"/>
 </p>
 
 <h1 align="center">📘 Arena VPN User Guide — English</h1>
@@ -14,7 +14,7 @@
 <div style="background:linear-gradient(135deg,#EFF6FF 0%,#DBEAFE 50%,#E0F2FE 100%); border:1px solid #BFDBFE; border-radius:12px; padding:12px; text-align:center; font-size:12px; color:#1E3A8A;">
 
 **15 minutes to pro — each chapter stands alone, no need to read in order** ✨<br/>
-<span style="font-size:11px; color:#64748B;">4 logical phases: Foundations → Engines → Network & Privacy → Support & Inspirations · Arena v1.0.0 · Android 10–15</span>
+<span style="font-size:11px; color:#64748B;">4 logical phases: Foundations → Engines → Network & Privacy → Support & Inspirations · Arena v1.2.0 · Android 10–15</span>
 
 </div>
 
@@ -179,6 +179,6 @@ Each engine chapter contains a **"💡 Inspiration → ✨ Arena Innovation: Why
 
 <div style="text-align:center; font-size:11px; color:#94A3B8; border-top:1px solid #E2E8F0; padding-top:10px;">
 
-Professional layout — gradients, chips, Mermaid, SVG pulse, device previews 1080×2400 — consistent across 17 chapters · Arena v1.0.0 · New inspirations chapter with honest references
+Professional layout — gradients, chips, Mermaid, SVG pulse, device previews 1080×2400 — consistent across 17 chapters · Arena v1.2.0 · New inspirations chapter with honest references
 
 </div>
