@@ -46,7 +46,6 @@
 
 # ── group 2: no Android surface ──────────────────────────────────────────────
 --access-email
---handshake-via
 --insecure
 --native-lib-dir
 --nat64
@@ -65,7 +64,9 @@
 -v
 
 # v2.5.0 additions (group 2, one line each):
-#   --handshake-via  NAT64 handshake routing; Android egress is configured by the host, not argv
+#   --handshake-via  EXPOSED since the LN review: ArenaProfile.h3HandshakeVia -> builder (h3 only),
+#                    with AETHER_NATIVE_LIB_DIR re-applied per session so psiphon::binary() finds
+#                    libpsiphon.so in nativeLibraryDir; no longer declared here.
 #   --insecure       skips gateway TLS verification; deliberately never exposed by the host
 #   --native-lib-dir desktop-only override for the native library directory
 #   --nat64          NAT64 egress selection; not part of the Android profile surface

@@ -651,6 +651,13 @@ pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeStartCore(
         // `AETHER_PEER`, `AETHER_PSIPHON`, `AETHER_TOR`, etc.) and apply the new CLI flags
         // synchronously under `env_guard` so `setenv`/`unsetenv` never races Tokio workers.
         aether::cli::reset_session_env();
+        // v2.5.0: `psiphon::binary()` discovers the shipped transport in AETHER_NATIVE_LIB_DIR
+        // (libpsiphon*.so beside the other native libraries) — the Android path upstream added
+        // for exactly this. The var is session-scoped (SESSION_CLI_ENV_VARS), so the wipe above
+        // would drop a static value: re-apply it after the reset, before parse_args.
+        if !nlib.is_empty() {
+            sync_env_var_locked("AETHER_NATIVE_LIB_DIR", Some(nlib.as_str()));
+        }
         // Steer app-level HTTP/3 (UDP:443) onto lossless HTTP/2 (TCP:443) when HD stream boost
         // is enabled, while avoiding redundant setenv/unsetenv mutations when values match.
         sync_aether_runtime_env_locked(hd_stream_boost, requested_perf == "low");

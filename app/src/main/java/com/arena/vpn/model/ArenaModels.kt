@@ -800,6 +800,13 @@ data class ArenaProfile(
     val protocol: AetherProtocol = AetherProtocol.MASQUE_H3,
     val masqueUseH2ForMultiHop: Boolean = false,
     val quicV2Opener: Boolean = true,
+    /**
+     * v2.5.0 `--handshake-via <CC|url>`: make the HTTP/3 handshake through a helper abroad
+     * (a two-letter region starts psiphon there; socks5:// or http:// uses that proxy), then the
+     * connection migrates to this line at full speed. Blank = off (the upstream default).
+     * Only meaningful on the H3 transports (masque/gool/mim); the builder never emits it for h2.
+     */
+    val h3HandshakeVia: String = "",
 
     // Discovery & Obfuscation
     val scanMode: ScanMode = ScanMode.BALANCED,

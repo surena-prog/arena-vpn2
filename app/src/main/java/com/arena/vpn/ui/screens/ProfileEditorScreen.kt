@@ -1773,6 +1773,23 @@ private fun EditorRoutingAndZeroTrustTab(
             }
         }
 
+        EditorMonoField(
+            value = draft.h3HandshakeVia,
+            onValueChange = { v -> onUpdate { it.copy(h3HandshakeVia = v) } },
+            label = if (isFa) "دستیار دست‌درازی HTTP/3 (--handshake-via)" else "H3 Handshake Helper (--handshake-via)",
+            placeholder = "DE  or  socks5://127.0.0.1:1080",
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = if (isFa) {
+                "v2.5.0: هندشیک HTTP/3 از یک کمک خارجی می‌گذرد (دو حرف کشور = psiphon آنجا؛ socks5:// یا http:// = همان پراکسی) و سرعت اتصال به همین خط می‌ماند. فقط روی masque/gool/mim با h3."
+            } else {
+                "v2.5.0: the HTTP/3 handshake goes through a helper abroad (a two-letter region starts psiphon there; socks5:// or http:// uses that proxy), then the connection migrates to this line at full speed. masque/gool/mim with h3 only."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         EditorSwitchRow(
             title = if (isFa) "عبور مستقیم سایت‌ها و بانک‌های داخلی (.ir و شبکه محلی)" else "Bypass Tunnel for .ir & Domestic Sites",
             checked = draft.domesticIrDirect,
