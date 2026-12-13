@@ -102,9 +102,9 @@ flowchart LR
 | **4** | `🔐` | Arena → **Allow VPN** → دکمه مداری را بزن → `198.18.0.1` زنده! |
 
 <details>
-<summary>📱 اسکرین‌شات‌ها — ببین قبل نصب</summary>
+<summary>📱 اسکرین‌شات‌ها</summary>
 
-تصاویر واقعی Pixel 8: [docs/images/README.md](docs/images/README.md)
+اسکرین‌شات‌های رسمی (Pixel 8 · ۱۰۸۰×۲۴۰۰) در حال آماده‌سازی‌اند — قالب و چک‌لیست: [docs/images/README.md](docs/images/README.md)
 
 </details>
 

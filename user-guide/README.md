@@ -76,9 +76,7 @@ Professional layout — gradient heroes, chip pills, Mermaid flows, SVG pulse an
 
 ## 🖼️ Images
 
-Screenshots in `user-guide/images/` — professional placeholders now, to be replaced with real Pixel 8 captures (1080×2400). See `images/README.md` for naming & checklist.
-
-Current placeholders: `home.png`, `profiles.png`, `aether.png`, `shroudly.png`, `geph5.png`, `vless-scanner.png`, `global.png`, `privacy.png`, `widgets.png`, `play-protect-warning.png`, `play-protect-allow.png`
+Screenshots for this guide are being finalized (Pixel 8 · 1080×2400, one per chapter). Naming, checklist and capture guidelines: [`images/README.md`](./images/README.md).
 
 ---
 
