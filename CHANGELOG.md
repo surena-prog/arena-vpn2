@@ -7,7 +7,24 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 
 ## [Unreleased]
 
+### Fixed
+
+- **Native bootstrap Go toolchain (CI)** — `libpsiphon.so` builds failed
+  with `go.mod requires go >= 1.26.0` against the pinned Go 1.22;
+  `native-core.yml` and the `android-apk.yml` first-run bootstrap now
+  install Go 1.26 (lyrebird unaffected). Surfaced by dispatching every
+  workflow manually during the 2026-12-13 repo-wide verification pass.
+
 ### Changed
+
+- **Repository hygiene (CI)** — per-run `arena-build-*` pinned releases
+  are now created only for `main` builds (branch builds already publish
+  to `arena-vless-lab` plus 14-day run artifacts, and `v*` tags mint
+  their own versioned release); the 69 stale pinned releases and their
+  69 tags were purged on 2026-12-13 along with 277 obsolete workflow
+  runs and 7 stale branches, leaving the canonical `v1.0.0`, `v1.1.0`,
+  `arena-latest`, `arena-vless-lab`, `arena-native-cache` and
+  `arena-crash-candidate` releases.
 
 - **Aether core updated from official v2.4.0 (`d58f9d56`) to v2.5.0
   (`88393a6`)** — upstream's typed-error refactor, `modes/` split,
