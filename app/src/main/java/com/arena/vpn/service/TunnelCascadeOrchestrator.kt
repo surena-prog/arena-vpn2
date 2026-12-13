@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.service.quicksettings.TileService
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -547,6 +548,10 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                     val resObj = pollObj["result"]?.jsonObject
                     lastFailureReason = resObj?.get("error")?.jsonPrimitive?.contentOrNull
                         ?: "Core exited during startup"
+                    // job_error is otherwise only written to LogBuffer (a file):
+                    // netreg's logcat annotations would show a red run with no
+                    // recorded reason while the core died on its first error.
+                    Log.e("ArenaVpnService", "aether core exited: $lastFailureReason")
                     ArenaNative.nativeFreeJob(jobId)
                     aetherSessionManager.clearIf(jobId)
                     jobExitedEarly = true
@@ -616,6 +621,9 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                     lastFailureReason = nativeTel["job_error"]?.jsonPrimitive?.contentOrNull
                         ?.takeIf { it.isNotBlank() }
                         ?: "Step ended before establishing tunnel"
+                    // Same visibility contract as the startup-exit site above:
+                    // the core's own error must reach logcat for netreg.
+                    Log.e("ArenaVpnService", "aether core exited: $lastFailureReason")
                     if (lastFailureReason.contains("400")) com.arena.vpn.diagnostics.HealthPing.recordLease400()
                     ArenaNative.nativeFreeJob(jobId)
                     aetherSessionManager.clearIf(jobId)

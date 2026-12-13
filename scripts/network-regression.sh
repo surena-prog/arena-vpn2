@@ -548,11 +548,13 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   vpndeath="$(grep -E 'Fatal signal.*arena\.vpn|ANR in com\.arena\.vpn|am_anr.*arena\.vpn|Process com\.arena\.vpn.*has died|Killing.*arena\.vpn.*adj|crashed service com\.arena\.vpn' \
     "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 14 | tr '\n' ';' | head -c 1400 || true)"
   crashhead="${crashhead}${crashhead:+ | }vpn=[${vpndeath}]"
-  # Aether core start failures are logged by the app as "core start failed"
-  # (ArenaVpnService/AetherBridge Log.e sites) — without this the whole
-  # annotation set can be empty while the core never started at all.
-  astart="$(grep -E 'core start failed' \
-    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 3 | tr '\n' ';' | head -c 600 || true)"
+  # Aether core start failures ("core start failed", ArenaVpnService/AetherBridge
+  # Log.e sites) and the final connect error ("connect failed",
+  # abortFailedConnectSession) are the two reasons a run dies without any
+  # Fatal/ANR line — without this the annotation set can be empty while the
+  # core never started or every strategy timed out.
+  astart="$(grep -E 'core start failed|connect failed|aether core exited' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 4 | tr '\n' ';' | head -c 700 || true)"
   crashhead="${crashhead}${crashhead:+ | }astart=[${astart}]"
   # Canary: prove this block was reached at all (317e314 stored vpn-connect
   # with line=1 — i.e. ANN_SEQ=1 — as if the diag records never ran).
@@ -590,8 +592,10 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   fi
 
   # The vpn-connect record is the one annotation that has survived every
-  # run (last-error-wins in the checks API) — lead it with the frames.
-  record "vpn-connect" "FAIL seq=$ANN_SEQ anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
+  # run (last-error-wins in the checks API) — lead it with the frames AND
+  # the aether/connect failure reason, which is the shortest path from a
+  # red run to its cause (the long am/vpl/crash tails truncate after it).
+  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist]}"
   exit 1
 fi
 

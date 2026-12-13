@@ -1460,6 +1460,13 @@ class ArenaVpnService : VpnService() {
                 }
             activeNetworkHash = ""
             activeNetworkLabel = ""
+            // The final connect error must reach logcat too: telemetry alone is
+            // invisible to netreg's annotations, so a run could fail with no
+            // recorded reason at all ("connect failed" is the greppable phrase).
+            Log.e(
+                "ArenaVpnService",
+                "connect failed: ${errorTelemetry.lastError ?: "unknown (no lastError set)"}"
+            )
             publishTelemetry(
                 errorTelemetry.copy(phase = TunnelPhase.ERROR),
                 forceWidgetUpdate = true
