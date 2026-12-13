@@ -2272,12 +2272,19 @@ async fn run_smart_network_observatory(scan_id: u64, deep_mode: bool, files_dir:
         let fw_hits: Vec<(String, u64)> = futures::stream::iter(wg_cands.iter().copied().map(|sa| {
             let nz = noize_fw.clone();
             async move {
-                aether::wireguard::verify_endpoint(
-                    sa, priv_key, pub_key, cid, local_v4, &nz, wg_budget, None,
-                )
-                .await
-                .ok()
-                .map(|d| (sa.to_string(), d.as_millis().max(1) as u64))
+                let probe = aether::wireguard::Probe {
+                    peer: sa,
+                    private_key: priv_key,
+                    peer_public: pub_key,
+                    client_id: cid,
+                    local_ipv4: local_v4,
+                    aethernoize: &nz,
+                    keepalive: None,
+                };
+                aether::wireguard::verify_endpoint(&probe, wg_budget)
+                    .await
+                    .ok()
+                    .map(|d| (sa.to_string(), d.as_millis().max(1) as u64))
             }
         }))
         .buffer_unordered(10)
@@ -2292,15 +2299,18 @@ async fn run_smart_network_observatory(scan_id: u64, deep_mode: bool, files_dir:
             if let Some((best_wg_ep, fw_rtt)) = top_wg.first().cloned() {
                 if let Ok(sa) = best_wg_ep.parse::<SocketAddr>() {
                     let nz_light = aether::aethernoize::AetherNoizeConfig::light();
+                    let light_probe = aether::wireguard::Probe {
+                        peer: sa,
+                        private_key: priv_key,
+                        peer_public: pub_key,
+                        client_id: cid,
+                        local_ipv4: local_v4,
+                        aethernoize: &nz_light,
+                        keepalive: None,
+                    };
                     if let Ok(light_d) = aether::wireguard::verify_endpoint(
-                        sa,
-                        priv_key,
-                        pub_key,
-                        cid,
-                        local_v4,
-                        &nz_light,
+                        &light_probe,
                         std::time::Duration::from_millis(900),
-                        None,
                     )
                     .await
                     {
@@ -2319,12 +2329,19 @@ async fn run_smart_network_observatory(scan_id: u64, deep_mode: bool, files_dir:
                 futures::stream::iter(wg_cands.into_iter().take(10).map(|sa| {
                     let nz = noize_agg.clone();
                     async move {
-                        aether::wireguard::verify_endpoint(
-                            sa, priv_key, pub_key, cid, local_v4, &nz, wg_budget, None,
-                        )
-                        .await
-                        .ok()
-                        .map(|d| (sa.to_string(), d.as_millis().max(1) as u64))
+                        let probe = aether::wireguard::Probe {
+                            peer: sa,
+                            private_key: priv_key,
+                            peer_public: pub_key,
+                            client_id: cid,
+                            local_ipv4: local_v4,
+                            aethernoize: &nz,
+                            keepalive: None,
+                        };
+                        aether::wireguard::verify_endpoint(&probe, wg_budget)
+                            .await
+                            .ok()
+                            .map(|d| (sa.to_string(), d.as_millis().max(1) as u64))
                     }
                 }))
                 .buffer_unordered(8)
