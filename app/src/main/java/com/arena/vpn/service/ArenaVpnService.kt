@@ -2050,10 +2050,15 @@ class ArenaVpnService : VpnService() {
         if (!startOk) {
             val err = startObj?.get("error")?.jsonPrimitive?.contentOrNull
                 ?: "Failed to start Aether core"
+            // Logged (not just returned): the failure otherwise vanishes into a
+            // Result and netreg's logcat annotations can never show WHY the
+            // core did not start ("core start failed" is the greppable phrase).
+            Log.e("ArenaVpnService", "Aether core start failed: $err")
             return Result.failure(IllegalStateException(err))
         }
         val jobId = startObj?.get("job")?.jsonPrimitive?.longOrNull ?: -1L
         if (jobId <= 0L) {
+            Log.e("ArenaVpnService", "Aether core start failed: invalid job id reply=$startJson")
             return Result.failure(IllegalStateException("Native core returned invalid job id"))
         }
 
@@ -2189,6 +2194,7 @@ class ArenaVpnService : VpnService() {
             val startObj = parseJsonObj(ArenaNative.nativeStartCore(plan.argsJson))
             if (startObj?.get("ok")?.jsonPrimitive?.booleanOrNull != true) {
                 lastErr = startObj?.get("error")?.jsonPrimitive?.contentOrNull ?: lastErr
+                Log.e("ArenaVpnService", "Aether candidate core start failed: $lastErr")
                 continue
             }
             val jobId = startObj["job"]?.jsonPrimitive?.longOrNull ?: -1L
@@ -2599,6 +2605,7 @@ class ArenaVpnService : VpnService() {
         val jobId = reply?.get("job")?.jsonPrimitive?.longOrNull ?: -1L
         if (jobId <= 0L) {
             val err = reply?.get("error")?.jsonPrimitive?.contentOrNull ?: "Failed to start WARP registration job"
+            Log.e("ArenaVpnService", "Aether core start failed (register job): $err")
             return Result.failure(IllegalStateException(err))
         }
         var freedCleanly = false

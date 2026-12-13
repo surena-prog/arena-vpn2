@@ -548,6 +548,12 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   vpndeath="$(grep -E 'Fatal signal.*arena\.vpn|ANR in com\.arena\.vpn|am_anr.*arena\.vpn|Process com\.arena\.vpn.*has died|Killing.*arena\.vpn.*adj|crashed service com\.arena\.vpn' \
     "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 14 | tr '\n' ';' | head -c 1400 || true)"
   crashhead="${crashhead}${crashhead:+ | }vpn=[${vpndeath}]"
+  # Aether core start failures are logged by the app as "core start failed"
+  # (ArenaVpnService/AetherBridge Log.e sites) — without this the whole
+  # annotation set can be empty while the core never started at all.
+  astart="$(grep -E 'core start failed' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 3 | tr '\n' ';' | head -c 600 || true)"
+  crashhead="${crashhead}${crashhead:+ | }astart=[${astart}]"
   # Canary: prove this block was reached at all (317e314 stored vpn-connect
   # with line=1 — i.e. ANN_SEQ=1 — as if the diag records never ran).
   ANN_SEQ=$((ANN_SEQ + 1))
