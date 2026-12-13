@@ -1289,7 +1289,16 @@ class ArenaVpnService : VpnService() {
         }
         if (!isGenerationCurrent(generation)) return null
         var diag = AutoPilotSupervisor.parseDiagnosisJson(rawDiag)
-        if (diag == null || !diag.tcpTlsFragmentReachable) {
+        // Raw native verdict, BEFORE the mid-SNI reconcile below may upgrade it —
+        // without this line a reconciled cfEdge=true would hide the original false
+        // that decided the ladder in earlier runs.
+        Log.i(
+            "ArenaVpnService",
+            "orch: diag-native " + (diag?.let {
+                "udp=${it.udpQuicReachable} tcpFrag=${it.tcpTlsFragmentReachable} cfEdge=${it.cloudflareEdgeReachable}"
+            } ?: "null")
+        )
+        if (AutoPilotSupervisor.needsMidSniReconciliation(diag)) {
             val midSniHit = withContext(Dispatchers.IO) {
                 AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 1_850L)
             }
