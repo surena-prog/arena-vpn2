@@ -155,6 +155,28 @@ object ArenaRepository {
         loadStoreUnlocked(filesDir, defaultLanguageProvider)
     }
 
+    /**
+     * Lockless, side-effect-free read of just the store's language — for main-thread callers
+     * that need only this one field (the notification channel name in `createChannel`).
+     *
+     * Never takes [storeJvmLock] and never writes. That monitor is held for whole seconds by
+     * connect-path strict writers and by first-run store creation (keystore keygen + starter
+     * save), and a main thread parked on it inside `onStartCommand` is a guaranteed ANR: the
+     * netreg trace showed `waiting to lock <store> held by thread N` at createChannel for
+     * 20s+ before the system killed the service (FAIL, no tun in 90s). Safe without the
+     * monitor for the same reason the read path allows a lockless fallback: writes publish
+     * via atomic rename, so this sees the old or the new file, never a torn one. Falls back
+     * to the system locale when nothing decodes — the same value `loadStore` would create
+     * the starter store with.
+     */
+    fun readSettingsLanguage(context: Context): AppLanguage {
+        val filesDir = context.filesDir
+        val decoded = runCatching {
+            decodeValidStore(storeFile(filesDir)) ?: decodeValidStore(storeBackupFile(filesDir))
+        }.getOrNull()
+        return decoded?.settings?.language ?: detectSystemLanguage(context)
+    }
+
     private fun decodeValidStore(file: File): PersistedStore? {
         if (!file.isFile || file.length() <= 2L) return null
         return runCatching {

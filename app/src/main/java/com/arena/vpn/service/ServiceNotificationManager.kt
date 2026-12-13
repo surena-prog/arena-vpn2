@@ -36,19 +36,17 @@ object ServiceNotificationManager {
 
     fun createChannel(context: Context) {
         if (channelReady) return
-        // Everything that can block runs BEFORE the channel monitor. loadStore takes
-        // the store's cross-process monitor, which connect-path writers hold for
-        // seconds while they wait on the strict cross-process file lock (the other
-        // process, `:vpn`, contends during connect — see withCrossProcessLock). The
-        // previous order — monitor -> loadStore — let the daemon channel-init thread
-        // (ArenaApplication) or promoteToForeground pin the notification monitor for
-        // that whole window while the main thread was inside handleCreateService
-        // creating the service, and the main thread ANR'd before any tun could come
-        // up (netreg FAIL seq=5, no tun in 90s). Lock order is now: store monitor
-        // (released) -> notification monitor -> binder call only.
+        // The language read must not touch the store monitor at all: loadStore parked
+        // this main thread inside onStartCommand for 20s+ while another thread held
+        // storeJvmLock during first-run store creation (keystore keygen + starter save
+        // run UNDER the read monitor), and the system ANR'd the service before any tun
+        // could come up — netreg FAIL, no tun in 90s, trace: "waiting to lock <store>
+        // held by thread N" at createChannel. readSettingsLanguage is lockless and
+        // side-effect-free (atomic-rename reads are safe), so the only lock taken here
+        // is the channel monitor, after all I/O: notification monitor -> binder call.
         val isFa = runCatching {
             com.arena.vpn.data.ArenaRepository
-                .loadStore(context).settings.language == AppLanguage.PERSIAN
+                .readSettingsLanguage(context) == AppLanguage.PERSIAN
         }.getOrDefault(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // null manager = transient system failure: do NOT memoize, retry next call.

@@ -222,6 +222,16 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 wifiModemGuard = cascadeWifiGuard,
                 psiphonDnsOverride = psiphonDns
             )
+            // Which profile actually drove the argv (entry's `profile=null` only shows the
+            // explicit override, not the store default) — the one line that answers "why did
+            // the core start psiphon / masque / geph" straight from logcat.
+            Log.i(
+                "ArenaVpnService",
+                "orch: aether plan step=$stepNum profile=${effectiveCandidateForAether.id} " +
+                    "proto=${effectiveCandidateForAether.protocol} " +
+                    "chain=${effectiveCandidateForAether.psiphonChainMode} " +
+                    "via=${effectiveCandidateForAether.h3HandshakeVia}"
+            )
             currentTunTargetPort = if (candidate.gephChainMode == GephChainMode.CHAIN_INSIDE_TUNNEL) {
                 settings.gephBindPort
             } else {
