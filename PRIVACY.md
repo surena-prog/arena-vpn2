@@ -2,7 +2,7 @@
 
 <p align="center"><strong>هیچ داده‌ای جمع‌آوری نمی‌شود. همین.</strong><br/>We collect nothing. That's it.</p>
 
-> **آخرین آپدیت:** 2026-11-23 · v2.4.0 · [🇮🇷 فارسی](#فارسی) · [🇬🇧 English](#english)
+> **آخرین آپدیت:** 2026-12-13 · v1.2.0 · [🇮🇷 فارسی](#فارسی) · [🇬🇧 English](#english)
 
 ---
 

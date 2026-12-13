@@ -88,7 +88,7 @@ flowchart LR
 
 ### [**📥 آخرین APK را از Releases بگیر**](https://github.com/surena-prog/arena-vpn2/releases/latest)
 
-`Arena-arm64-v8a-release.apk` — حدود ۳۵ مگابایت؛ `Arena-universal-release.apk` برای گوشی قدیمی
+`Arena-arm64-v8a-release.apk` — حدود ۳۵ مگابایت (پیشنهادی)؛ `Arena-universal-release.apk` حدود ۹۰ مگابایت برای گوشی‌های قدیمی و معماری نامشخص
 
 </div>
 
@@ -143,7 +143,7 @@ flowchart LR
 |:---:|---|
 | ۱۳/۱۳ | `verify-contracts.py` — هر مرز JNI/CLI/env قبل مرج چک می‌شود. شکست = CI قرمز |
 | ✅ | صدها چک C11 تحت `ASan+UBSan+TSan+fanalyzer` — صفر خطا |
-| ۱۳۰/۵۸ | Kotlin main/test — هر فایل `.kt` در inventory ثبت‌شده، یتیم نمی‌ماند |
+| ۱۳۶/۶۶ | Kotlin main/test — هر فایل `.kt` در inventory ثبت‌شده، یتیم نمی‌ماند |
 | ۶ باینری | `libarena_jni + libshroudlycore + libgeph5 + libhev + lyrebird + psiphon` — SBOM پین، قابل بازتولید |
 | ✍️ ساین | هر APK قبل از انتشار با `apksigner verify` روی **همان کلید ریلیز** چک می‌شود — ساین debug هرگز منتشر نمی‌شود |
 
@@ -213,8 +213,6 @@ Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README
 
 <div align="center">
 
-### 🔍 فیلترشکن · فیلترشکن قوی · فیلترشکن بدون قطعی · وی پی ان ایران · VPN ایران · رفع فیلتر یوتیوب · رفع فیلتر تلگرام · VLESS · WARP · MASQUE · anti-censorship · Iran VPN
-
 **AGPL-3.0-only** + MIT `core/shroudly/` · ببین [LICENSE](LICENSE)
 
 *MVP ساخته شده با 💙 برای شبکه‌های سخت — [شروع کن →](user-guide/fa/README.md)*
@@ -223,4 +221,3 @@ Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README
 
 <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=100&section=footer&text=&fontSize=0" alt="footer"/>
 
-<!-- SEO: Arena VPN فیلترشکن اندروید بدون فیلتر بدون قطعی VLESS WARP MASQUE Geph zapret DPI bypass Iran -->

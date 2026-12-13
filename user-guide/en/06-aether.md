@@ -4,7 +4,7 @@
 
 <div style="background:linear-gradient(135deg,#EFF6FF 0%,#DBEAFE 50%,#E0F2FE 100%); border:1px solid #BFDBFE; border-radius:14px; padding:14px 18px; text-align:center; font-size:13px; color:#1E3A8A;">
 
-From `patterniha/Aether v2.4.0` with `BoringSSL 5.3.0` — the heart of Arena 💙<br/>
+From `patterniha/Aether v2.5.0` with `BoringSSL 5.3.0` — the heart of Arena 💙<br/>
 <span style="font-size:11px; color:#64748B;">8 transports — MASQUE H3/H2, WARP/Gool, Tor, Psiphon in one engine</span>
 
 </div>
@@ -64,6 +64,7 @@ From `patterniha/Aether v2.4.0` with `BoringSSL 5.3.0` — the heart of Arena �
 | Transport | Leave H3 — auto-probes H2 | H3 Auto ✅ |
 | WARP Key | Paste in `Global Network → WARP` | Empty |
 | Exit Location | e.g. `DE` 🇩🇪 / `US` 🇺🇸 | Auto |
+| H3 Handshake Helper | v2.5.0: `DE` (starts psiphon there) or `socks5://…` — the HTTP/3 handshake goes through the helper, then traffic runs direct at full speed. Use when H3 handshakes are dropped. Masque/Gool/MiM on H3 only. | Empty |
 | Shroudly in front | Tick if SNI blocked | ⭕️ When needed |
 
 </div>
@@ -110,7 +111,7 @@ From `patterniha/Aether v2.4.0` with `BoringSSL 5.3.0` — the heart of Arena �
 
 <div style="background:#EFF6FF; border:1px solid #BFDBFE; border-radius:12px; padding:14px; margin:12px 0;">
 
-**Core inspiration:** patterniha/Aether v2.4.0 (Rust + BoringSSL 5.3.0) + Apple Private Relay (MASQUE RFC 9298) + Cloudflare WARP — one engine, 8 protocols.
+**Core inspiration:** patterniha/Aether v2.5.0 (Rust + BoringSSL 5.3.0) + Apple Private Relay (MASQUE RFC 9298) + Cloudflare WARP — one engine, 8 protocols.
 
 **What we added — and why better in Iran:**
 

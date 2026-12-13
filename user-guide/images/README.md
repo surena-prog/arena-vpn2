@@ -5,7 +5,7 @@
 <div style="background:linear-gradient(135deg,#EFF6FF 0%,#DBEAFE 50%,#E0F2FE 100%); border:1px solid #BFDBFE; border-radius:12px; padding:12px; text-align:center; font-size:12px; color:#1E3A8A;">
 
 Professional placeholders — **Pixel 8 · 1080×2400 · PNG** — light status bar, no cropping needed.<br/>
-<span style="font-size:11px; color:#64748B;">Screenshots: <bdi dir="ltr">Arena v1.0.0</bdi> — replace placeholders with real captures when ready</span>
+<span style="font-size:11px; color:#64748B;">Screenshots: <bdi dir="ltr">Arena v1.2.0</bdi> — replace placeholders with real captures when ready</span>
 
 </div>
 

@@ -33,7 +33,7 @@ flowchart LR
 
 | منبع | چه بود | لینک |
 |:---|:---|:---|
-| **patterniha/Aether v2.4.0** | موتورِ اصلیِ `Rust` با BoringSSL 5.3.0 — ۸ پروتکل (MASQUE H3/H2، WARP/Gool، Tor/Arti، `Psiphon`) | github.com/patterniha/Aether |
+| **patterniha/Aether v2.5.0** | موتورِ اصلیِ `Rust` با BoringSSL 5.3.0 — ۸ پروتکل (MASQUE H3/H2، WARP/Gool، Tor/Arti، `Psiphon`) | github.com/patterniha/Aether |
 | Apple Private Relay (`MASQUE` RFC 9298/9484) | ایدهٔ تونلِ `MASQUE` روی `QUIC`/ HTTP/3 — حریمِ خصوصیِ اپل | `datatracker.ietf.org/doc/rfc9298` |
 | Cloudflare WARP (1.1.1.1) | خروجِ `WireGuard` با `IP` تمیزِ `CF` — بهترین برای استریمِ تحریمی | one.one.one.one |
 | Tor Project + Arti | ناشناسیِ چندلایه — برای خبرنگاران و فعالان | torproject.org |
@@ -173,4 +173,4 @@ flowchart LR
 
 ---
 
-[⬅️ پرسش‌ها](./14-faq.md) · [الهامات 📘](./16-inspirations.md) · فصل ۱۶ از ۱۷ (جدید) · Arena v1.0.0 — صادق، دقیق، حرفه‌ای
+[⬅️ پرسش‌ها](./14-faq.md) · [الهامات 📘](./16-inspirations.md) · فصل ۱۶ از ۱۷ (جدید) · Arena v1.2.0 — صادق، دقیق، حرفه‌ای

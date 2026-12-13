@@ -86,4 +86,4 @@ Current placeholders: `home.png`, `profiles.png`, `aether.png`, `shroudly.png`, 
 
 Stuck anywhere? Open a **GitHub Issue** — this guide gets better with you! Every FAQ here came from real user questions.
 
-<p align="center" style="font-size:18px;">Made with 💙 for tough networks — <bdi dir="ltr">Arena v1.0.0</bdi></p>
+<p align="center" style="font-size:18px;">Made with 💙 for tough networks — <bdi dir="ltr">Arena v1.2.0</bdi></p>

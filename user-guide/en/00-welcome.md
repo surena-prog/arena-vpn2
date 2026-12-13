@@ -13,7 +13,7 @@
 <div style="background:linear-gradient(135deg,#EFF6FF 0%,#DBEAFE 50%,#E0F2FE 100%); border:1px solid #C7D2FE; border-radius:14px; padding:14px 18px; text-align:center; font-size:13px; color:#4338CA;">
 
 Every network loves its own trick — Arena remembers, you just connect ✨<br/>
-<span style="font-size:11px; color:#64748B;">v2.4.0 · Android 10–15 · Four engines in one app</span>
+<span style="font-size:11px; color:#64748B;">v2.5.0 · Android 10–15 · Four engines in one app</span>
 
 </div>
 
@@ -144,6 +144,6 @@ Each arrow is a chapter — go left to right, you won't get lost.
 
 <div style="text-align:center; font-size:11px; color:#94A3B8; border-top:1px solid #E2E8F0; padding-top:12px; margin-top:16px;">
 
-Arena v1.0.0 · Open-source on GitHub · User guide — separate from docs/ for developers
+Arena v1.2.0 · Open-source on GitHub · User guide — separate from docs/ for developers
 
 </div>

@@ -52,7 +52,7 @@ flowchart LR
 
 | Source | What it was | Link |
 |:---|:---|:---|
-| **patterniha/Aether v2.4.0** | Main Rust engine with BoringSSL 5.3.0 — 8 protocols (MASQUE H3/H2, WARP/Gool, Tor/Arti, Psiphon) | github.com/patterniha/Aether |
+| **patterniha/Aether v2.5.0** | Main Rust engine with BoringSSL 5.3.0 — 8 protocols (MASQUE H3/H2, WARP/Gool, Tor/Arti, Psiphon) | github.com/patterniha/Aether |
 | Apple Private Relay (MASQUE RFC 9298/9484) | MASQUE-over-QUIC/HTTP/3 tunnel — Apple's privacy relay | datatracker.ietf.org/doc/rfc9298 |
 | Cloudflare WARP (1.1.1.1) | WireGuard egress via clean CF IP — best for sanctioned streaming | one.one.one.one |
 | Tor Project + Arti | Multi-hop anonymity — for journalists & activists | torproject.org |
@@ -245,6 +245,6 @@ flowchart LR
 
 <div style="text-align:center; font-size:11px; color:#94A3B8; border-top:1px solid #E2E8F0; padding-top:10px;">
 
-[← FAQ](./14-faq.md) · [Inspirations 📘](./16-inspirations.md) · Chapter 16 of 17 (new) · Arena v1.0.0 — honest, precise, professional
+[← FAQ](./14-faq.md) · [Inspirations 📘](./16-inspirations.md) · Chapter 16 of 17 (new) · Arena v1.2.0 — honest, precise, professional
 
 </div>
