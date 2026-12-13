@@ -585,7 +585,7 @@ async fn psiphon_client(mut client: TcpStream, to: SocketAddr) -> Result<()> {
         Ok(Some(remote))
     }).await.map_err(|_| AetherError::Other("psiphon socks handshake timed out".into()))??;
     if let Some(remote) = setup {
-        relay_uncounted(client, remote, half_close_linger()).await;
+        relay_direct(client, remote, half_close_linger()).await;
     }
     Ok(())
 }
