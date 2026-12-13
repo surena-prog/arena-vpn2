@@ -36,23 +36,26 @@ object ServiceNotificationManager {
 
     fun createChannel(context: Context) {
         if (channelReady) return
-        synchronized(this) {
-            if (channelReady) return
-            createChannelLocked(context)
-        }
-    }
-
-    private fun createChannelLocked(context: Context) {
+        // Everything that can block runs BEFORE the channel monitor. loadStore takes
+        // the store's cross-process monitor, which connect-path writers hold for
+        // seconds while they wait on the strict cross-process file lock (the other
+        // process, `:vpn`, contends during connect — see withCrossProcessLock). The
+        // previous order — monitor -> loadStore — let the daemon channel-init thread
+        // (ArenaApplication) or promoteToForeground pin the notification monitor for
+        // that whole window while the main thread was inside handleCreateService
+        // creating the service, and the main thread ANR'd before any tun could come
+        // up (netreg FAIL seq=5, no tun in 90s). Lock order is now: store monitor
+        // (released) -> notification monitor -> binder call only.
+        val isFa = runCatching {
+            com.arena.vpn.data.ArenaRepository
+                .loadStore(context).settings.language == AppLanguage.PERSIAN
+        }.getOrDefault(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // null manager = transient system failure: do NOT memoize, retry next call.
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             // Localized + engine-agnostic: the channel name is user-visible in
             // system settings, and the tunnel may run Aether/Shroudly/Geph/Vless —
             // never promise one engine in system copy (UI↔backend consistency).
-            val isFa = runCatching {
-                com.arena.vpn.data.ArenaRepository
-                    .loadStore(context).settings.language == AppLanguage.PERSIAN
-            }.getOrDefault(false)
             val channel = NotificationChannel(
                 CHANNEL_VPN_STATUS,
                 if (isFa) "وضعیت تونل Arena" else "Arena Tunnel Status",
@@ -65,9 +68,14 @@ object ServiceNotificationManager {
                 }
                 setShowBadge(false)
             }
-            nm.createNotificationChannel(channel)
+            synchronized(this) {
+                if (channelReady) return
+                nm.createNotificationChannel(channel)
+                channelReady = true
+            }
+        } else {
+            channelReady = true
         }
-        channelReady = true
     }
 
     fun promoteToForeground(

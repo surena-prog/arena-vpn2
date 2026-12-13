@@ -9,7 +9,7 @@
 | **JDK** | `17` (Temurin) | Required by Android Gradle Plugin `8.7.3` and Kotlin `2.0.21`. |
 | **Android NDK** | `r26d` (`26.3.11579264`) | Compiles BoringSSL (`cmake` + `ninja`), `hev-socks5-tunnel` (`ndk-build`), and Rust `cargo-ndk`. |
 | **Rust & `boring` Lock** | `stable` + `boring = "=5.3.0"` | Must stay pinned to `=5.3.0` (`boring`, `boring-sys`, `tokio-boring`) because `core/aether/src/tls.rs` binds `SSL_CTX_set_grease_sigalgs_enabled`. |
-| **Go** | `1.22.x` | Required by `CluvexStudio/psiphon-tunnel-core` (`shirokhorshid`) `//go:linkname` directives. |
+| **Go** | `1.26.x` | Required by `CluvexStudio/psiphon-tunnel-core` (`shirokhorshid`, pinned `83aa73b9`): its `go.mod` declares `go 1.26.0` / `toolchain go1.26.3`. The historical Go 1.22 pin for `//go:linkname` shims no longer applies — the pinned tree does not use `linkname`. |
 
 ---
 
@@ -77,7 +77,7 @@ To keep iteration fast (~1.5–2 minutes per APK build) and avoid GitHub's 500 M
 | `dlopen failed: cannot locate symbol "SSL_CTX_set_grease_sigalgs_enabled"` | `boring` / `boring-sys` drifted to `>= 5.4.0` where BoringSSL dropped `SSL_CTX_set_grease_sigalgs_enabled`. | Keep `boring = "=5.3.0"`, `boring-sys = "=5.3.0"`, and `tokio-boring = "=5.3.0"` pinned across `core/aether`, `core/quiche`, and `rust/arena-jni`; `scripts/build-native.sh` enforces zero `UND` `SSL_*` symbols via `readelf -Ws`. |
 | `Arena native engine libraries are missing or empty!` in Gradle | `assembleRelease`/`assembleDebug` ran with an empty `app/src/main/jniLibs/`. | Run `./scripts/fetch-native.sh` (fast prebuilt) or `./scripts/build-native.sh` before assembling APKs. |
 | `dlopen failed: library "libc++_shared.so" not found` | BoringSSL (`boring-sys`) linked C++ runtime dynamically. | Keep `BORING_BSSL_RUST_CPPLIB_<target>=static:-bundle=c++` in `scripts/build-native.sh`. |
-| `psiphon-build.sh` fails with `linkname must refer to declared function` | Go 1.23+ restricted `//go:linkname` in `psiphon-tunnel-core`. | Always compile `psiphon-build.sh` with Go `1.22.x`. |
+| `psiphon-build.sh` fails with `go: go.mod requires go >= 1.26.0` | The pinned psiphon commit (`83aa73b9`) declares `go 1.26.0` in its `go.mod`; older toolchains refuse before compiling anything. | Install Go `1.26.x` (`go-version: "1.26"` in `native-core.yml` and `android-apk.yml`). The older `linkname must refer to declared function` failure (Go 1.23+ vs legacy `//go:linkname` shims) is historical: the pinned tree no longer uses `linkname`. |
 | `fdsan: attempted to close file descriptor ... owned by ParcelFileDescriptor` | Native code closed TUN FD or `tunPfd.close()` ran before `TProxyStopService()`. | Always stop `TProxyStopService()` before closing `tunPfd`. |
 | R8 `SerializationException: Serializer for class ... is not found` or enum crash in Release APK | Kotlin 2.0 + `kotlinx-serialization` 1.7 under `isMinifyEnabled = true` (R8 Full Mode) strips synthetic constructors, `$childSerializers`, or enum `values()`. | Keep full `@kotlinx.serialization.Serializable` class/member/enum rules and `Signature, RuntimeVisibleAnnotations` in `app/proguard-rules.pro`. |
 | Native `SIGSEGV` (`SEGV_ACCERR`) inside BoringSSL / Conscrypt X.509 handshake on `arm64-v8a` | Custom Java `Thread(..., stackSize = 262_144L)` leaves `<165 KB` after Android ART shadow/guard pages. | Always pass `stackSize = 0L` (OS default ~1 MB virtual stack; Linux only faults touched 4 KB physical pages) for TLS/network worker threads. |
