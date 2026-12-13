@@ -180,9 +180,12 @@ internal object VlessDesyncAutoMemory {
         fun load(scopeKey: String, nowMs: Long): Int?
     }
 
+    /**
+     * One abstract method so this stays a valid Kotlin fun interface (SAM-constructible from the
+     * service and from tests): [preset] is the winner to persist, or null to forget the scope.
+     */
     fun interface DiskWriter {
-        fun save(scopeKey: String, preset: Int, nowMs: Long)
-        fun forget(scopeKey: String, nowMs: Long)
+        fun write(scopeKey: String, preset: Int?, nowMs: Long)
     }
 
     @Volatile
@@ -285,8 +288,8 @@ internal object VlessDesyncAutoMemory {
         // and a winner demoted after repeated failures must be forgotten on disk too — otherwise
         // the next cold start would read the bad winner straight back.
         when {
-            after != null && after != before -> runCatching { writer.save(diskKey, after, nowMs) }
-            after == null && before != null -> runCatching { writer.forget(diskKey, nowMs) }
+            after != null && after != before -> runCatching { writer.write(diskKey, after, nowMs) }
+            after == null && before != null -> runCatching { writer.write(diskKey, null, nowMs) }
         }
     }
 

@@ -354,13 +354,8 @@ class VlessEmbeddedDesyncTest {
         val forgotten = mutableListOf<String>()
         VlessDesyncAutoMemory.installDisk(
             VlessDesyncAutoMemory.DiskLoader { _, _ -> null },
-            object : VlessDesyncAutoMemory.DiskWriter {
-                override fun save(scopeKey: String, preset: Int, nowMs: Long) {
-                    saved += scopeKey to preset
-                }
-                override fun forget(scopeKey: String, nowMs: Long) {
-                    forgotten += scopeKey
-                }
+            VlessDesyncAutoMemory.DiskWriter { scopeKey, preset, _ ->
+                if (preset == null) forgotten += scopeKey else saved += scopeKey to preset
             }
         )
         val key = "net:isp-1|front.example.com"
@@ -448,7 +443,9 @@ class VlessEmbeddedDesyncTest {
         val saved = mutableListOf<Pair<String, Int>>()
         VlessDesyncAutoMemory.installDisk(
             VlessDesyncAutoMemory.DiskLoader { _, _ -> null },
-            VlessDesyncAutoMemory.DiskWriter { key, preset, _ -> saved += key to preset }
+            VlessDesyncAutoMemory.DiskWriter { key, preset, _ ->
+                preset?.let { saved += key to it }
+            }
         )
         val key = "net:isp-1|front.example.com"
         VlessDesyncAutoMemory.finishTrial(

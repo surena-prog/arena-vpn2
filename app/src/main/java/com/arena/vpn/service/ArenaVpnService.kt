@@ -411,12 +411,11 @@ class ArenaVpnService : VpnService() {
                 loader = com.arena.vpn.vless.VlessDesyncAutoMemory.DiskLoader { scopeKey, nowMs ->
                     runCatching { NetworkCacheStore.enginePresetFor(dir, scopeKey, nowMs) }.getOrNull()
                 },
-                writer = object : com.arena.vpn.vless.VlessDesyncAutoMemory.DiskWriter {
-                    override fun save(scopeKey: String, preset: Int, nowMs: Long) {
-                        runCatching { NetworkCacheStore.recordEnginePreset(dir, scopeKey, preset, nowMs) }
-                    }
-                    override fun forget(scopeKey: String, nowMs: Long) {
+                writer = com.arena.vpn.vless.VlessDesyncAutoMemory.DiskWriter { scopeKey, preset, nowMs ->
+                    if (preset == null) {
                         runCatching { NetworkCacheStore.forgetEnginePreset(dir, scopeKey, nowMs) }
+                    } else {
+                        runCatching { NetworkCacheStore.recordEnginePreset(dir, scopeKey, preset, nowMs) }
                     }
                 }
             )
