@@ -66,7 +66,7 @@ Use this playbook when adding a setting that applies to **the Android device as 
    - Diff `core/aether/src/ffi.rs` and `core/aether/src/cli.rs` against `rust/arena-jni/src/lib.rs` and `AetherCommandBuilder.kt` to ensure all FFI symbols and CLI flags remain aligned.
 2. **Updating `hev-socks5-tunnel`, `lyrebird`, or `psiphon-tunnel-core`**:
    - Update commit pins in `scripts/setup-deps.sh`, `core/pt-build.sh`, or `core/psiphon-build.sh`.
-   - Note that `CluvexStudio/psiphon-tunnel-core` (`shirokhorshid` branch) uses Go `//go:linkname` internals that require **Go 1.22** (`go-version: "1.22"` in `.github/workflows/android-build.yml`). Do not bump Go to 1.23+ without verifying `psiphon-build.sh` across all three architectures (`arm64`, `arm`, `amd64`).
+   - Note that `CluvexStudio/psiphon-tunnel-core` (`shirokhorshid` branch, pinned `83aa73b9`) requires **Go 1.26** (`go.mod`: `go 1.26.0`; `go-version: "1.26"` in `.github/workflows/native-core.yml` and `.github/workflows/android-apk.yml`). The earlier Go 1.22 / `//go:linkname` constraint no longer applies — the pinned tree does not use `linkname`. Re-verify `psiphon-build.sh` across all three architectures (`arm64`, `arm`, `amd64`) whenever the psiphon pin or the Go minor version moves.
 
 ---
 
