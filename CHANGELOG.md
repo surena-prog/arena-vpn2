@@ -9,6 +9,18 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 
 ### Fixed
 
+- **Connect-path ANR under notification/channel lock (netreg seq=5/9)**
+  — `ServiceNotificationManager.createChannel` held its channel monitor
+  while calling `ArenaRepository.loadStore`, which acquires the store's
+  cross-process monitor that connect-path writers keep for seconds (strict
+  cross-process file lock, contended between the main process and `:vpn`).
+  Service creation piled up behind that window and the main thread ANR'd
+  before any tun could come up. The localized channel name and the
+  `NotificationManager` are now resolved *before* the monitor; only the
+  idempotent `createNotificationChannel` call + memoize run inside it.
+  Verified in CI: `promoteToForeground done` now logs immediately and the
+  netreg ANR-frame capture went from a blocked main thread to `anr=[]`.
+
 - **Native bootstrap Go toolchain (CI)** — `libpsiphon.so` builds failed
   with `go.mod requires go >= 1.26.0` against the pinned Go 1.22;
   `native-core.yml` and the `android-apk.yml` first-run bootstrap now
