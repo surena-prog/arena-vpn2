@@ -592,6 +592,17 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   astart="$(grep -E 'core start failed|connect failed|aether core exited' \
     "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 4 | tr '\n' ';' | head -c 700 || true)"
   crashhead="${crashhead}${crashhead:+ | }astart=[${astart}]"
+  # Network identity at failure time (2026-12-14): both red runs on main
+  # reported strategy=EMERGENCY_OVERLAY with every probe false while the
+  # resolver had fallen back to "Unknown Link" — i.e. Android itself saw no
+  # validated physical network. Without these two fields the record cannot
+  # tell "app/tunnel bug" apart from "the device was offline".
+  netid="$(adb logcat -d 2>/dev/null | grep -F 'net identity' | tail -n 3 \
+    | sed 's/.*net identity //' | tr '\n' ',' | cut -c1-160 || true)"
+  netstate="$(adb shell dumpsys connectivity 2>/dev/null \
+    | grep -E 'Active default network|VALIDATED' | tail -n 3 \
+    | tr '\n' ';' | cut -c1-300 || true)"
+  crashhead="${crashhead}${crashhead:+ | }netid=[${netid}] netstate=[${netstate}]"
   # Canary: prove this block was reached at all (317e314 stored vpn-connect
   # with line=1 — i.e. ANN_SEQ=1 — as if the diag records never ran).
   ANN_SEQ=$((ANN_SEQ + 1))
