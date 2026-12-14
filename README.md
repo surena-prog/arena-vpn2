@@ -10,23 +10,32 @@
 <p>
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn2?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn2?include_prereleases=false&label=آخرین%20نسخه&style=for-the-badge&color=22C55E" alt="Latest verified release"/></a>
-  <a href="#-چرا-قابل-اعتماد-است"><img src="https://img.shields.io/badge/Open%20Source%20%2F%20متن%E2%80%8Cباز-Yes-22C55E?style=for-the-badge" alt="Open Source / متن‌باز"/></a>
-  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/No%20Server--Side%20Logs%20%2F%20بدون%20لاگ%20سروری-Yes-0F172A?style=for-the-badge" alt="No server-side logs / بدون لاگ سروری"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only%20%2B%20MIT-22C55E?style=for-the-badge" alt="License"/></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/No%20Server--Side%20Logs%20%2F%20بدون%20لاگ%20سروری-Yes-0F172A?style=for-the-badge" alt="No server-side logs"/></a>
 </p>
 
 <p>
   <a href="user-guide/fa/README.md">🇮🇷 فارسی — ۱۵ دقیقه تا وصل</a> &nbsp;·&nbsp;
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest">⬇️ دانلود آخرین نسخه</a> &nbsp;·&nbsp;
   <a href="#english">🇬🇧 English</a> &nbsp;·&nbsp;
+  <a href="docs/README.md">📖 مستندات مهندسی</a>
 </p>
 
 > [!IMPORTANT]
 > 🔒 **حریم خصوصی:** همهٔ داده فقط روی گوشی شما می‌ماند — هیچ کپی در جای دیگر ذخیره نمی‌شود. Arena فقط یک اپلیکیشن است، نه سرویس سروری.
 
+<p>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/android-apk.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/android-apk.yml/badge.svg" alt="APK build"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/network-regression.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/network-regression.yml/badge.svg" alt="Network regression"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/quick-check.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/quick-check.yml/badge.svg" alt="Unit tests & lint"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/contract-checks.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/contract-checks.yml/badge.svg" alt="Cross-layer contracts"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/audit-lab.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/audit-lab.yml/badge.svg" alt="Audit lab"/></a>
+</p>
+
 <img src="https://img.shields.io/github/downloads/surena-prog/arena-vpn2/total?label=نصب‌ها&style=flat-square&color=6366f1" alt="نصب‌ها"/>
-<img src="https://img.shields.io/github/stars/surena-prog/arena-vpn2?label=ستاره&style=flat-square" alt="ستاره"/>
-<img src="https://img.shields.io/badge/Android-10→15-22C55E?style=flat-square" alt="Android"/>
-<img src="https://img.shields.io/badge/App%20Size%20%2F%20اندازه%20برنامه-~35MB-0EA5E9?style=flat-square" alt="App size / اندازه برنامه"/>
+<img src="https://img.shields.io/github/stars/surena-prog/arena-vpn2?label=ستاره&style=flat-square&color=6366f1" alt="ستاره"/>
+<img src="https://img.shields.io/badge/Android-10%E2%86%9215-22C55E?style=flat-square" alt="Android 10 to 15"/>
+<img src="https://img.shields.io/badge/App%20Size%20%2F%20%D8%A7%D9%86%D8%AF%D8%A7%D8%B2%D9%87%20%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D9%87-~35MB-0EA5E9?style=flat-square" alt="App size ~35MB"/>
 
 </div>
 
@@ -139,15 +148,18 @@ flowchart LR
 
 ## 🔬 چرا قابل اعتماد است؟
 
-|  | توضیح |
-|:---:|---|
-| ۱۳/۱۳ | `verify-contracts.py` — هر مرز JNI/CLI/env قبل مرج چک می‌شود. شکست = CI قرمز |
-| ✅ | صدها چک C11 تحت `ASan+UBSan+TSan+fanalyzer` — صفر خطا |
-| ۱۳۶/۶۶ | Kotlin main/test — هر فایل `.kt` در inventory ثبت‌شده، یتیم نمی‌ماند |
-| ۶ باینری | `libarena_jni + libshroudlycore + libgeph5 + libhev + lyrebird + psiphon` — SBOM پین، قابل بازتولید |
-| ✍️ ساین | هر APK قبل از انتشار با `apksigner verify` روی **همان کلید ریلیز** چک می‌شود — ساین debug هرگز منتشر نمی‌شود |
+هر تغییر پیش از مرج از **سه لایهٔ دروازه** رد می‌شود — ادعای «سبز بودن» با لینک اثبات می‌شود، نه با حرف:
 
-> ادعا کافی نیست — **اثبات** مهم است. بیلد را خودت بساز: `./scripts/fetch-native.sh && ./gradlew assembleRelease` (بدون Rust، 90 ثانیه)
+| دروازه | چه می‌سنجد |
+|:---:|---|
+| **۹ گِیت پرفلایت** | تست‌های C11 زیر `ASan+UBSan+fanalyzer`، پل JNI، قراردادهای مرزی `JNI/CLI/env/i18n` (۱۳/۱۳)، سینتکس/ایمپورت/لایه‌بندی Kotlin، inventory فایل‌ها (`۱۳۶ main + ۶۶ test`)، بهداشت امضای ریلیز |
+| **🔬 Audit Lab (۱۲ گیت)** | همهٔ `run:` بلاک‌های ورک‌فلو با shellcheck، پارس YAML همهٔ ورک‌فلوها، پوشش `paths` تریگرها، یکسانی نسخه بین `CHANGELOG ↔ gradle ↔ CI`، وجود تک‌تک اسکریپت‌های ارجاع‌شده، **تک‌منبع بودن هش منابع نیتیو**، لینک‌های مستندات |
+| **🧪 قراردادها + تست‌ها** | `verify-contracts.py` مرزهای چهارزبانه را قبل مرج می‌شکند = CI قرمز؛ صدها تست JVM و lint در `<90s` |
+| **📱 امولاتور واقعی** | **Network Regression** (~۳۵ دقیقه: اتصال، کِشل، قطع، reconnect — هیچ‌وقت نباید اتصال را به‌کلی بکشد) + **Smoke** روی امولاتور API 35 با شتاب سخت‌افزاری |
+| **🧬 تازگی نیتیو** | کش `arena-native-cache` با هش منابع `rust/geph5/shroudly` دروازه می‌شود — اگر کش از نسخهٔ قبل باشد، ورک‌فلو همان لحظه از منبع می‌سازد، نه اینکه کهنه را تست کند |
+| **✍️ امضا** | هر APK قبل از انتشار با `apksigner verify` روی **همان کلید ریلیز** چک می‌شود — ساین debug هرگز منتشر نمی‌شود |
+
+> ادعا کافی نیست — **اثبات** مهم است. بیلد را خودت بساز: `./scripts/fetch-native.sh && ./gradlew assembleRelease` (بدون Rust، ۹۰ ثانیه) — یا کل دروازه‌ها را محلی اجرا کن: `bash scripts/audit-lab.sh`
 
 <details>
 <summary>🏗️ معماری یک نگاه — dual-process، بدون لوپ</summary>
@@ -192,6 +204,8 @@ flowchart TB
 
 **Build:** `./scripts/fetch-native.sh && ./gradlew assembleRelease` — verify: `python3 scripts/verify-contracts.py --verbose`
 
+**Quality gates:** every change passes 9 preflight gates + the 12-gate audit lab (workflow shell lint, YAML parse, trigger-path coverage, version consistency, single-source native hash recipes), cross-layer contracts, JVM tests & lint, and — on a real API-35 emulator — the ~35-minute network regression plus the smoke suite. Native prebuilts are freshness-gated against the source tree (`scripts/native-src-hash.py`), so CI can never test yesterday's `.so` against today's JNI.
+
 Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README.md](user-guide/en/README.md) · Inspirations (honest): [16-inspirations.md](user-guide/en/16-inspirations.md)
 
 ---
@@ -203,7 +217,7 @@ Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README
 
 **اطلاعاتم کجا می‌رود؟** پروفایل‌ها و گزارش‌های تشخیصی روی دستگاه می‌مانند؛ خروج دست خود کاربر است (WARP/VLESS/Geph) و سرور مرکزی برای جمع‌آوری لاگ نداریم. / **Where does my data go?** Profiles and diagnostics stay on-device; there is no central server collecting logs. [حریم خصوصی / Privacy](PRIVACY.md).
 
-**فرق با V2Ray چیست؟ / How is it different from V2Ray?** V2Ray یک موتور با Go است؛ Arena چهار موتور دارد. حجم APK به معماری و build بستگی دارد؛ برای اندازهٔ دقیق، فایل Release را بررسی کن. / Arena provides four engines; APK size depends on the ABI and build, so check the release asset for its exact size. [مقایسه](user-guide/fa/16-inspirations.md)
+**فرق با V2Ray چیست؟ / How is it different from V2Ray?** V2Ray یک موتور با Go است؛ Arena چهار موتور دارد. حجم APK به معماری و build بستگی دارد؛ برای اندازهٔ دقیق، فایل Release را بررسی کن. / Arena provides four engines; APK size depends on the ABI and build, so check the release asset for its exact size. [مقایسه](user-guide/fa/16-inspirations.md).
 
 **کدام نسخه را نصب کنم؟ / Which build should I install?** فقط **Latest** را بگیر: لینک «دانلود آخرین نسخه» در بالای همین صفحه. نسخه‌های `Pinned`/`Pre-release` بیلد خودکار شبانه‌اند و برای کاربر عادی لازم نیستند. / Grab the **Latest** release only — the download link at the top of this page.
 
@@ -220,4 +234,3 @@ Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README
 </div>
 
 <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=100&section=footer&text=&fontSize=0" alt="footer"/>
-

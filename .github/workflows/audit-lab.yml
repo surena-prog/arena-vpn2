@@ -1,0 +1,43 @@
+name: "🔬 Audit Lab (static gates + consistency + docs)"
+
+# The laboratory: every gate that can run without an emulator or a device, in one
+# workflow. Complements — never replaces — the build/test workflows (android-apk,
+# quick-check, contracts, shroudly, native-core, rust-core) and the emulator gates
+# (network-regression, smoke). See scripts/audit-lab.sh for the gate list.
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  workflow_dispatch:
+
+concurrency:
+  group: audit-lab-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  audit-lab:
+    name: Static gates, consistency, docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Kotlin syntax gate (tree-sitter) needs the node parser package; ubuntu
+      # runners ship node, so this is a ~5s install instead of a full toolchain.
+      - name: Install tree-sitter parser for the Kotlin syntax gate
+        run: npm install --no-save web-tree-sitter @tree-sitter-grammars/tree-sitter-kotlin
+
+      - name: Install PyYAML for workflow parsing
+        run: python3 -m pip install --quiet pyyaml
+
+      - name: Run the audit lab
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/audit-lab.sh

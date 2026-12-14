@@ -18,7 +18,7 @@ extract. `verify` re-checks those bytes after extraction.
 Usage:
   native-manifest.py write --out FILE [--existing FILE] --stamp S --scope S
                            --abis arm64-v8a,armeabi-v7a --tarballs DIR
-                           [--rust-hash H] [--geph5-hash H] [--source S]
+                           [--rust-hash H] [--geph5-hash H] [--shroudly-hash H] [--source S]
                            [--commit C] [--run-id R] [--run-attempt A]
   native-manifest.py verify --manifest FILE --jni-dir DIR --abi ABI
       exit 0 = all recorded files match, 1 = mismatch, 2 = nothing recorded (old manifest)
@@ -109,6 +109,7 @@ def write_manifest(args):
             "boring_version": existing.get("boring_version", "5.3.0"),
             "rust_src_hash": args.rust_hash or existing.get("rust_src_hash", ""),
             "geph5_src_hash": args.geph5_hash or existing.get("geph5_src_hash", ""),
+            "shroudly_src_hash": args.shroudly_hash or existing.get("shroudly_src_hash", ""),
             "source": args.source or existing.get("source", "github-actions"),
             "so_sha256": so_sha256,
             "run_id": args.run_id or existing.get("run_id", ""),
@@ -127,13 +128,14 @@ def write_manifest(args):
         json.dump(manifest, handle, indent=2, sort_keys=True)
         handle.write("\n")
     print(
-        "[*] manifest written: stamp=%s scope=%s abis=%s rust_hash=%s geph5_hash=%s"
+        "[*] manifest written: stamp=%s scope=%s abis=%s rust_hash=%s geph5_hash=%s shroudly_hash=%s"
         % (
             manifest.get("stamp", ""),
             manifest.get("scope", ""),
             ",".join(abis),
             manifest.get("rust_src_hash", "") or "none",
             manifest.get("geph5_src_hash", "") or "none",
+            manifest.get("shroudly_src_hash", "") or "none",
         )
     )
     return 0
@@ -177,6 +179,7 @@ def main(argv):
     write.add_argument("--tarballs", required=True)
     write.add_argument("--rust-hash", default="")
     write.add_argument("--geph5-hash", default="")
+    write.add_argument("--shroudly-hash", default="")
     write.add_argument("--source", default="")
     write.add_argument("--commit", default="")
     write.add_argument("--run-id", default="")

@@ -10,6 +10,15 @@
 # because each `.so` was valid - just not the one the manifest described. On a mismatch this exits
 # with status 4 so the caller rebuilds from source instead of publishing the mixture.
 #
+# Freshness (opt-in, `ARENA_REQUIRE_FRESH=1`): integrity proves the cache is INTERNALLY
+# consistent; it does NOT prove the binaries match the CURRENT source tree. A rust-changing
+# push starts android-apk.yml (which refreshes the cache) and network-regression.yml (which
+# consumes it) at the same moment, so a consumer could silently test yesterday's natives
+# against today's JNI code. With the flag set, a mismatch against
+# `scripts/native-src-hash.py` (rust/geph5/shroudly) exits with status 5 and writes the stale
+# field names to `$GITHUB_OUTPUT.stale_fields` so the caller can rebuild exactly those
+# components from source.
+#
 # Usage:
 #   ./scripts/fetch-native.sh                 # Fetches arm64-v8a (default fast dev mode)
 #   ./scripts/fetch-native.sh --all           # Fetches arm64-v8a, armeabi-v7a, x86_64
@@ -295,6 +304,35 @@ if [ "${#MISSING_ABIS[@]}" -gt 0 ]; then
         echo "ERROR: Prebuilt native libraries not yet available for: ${STILL_MISSING[*]}" >&2
         exit 3
     fi
+fi
+
+# Opt-in freshness gate — see header ("Freshness"). Integrity (exit 4, BUG-2026-047) proved
+# the restored bytes match the manifest; here we prove the manifest matches THIS checkout.
+if [ "${ARENA_REQUIRE_FRESH:-0}" = "1" ]; then
+    MANIFEST="$OUT_ROOT/.native-manifest.json"
+    stale_joined=""
+    for field in rust geph5 shroudly; do
+        current="$(python3 "$ROOT_DIR/scripts/native-src-hash.py" --field "$field")"
+        cached=""
+        if [ -f "$MANIFEST" ]; then
+            cached="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' \
+                "$MANIFEST" "${field}_src_hash" 2>/dev/null || true)"
+        fi
+        if [ "$current" != "$cached" ]; then
+            echo "[!] stale $field natives: cache=${cached:-none} source=$current"
+            stale_joined="${stale_joined:+$stale_joined }$field"
+        fi
+    done
+    if [ -n "$stale_joined" ]; then
+        echo "ERROR: arena-native-cache does not match this checkout (stale: $stale_joined)." >&2
+        echo "       Rebuild those components from source — network-regression.yml does this" >&2
+        echo "       in its 'Rebuild stale natives' step; android-apk.yml refreshes the cache." >&2
+        if [ -n "${GITHUB_OUTPUT:-}" ]; then
+            echo "stale_fields=$stale_joined" >> "$GITHUB_OUTPUT"
+        fi
+        exit 5
+    fi
+    echo "[+] native cache freshness verified: rust/geph5/shroudly all match this checkout"
 fi
 
 printf '%s\n' "$STAMP_VALUE" > "$OUT_ROOT/.native-stamp"
