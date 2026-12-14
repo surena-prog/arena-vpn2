@@ -178,17 +178,21 @@ The same 4 reasons trigger the warning for **any** healthy sideloaded VPN — Mu
 
 </div>
 
-<div style="border:2px dashed #CBD5E1; border-radius:18px; padding:18px; text-align:center; background:linear-gradient(180deg,#FFFBEB 0%,#FEF3C7 100%); margin:14px 0;">
+<div align="center">
 
-<div style="font-size:26px; margin-bottom:6px;">📸 🛡️</div>
+![Play Protect warning](../images/play-protect-warning.svg)
 
-**Play Protect screens — warning & "Install anyway"**
-
-<div style="font-size:12px; color:#92400E; margin-top:6px;">
-
-`play-protect-warning.png` + `play-protect-allow.png` — Pixel 8 screenshots (1080×2400) — to be replaced with real captures
+<sub><bdi dir="ltr">play-protect-warning.svg</bdi> — Play Protect warning — tap «More details»</sub>
 
 </div>
+
+---
+
+<div align="center">
+
+![Play Protect](../images/play-protect-allow.svg)
+
+<sub><bdi dir="ltr">play-protect-allow.svg</bdi> — Play Protect — the «Install anyway» path</sub>
 
 </div>
 
@@ -241,29 +245,11 @@ Your report helps the next version not get flagged 🙏
 
 </div>
 
-<div style="border:2px dashed #CBD5E1; border-radius:20px; padding:22px; text-align:center; background:linear-gradient(180deg,#F8FAFC 0%,#F1F5F9 50%,#E2E8F0 100%); margin:16px 0; box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+<div align="center">
 
-<div style="display:inline-block; background:white; border:1px solid #E2E8F0; border-radius:16px; padding:8px 14px; font-size:12px; color:#64748B; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+![Install](../images/install-hero.svg)
 
-📱 Pixel 8 · 1080×2400 — preview
-
-</div>
-
-<div style="font-size:28px; margin:14px 0 8px 0;">📸</div>
-
-**Install & VPN permission — overview**
-
-<div style="font-size:12px; color:#64748B; margin-top:6px;">
-
-`install-hero.png` — From download to first VPN approval — three easy steps
-
-</div>
-
-<div style="margin-top:10px; font-size:11px; color:#94A3B8; background:#F8FAFC; display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid #E2E8F0;">
-
-install-hero.png · `images/install-hero.png`
-
-</div>
+<sub><bdi dir="ltr">install-hero.svg</bdi> — Install — download and sideload in three steps</sub>
 
 </div>
 

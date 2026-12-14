@@ -126,29 +126,11 @@ Only apps pointed to proxy go through — rest stays direct. Great for browser o
 
 </div>
 
-<div style="border:2px dashed #CBD5E1; border-radius:20px; padding:22px; text-align:center; background:linear-gradient(180deg,#F8FAFC 0%,#F1F5F9 50%,#E2E8F0 100%); margin:16px 0; box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+<div align="center">
 
-<div style="display:inline-block; background:white; border:1px solid #E2E8F0; border-radius:16px; padding:8px 14px; font-size:12px; color:#64748B; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+![First connect](../images/first-connect.svg)
 
-📱 Pixel 8 · 1080×2400 — preview
-
-</div>
-
-<div style="font-size:28px; margin:14px 0 8px 0;">📸</div>
-
-**Home — orbital button + glass pod + telemetry**
-
-<div style="font-size:12px; color:#64748B; margin-top:6px;">
-
-`first-connect.png` — From picking a profile to verifying Exit IP — all in one screen
-
-</div>
-
-<div style="margin-top:10px; font-size:11px; color:#94A3B8; background:#F8FAFC; display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid #E2E8F0;">
-
-first-connect.png · `images/first-connect.png`
-
-</div>
+<sub><bdi dir="ltr">first-connect.svg</bdi> — First connect — VPN permission and quick tips</sub>
 
 </div>
 

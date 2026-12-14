@@ -115,29 +115,11 @@ Ed25519 pin anti-MITM — bad signature = update rejected 🛡️
 
 </div>
 
-<div style="border:2px dashed #CBD5E1; border-radius:20px; padding:22px; text-align:center; background:linear-gradient(180deg,#F8FAFC 0%,#F1F5F9 50%,#E2E8F0 100%); margin:16px 0; box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+<div align="center">
 
-<div style="display:inline-block; background:white; border:1px solid #E2E8F0; border-radius:16px; padding:8px 14px; font-size:12px; color:#64748B; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+![Profiles](../images/profiles.svg)
 
-📱 Pixel 8 · 1080×2400 — preview
-
-</div>
-
-<div style="font-size:28px; margin:14px 0 8px 0;">📸</div>
-
-**Profiles list + Add button + Subscriptions**
-
-<div style="font-size:12px; color:#64748B; margin-top:6px;">
-
-`profiles.png` — Create, import & share — all here
-
-</div>
-
-<div style="margin-top:10px; font-size:11px; color:#94A3B8; background:#F8FAFC; display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid #E2E8F0;">
-
-profiles.png · `images/profiles.png`
-
-</div>
+<sub><bdi dir="ltr">profiles.svg</bdi> — Profiles — engine chips, health dots and subscriptions</sub>
 
 </div>
 

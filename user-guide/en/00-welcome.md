@@ -13,13 +13,21 @@
 <div style="background:linear-gradient(135deg,#EFF6FF 0%,#DBEAFE 50%,#E0F2FE 100%); border:1px solid #C7D2FE; border-radius:14px; padding:14px 18px; text-align:center; font-size:13px; color:#4338CA;">
 
 Every network loves its own trick — Arena remembers, you just connect ✨<br/>
-<span style="font-size:11px; color:#64748B;">v2.5.0 · Android 10–15 · Four engines in one app</span>
+<span style="font-size:11px; color:#64748B;">v1.2.1 · Android 10–15 · Four engines in one app</span>
 
 </div>
 
 <div style="text-align:center; margin:10px 0 14px 0;">
 
 <span style="background:#EFF6FF; border:1px solid #BFDBFE; padding:6px 14px; border-radius:20px; font-size:12px; color:#1E40AF;">⏱ 3 min</span> <span style="background:#F0FDF4; border:1px solid #86EFAC; padding:6px 14px; border-radius:20px; font-size:12px; color:#065F46;">Level: Everyone</span> <span style="background:#F5F3FF; border:1px solid #DDD6FE; padding:6px 14px; border-radius:20px; font-size:12px; color:#6D28D9;">📘 Start of guide</span>
+
+</div>
+
+<div align="center">
+
+![Home — status orb, engine chips and live telemetry](../images/home.svg)
+
+<sub><bdi dir="ltr">home.svg</bdi> — Home: status orb, engine chips and live telemetry</sub>
 
 </div>
 
@@ -144,6 +152,6 @@ Each arrow is a chapter — go left to right, you won't get lost.
 
 <div style="text-align:center; font-size:11px; color:#94A3B8; border-top:1px solid #E2E8F0; padding-top:12px; margin-top:16px;">
 
-Arena v1.2.0 · Open-source on GitHub · User guide — separate from docs/ for developers
+Arena v1.2.1 · Open-source on GitHub · User guide — separate from docs/ for developers
 
 </div>

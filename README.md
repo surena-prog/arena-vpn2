@@ -1,35 +1,31 @@
 <div align="center">
 
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=Arena%20VPN&fontSize=58&fontColor=ffffff&animation=fadeIn&desc=%D9%88%D9%82%D8%AA%DB%8C%20%D8%A7%DB%8C%D9%86%D8%AA%D8%B1%D9%86%D8%AA%20%D9%85%DB%8C%E2%80%8C%D8%A8%D8%B1%D8%AF%D8%8C%20%D8%A2%D8%B1%D9%86%D8%A7%20%D9%85%DB%8C%E2%80%8C%D9%85%D8%A7%D9%86%D8%AF&descAlignY=75&descSize=16" alt="Arena VPN — وقتی اینترنت می‌برد، آرنا می‌ماند"/>
+<img width="100%" src="user-guide/images/hero.svg" alt="Arena VPN — وقتی اینترنت می‌برد، Arena می‌ماند"/>
 
-<p style="font-size: 18px; color: #64748B; margin-top: -10px">
-  <strong>نه یک فیلترشکن دیگر. چهارتا.</strong> 🔵🟠🟢🟣<br/>
-  Aether <span style="color:#0EA5E9">×</span> Shroudly <span style="color:#F97316">×</span> Geph5 <span style="color:#22C55E">×</span> VLESS-WS — در یک APK، بدون روت، بدون Xray
-</p>
+<p><strong>نه یک فیلترشکن دیگر. چهارتا.</strong> 🔵🟠🟢🟣<br/>
+Aether <b>×</b> Shroudly <b>×</b> Geph5 <b>×</b> VLESS-WS — در یک APK، بدون روت، بدون Xray</p>
 
 <p>
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn2?display_name=release&label=دانلود&style=for-the-badge&color=0EA5E9" alt="دانلود"/></a>
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest"><img src="https://img.shields.io/github/v/release/surena-prog/arena-vpn2?include_prereleases=false&label=آخرین%20نسخه&style=for-the-badge&color=22C55E" alt="Latest verified release"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only%20%2B%20MIT-22C55E?style=for-the-badge" alt="License"/></a>
-  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/No%20Server--Side%20Logs%20%2F%20بدون%20لاگ%20سروری-Yes-0F172A?style=for-the-badge" alt="No server-side logs"/></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/No%20Server--Side%20Logs%20%2F%20%D8%A8%D8%AF%D9%88%D9%86%20%D9%84%D8%A7%DA%AF%20%D8%B3%D8%B1%D9%88%D8%B1%DB%8C-Yes-0F172A?style=for-the-badge" alt="No server-side logs"/></a>
 </p>
 
 <p>
-  <a href="user-guide/fa/README.md">🇮🇷 فارسی — ۱۵ دقیقه تا وصل</a> &nbsp;·&nbsp;
+  <a href="user-guide/fa/README.md">🇮🇷 راهنمای فارسی — ۱۵ دقیقه تا وصل</a> &nbsp;·&nbsp;
   <a href="https://github.com/surena-prog/arena-vpn2/releases/latest">⬇️ دانلود آخرین نسخه</a> &nbsp;·&nbsp;
   <a href="#english">🇬🇧 English</a> &nbsp;·&nbsp;
   <a href="docs/README.md">📖 مستندات مهندسی</a>
 </p>
 
-> [!IMPORTANT]
-> 🔒 **حریم خصوصی:** همهٔ داده فقط روی گوشی شما می‌ماند — هیچ کپی در جای دیگر ذخیره نمی‌شود. Arena فقط یک اپلیکیشن است، نه سرویس سروری.
-
 <p>
   <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/android-apk.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/android-apk.yml/badge.svg" alt="APK build"/></a>
-  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/network-regression.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/network-regression.yml/badge.svg" alt="Network regression"/></a>
   <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/quick-check.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/quick-check.yml/badge.svg" alt="Unit tests & lint"/></a>
   <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/contract-checks.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/contract-checks.yml/badge.svg" alt="Cross-layer contracts"/></a>
   <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/audit-lab.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/audit-lab.yml/badge.svg" alt="Audit lab"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/total-lab.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/total-lab.yml/badge.svg" alt="Total lab"/></a>
+  <a href="https://github.com/surena-prog/arena-vpn2/actions/workflows/network-regression.yml"><img src="https://github.com/surena-prog/arena-vpn2/actions/workflows/network-regression.yml/badge.svg" alt="Network regression"/></a>
 </p>
 
 <img src="https://img.shields.io/github/downloads/surena-prog/arena-vpn2/total?label=نصب‌ها&style=flat-square&color=6366f1" alt="نصب‌ها"/>
@@ -39,19 +35,20 @@
 
 </div>
 
+> [!IMPORTANT]
+> 🔒 **حریم خصوصی:** همهٔ داده فقط روی گوشی شما می‌ماند — هیچ کپی در جای دیگر ذخیره نمی‌شود. Arena فقط یک اپلیکیشن است، نه سرویس سروری. جزئیات: [PRIVACY.md](PRIVACY.md)
+
 ---
 
-### 😤 یک نصب، چهار راه فرار
+## 😤 یک نصب، چهار راهِ فرار
 
-فیلترشکن امروز `stall16k` می‌شود، فردا روی `10.10.34.*` جواب نمی‌دهد — **Arena برای همین ساخته شد:**
+فیلترشکنِ امروز `stall16k` می‌شود، فردا روی `10.10.34.*` جواب نمی‌دهد — **Arena برای همین ساخته شد:**
 
-- 🔵 **Aether** بسته شد؟ → 🟠 **Shroudly** از دیوار DPI می‌پرد
-- 🟠 آن هم بسته شد؟ → 🟢 **Geph** از تونل‌های مخفی عبور می‌کند
+- 🔵 **Aether** بسته شد؟ → 🟠 **Shroudly** از دیوارِ DPI می‌پرد
+- 🟠 آن هم بسته شد؟ → 🟢 **Geph5** از تونل‌های مخفی عبور می‌کند
 - 🌿 همه‌چیز آرام است؟ → 🟣 **VLESS** با IP تمیز پرواز می‌کند
 
 تو فقط دکمه را می‌زنی — **حافظهٔ هر شبکه** خودش یادش می‌ماند روی MCI چه جواب داد، روی ایرانسل چه.
-
-**[▶️ ببین چطور ۳۰ ثانیه‌ای وصل می‌شود](#-نصب-۳۰-ثانیه-ای)** &nbsp;|&nbsp; **[💡 از کجا الهام گرفتیم](user-guide/fa/16-inspirations.md)**
 
 ```mermaid
 flowchart LR
@@ -65,7 +62,22 @@ flowchart LR
     style G fill:#22C55E,stroke:#16A34A,color:#fff
 ```
 
-> *همه از یک تونل `198.18.0.1/24` می‌روند — بدون لوپ، بدون روت. نقشه کامل: [`user-guide/fa/10-global-network.md`](user-guide/fa/10-global-network.md)*
+> *همه از یک تونل `198.18.0.1/24` می‌روند — بدون لوپ، بدون روت. نقشهٔ کامل: [فصل ۱۰ — شبکهٔ جهانی](user-guide/fa/10-global-network.md)*
+
+---
+
+## 📱 نگاهِ نزدیک
+
+<div align="center">
+
+| خانه | موتورها | شبکهٔ جهانی |
+|:---:|:---:|:---:|
+| <img src="user-guide/images/home.svg" width="220" alt="صفحهٔ اصلی — اوربِ اتصال و آمارِ زنده"/> | <img src="user-guide/images/engines.svg" width="220" alt="چهار موتور در یک نگاه"/> | <img src="user-guide/images/global.svg" width="220" alt="نقشهٔ سلامتِ اینترنت"/> |
+| وضعیت، اوربِ اتصال، انتخابِ موتور | مقایسهٔ چهار موتور | نقشهٔ سلامت + AUTO_SENSE |
+
+*همهٔ ۱۵ تصویرِ رابط: [user-guide/images/README.md](user-guide/images/README.md) — تولیدشده و راستی‌آزمایی‌شده در CI*
+
+</div>
 
 ---
 
@@ -74,24 +86,24 @@ flowchart LR
 | | چه می‌کند | چرا مهم است |
 |:---:|---|---|
 | 🧠 | **حافظهٔ هر شبکه تا ۳۰ روز** — کدام ترفند روی MCI جواب داد، روی ایرانسل چه | برگشت به خانه = وصل شدن آنی (`0-RTT`) بدون تست اضافه |
-| 🔍 | **اسکنر IP تمیز** — صدها IP روی پورت‌های `443` تا `8443` موازی تست + فال‌بک Anycast هر ۶ ساعت | حدس لازم نیست — Arena اندازه می‌گیرد. اسکن فقط با اجازهٔ تو اجرا می‌شود |
-| 🧪 | **BlockCheck** — یوتیوب، دیسکورد و کلادفلر جداگانه زنده تست می‌شوند | مثل دکتر که قبل تجویز آزمایش می‌گیرد: روی **اپراتور خودت در همین لحظه** چه جواب می‌دهد |
-| 🛡️ | **بدون لاگ سروری** — سرور خروجی مرکزی نداریم؛ خروج دست خودت است (WARP/VLESS/Geph) | گزارش‌های تشخیصی روی دستگاه می‌مانند. جزئیات: [`docs/01-architecture-overview.md`](docs/01-architecture-overview.md) · [PRIVACY](PRIVACY.md) |
+| 🔍 | **اسکنرِ IP تمیز** — صدها IP روی پورت‌های `443` تا `8443` موازی تست + فال‌بکِ Anycast هر ۶ ساعت | حدس لازم نیست — Arena اندازه می‌گیرد. اسکن فقط با اجازهٔ تو اجرا می‌شود |
+| 🧪 | **BlockCheck** — یوتیوب، دیسکورد و کلادفلر جداگانه زنده تست می‌شوند | مثل دکتر که قبلِ تجویز آزمایش می‌گیرد: روی **اپراتورِ خودت در همین لحظه** چه جواب می‌دهد |
+| 🛡️ | **بدونِ لاگِ سروری** — سرورِ خروجیِ مرکزی نداریم؛ خروج دستِ خودت است (WARP/VLESS/Geph) | گزارش‌های تشخیصی روی دستگاه می‌مانند. جزئیات: [docs/01-architecture-overview.md](docs/01-architecture-overview.md) · [PRIVACY](PRIVACY.md) |
 
 <div align="center">
 
 | 🔵 Aether | 🟠 Shroudly | 🟢 Geph5 | 🟣 VLESS |
 |:---:|:---:|:---:|:---:|
-| روزمره + استریم — `MASQUE H3/H2` · WARP · Tor | وقتی TLS را زدند — `C11` · zapret2 · DoH 14 مسیره | وقتی همه چیز مرد — ۸ توپولوژی · MelPoW | سرورت + IP تمیز — Zero-Xray · Warm Pool |
+| روزمره + استریم — `MASQUE H3/H2` · WARP · Tor | وقتی TLS را زدند — `C11` · zapret2 · DoH 14 مسیره | وقتی همه‌چیز مرد — ۸ توپولوژی · MelPoW | سرورت + IP تمیز — Zero-Xray · Warm Pool |
 | **Rust + BoringSSL** | **C11 16KB** | **Rust rustls** | **Kotlin Zero-Go** |
 
-*جزئیات صادقانه هر موتور: [💡 فصل ۱۶ — از کجا آمدیم](user-guide/fa/16-inspirations.md)*
+*جزئیاتِ صادقانهٔ هر موتور: [💡 فصل ۱۶ — از کجا آمدیم](user-guide/fa/16-inspirations.md)*
 
 </div>
 
 ---
 
-## ⬇️ نصب ۳۰ ثانیه‌ای — بدون ترس
+## ⬇️ نصبِ ۳۰ ثانیه‌ای — بدون ترس
 
 <div align="center">
 
@@ -101,21 +113,24 @@ flowchart LR
 
 </div>
 
-> ℹ️ لینک بالا همیشه **جدیدترین نسخهٔ تأییدشده (Latest)** را می‌دهد. بیلدهای شبانه `Pre-release`/`Pinned` نام دارند و Latest نیستند — اگر می‌خواهی «آخرین واقعی» را برداری، همین لینک کافی است.
+> ℹ️ لینکِ بالا همیشه **جدیدترین نسخهٔ تأییدشده (Latest)** را می‌دهد. بیلدهای شبانه `Pre-release`/`Pinned` نام دارند و Latest نیستند.
 
 | قدم | | توضیح |
 |:---:|:---:|---|
 | **1** | `⬇️` | لینک بالا → ذخیره |
 | **2** | `⚠️` | مرورگر می‌گه «نصب ناشناس» → **تایید** (فقط همین یک بار) |
-| **3** | `🛡️` | سپر گوگل گیر داد؟ → [**راهنمای ۲۰ ثانیه‌ای**](user-guide/fa/01-install.md#-خطای-سپر-گوگل-را-کامل-بخوان-—-ترسناک-نیست) — ویروس نیست، چون از Play Store نیامده‌ای |
-| **4** | `🔐` | Arena → **Allow VPN** → دکمه مداری را بزن → `198.18.0.1` زنده! |
+| **3** | `🛡️` | سپرِ گوگل گیر داد؟ → [**راهنمای ۲۰ ثانیه‌ایِ سپرِ گوگل**](user-guide/fa/01-install.md) — ویروس نیست، چون از Play Store نیامده‌ای |
+| **4** | `🔐` | Arena → **Allow VPN** → دکمهٔ مداری را بزن → `198.18.0.1` زنده! |
 
-<details>
-<summary>📱 اسکرین‌شات‌ها</summary>
+<div align="center">
 
-اسکرین‌شات‌های رسمی (Pixel 8 · ۱۰۸۰×۲۴۰۰) در حال آماده‌سازی‌اند — قالب و چک‌لیست: [docs/images/README.md](docs/images/README.md)
+<img src="user-guide/images/install-hero.svg" width="200" alt="نصب در سه قدم"/> &nbsp;
+<img src="user-guide/images/play-protect-allow.svg" width="200" alt="عبور از سپرِ گوگل"/> &nbsp;
+<img src="user-guide/images/first-connect.svg" width="200" alt="اولین اتصال"/>
 
-</details>
+*مسیرِ نصب: دانلود → عبور از سپرِ گوگل → اولین اتصال*
+
+</div>
 
 ---
 
@@ -125,44 +140,44 @@ flowchart LR
 |---|:---:|:---:|:---:|:---:|
 | **چند موتور** | ✅ ۴ تا | ❌ ۱ | ❌ ۱ | ❌ ۱ |
 | **بدون روت DPI bypass** | ✅ C11 | ❌ | ❌ | ❌ |
-| **حافظه هر شبکه** | ✅ ۳۰ روز | ❌ | ❌ | ❌ |
-| **اسکنر IP تمیز** | ✅ ۶ پورت | دستی | دستی | ❌ |
+| **حافظهٔ هر شبکه** | ✅ ۳۰ روز | ❌ | ❌ | ❌ |
+| **اسکنرِ IP تمیز** | ✅ ۶ پورت | دستی | دستی | ❌ |
 | **حجم APK** | **~35MB** | ~40MB | **~70MB+** | ~50MB |
 | **Open Source / متن‌باز** | ✅ AGPL | ✅ | ✅ | ❌ |
 
-> ادعای خاصی نیست — Arena مجموعهٔ `zapret + Xray + Geph + WARP` را در یک APK بدون روت گرد آورده است. [مقایسه فنی کامل](user-guide/fa/16-inspirations.md#4-vless-ws---سبک-سریع-بدون-xray)
+> ادعای خاصی نیست — Arena مجموعهٔ `zapret + Xray + Geph + WARP` را در یک APK بدون روت گرد آورده است. [مقایسهٔ فنی کامل](user-guide/fa/16-inspirations.md)
 
 ---
 
 ## 🗺️ ۶۰ ثانیه تا اولین تونل
 
 1. **پروفایل:** `پروفایل‌ها → جدید` → `aether://` یا `vless://` را Paste کن (یا QR دوستت را اسکن)
-2. **وصل:** `خانه → دکمه ⭕` → پاد شیشه‌ای: وضعیت + تایمر ⏱ + IP خروج (بزن کپی)
+2. **وصل:** `خانه → دکمهٔ ⭕` → پادِ شیشه‌ای: وضعیت + تایمر ⏱ + IP خروج (بزن کپی)
 3. **چک:** `خانه → تست نشت` → `DNS ✓ IPv4 ✓ IPv6 ✓` → تبریک، تو آزادی
 
 نتوانستی؟ `Global → BlockCheck → Copy` + `Console → Copy` را در [Issue](https://github.com/surena-prog/arena-vpn2/issues/new) بگذار — با تگ `FT-SH-*` در ۲۴ ساعت تست می‌کنیم.
 
-**راهنمای کامل فارسی:** [📘 user-guide/fa/README.md](user-guide/fa/README.md) — ۱۷ فصل، هر فصل ۳-۸ دقیقه
+**راهنمای کاملِ فارسی:** [📘 user-guide/fa/README.md](user-guide/fa/README.md) — ۱۷ فصل، هر فصل ۳–۸ دقیقه
 
 ---
 
-## 🔬 چرا قابل اعتماد است؟
+## 🔬 چرا قابلِ اعتماد است؟
 
-هر تغییر پیش از مرج از **سه لایهٔ دروازه** رد می‌شود — ادعای «سبز بودن» با لینک اثبات می‌شود، نه با حرف:
+هر تغییر پیش از مرج از **سه لایهٔ دروازه** رد می‌شود — ادعای «سبز بودن» با لینکِ اثبات می‌شود، نه با حرف:
 
 | دروازه | چه می‌سنجد |
 |:---:|---|
-| **۹ گِیت پرفلایت** | تست‌های C11 زیر `ASan+UBSan+fanalyzer`، پل JNI، قراردادهای مرزی `JNI/CLI/env/i18n` (۱۳/۱۳)، سینتکس/ایمپورت/لایه‌بندی Kotlin، inventory فایل‌ها (`۱۳۶ main + ۶۶ test`)، بهداشت امضای ریلیز |
-| **🔬 Audit Lab (۱۲ گیت)** | همهٔ `run:` بلاک‌های ورک‌فلو با shellcheck، پارس YAML همهٔ ورک‌فلوها، پوشش `paths` تریگرها، یکسانی نسخه بین `CHANGELOG ↔ gradle ↔ CI`، وجود تک‌تک اسکریپت‌های ارجاع‌شده، **تک‌منبع بودن هش منابع نیتیو**، لینک‌های مستندات |
-| **🧪 قراردادها + تست‌ها** | `verify-contracts.py` مرزهای چهارزبانه را قبل مرج می‌شکند = CI قرمز؛ صدها تست JVM و lint در `<90s` |
-| **📱 امولاتور واقعی** | **Network Regression** (~۳۵ دقیقه: اتصال، کِشل، قطع، reconnect — هیچ‌وقت نباید اتصال را به‌کلی بکشد) + **Smoke** روی امولاتور API 35 با شتاب سخت‌افزاری |
-| **🧬 تازگی نیتیو** | کش `arena-native-cache` با هش منابع `rust/geph5/shroudly` دروازه می‌شود — اگر کش از نسخهٔ قبل باشد، ورک‌فلو همان لحظه از منبع می‌سازد، نه اینکه کهنه را تست کند |
-| **✍️ امضا** | هر APK قبل از انتشار با `apksigner verify` روی **همان کلید ریلیز** چک می‌شود — ساین debug هرگز منتشر نمی‌شود |
+| **۹ گِیتِ پرفلایت** | تست‌های C11 زیر `ASan+UBSan+fanalyzer`، پل JNI، قراردادهای مرزی `JNI/CLI/env/i18n` (۱۴/۱۴)، سینتکس/ایمپورت/لایه‌بندی Kotlin، inventory فایل‌ها (`۱۳۶ main + ۶۶ test`)، بهداشتِ امضای ریلیز |
+| **🔬 Audit Lab (۱۳ گیت)** | همهٔ `run:` بلاک‌های ورک‌فلو با shellcheck، پارس YAML ورک‌فلوها، پوشش `paths` تریگرها، یکسانیِ نسخه بین `CHANGELOG ↔ gradle ↔ CI`، وجود تک‌تک اسکریپت‌های ارجاع‌شده، **تک‌منبع بودنِ هشِ منابعِ نیتیو**، تصویرهای تولیدشده (`check-figures`)، سلامتِ سایتِ اسناد (`build-pages-site --check`) |
+| **🧪 قراردادها + تست‌ها** | `verify-contracts.py` مرزهای چهارزبانه را قبلِ مرج می‌شکند = CI قرمز؛ صدها تست JVM و lint در `<90s` |
+| **📱 امولاتورِ واقعی** | **Network Regression** (~۳۵ دقیقه: اتصال، کِشل، قطع، reconnect — هیچ‌وقت نباید اتصال را به‌کلی بکشد) + **Smoke** روی امولاتور API 35 |
+| **🧬 تازگیِ نیتیو** | کشِ `arena-native-cache` با هشِ منابعِ `rust/geph5/shroudly` دروازه می‌شود — کهنه هرگز تست نمی‌شود |
+| **✍️ امضا** | هر APK قبل از انتشار با `apksigner verify` روی **همان کلیدِ ریلیز** چک می‌شود |
 
-> ادعا کافی نیست — **اثبات** مهم است. بیلد را خودت بساز: `./scripts/fetch-native.sh && ./gradlew assembleRelease` (بدون Rust، ۹۰ ثانیه) — یا کل دروازه‌ها را محلی اجرا کن: `bash scripts/audit-lab.sh`
+> ادعا کافی نیست — **اثبات** مهم است. بیلد را خودت بساز: `./scripts/fetch-native.sh && ./gradlew assembleRelease` — یا کلِ دروازه‌ها را محلی اجرا کن: `bash scripts/audit-lab.sh`
 
 <details>
-<summary>🏗️ معماری یک نگاه — dual-process، بدون لوپ</summary>
+<summary>🏗️ معماری در یک نگاه — dual-process، بدون لوپ</summary>
 
 ```mermaid
 flowchart TB
@@ -181,7 +196,7 @@ flowchart TB
     SVC --> Aether & Shroudly & Geph & VLESS & Hev --> Internet{{🌐}}
 ```
 
-*Golden invariants: [docs/README.md](docs/README.md) — نقض کنی CI می‌زندت*
+*قواعدِ طلایی: [docs/README.md](docs/README.md) — نقض کنی CI می‌زندت*
 
 </details>
 
@@ -198,39 +213,39 @@ flowchart TB
 | **Geph5** | Total blackout | Rust · 8 topologies, MelPoW |
 | **VLESS-WS** | Your server + clean IP | Kotlin · Zero-Xray, on-demand scanner + 6h pool |
 
-> **Proven on Iranian networks** — per-network memory, BlockCheck 5 packs, clean-IP scanner (runs only when you ask), 0-RTT warm pool. No centralized server-side logs; diagnostics stay on-device. / لاگ سروری جمع‌آوری نمی‌شود.
+> **Proven on tough networks** — per-network memory, live BlockCheck, clean-IP scanner (runs only when you ask), 0-RTT warm pool. No centralized server-side logs; diagnostics stay on-device. / لاگ سروری جمع‌آوری نمی‌شود.
 
-**Install in 30s:** [Releases → Latest](https://github.com/surena-prog/arena-vpn2/releases/latest) → `Arena-arm64-v8a-release.apk` → Allow VPN → Hit orbital button → `198.18.0.1` alive.
+**Install in 30s:** [Releases → Latest](https://github.com/surena-prog/arena-vpn2/releases/latest) → `Arena-arm64-v8a-release.apk` → Allow VPN → Hit the orbital button → `198.18.0.1` alive.
 
 **Build:** `./scripts/fetch-native.sh && ./gradlew assembleRelease` — verify: `python3 scripts/verify-contracts.py --verbose`
 
-**Quality gates:** every change passes 9 preflight gates + the 12-gate audit lab (workflow shell lint, YAML parse, trigger-path coverage, version consistency, single-source native hash recipes), cross-layer contracts, JVM tests & lint, and — on a real API-35 emulator — the ~35-minute network regression plus the smoke suite. Native prebuilts are freshness-gated against the source tree (`scripts/native-src-hash.py`), so CI can never test yesterday's `.so` against today's JNI.
+**Quality gates:** every change passes 9 preflight gates + the 13-gate audit lab (workflow shell lint, YAML parse, trigger-path coverage, version consistency, single-source native hash recipes, generated figures, docs-site integrity), 14 cross-layer contract checks, JVM tests & lint, and — on a real API-35 emulator — the ~35-minute network regression plus the smoke suite. Native prebuilts are freshness-gated against the source tree (`scripts/native-src-hash.py`), so CI can never test yesterday's `.so` against today's JNI.
 
-Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README.md](user-guide/en/README.md) · Inspirations (honest): [16-inspirations.md](user-guide/en/16-inspirations.md)
+Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README.md](user-guide/en/README.md) · Inspirations (honest): [16-inspirations.md](user-guide/en/16-inspirations.md) · Figures: [user-guide/images/README.md](user-guide/images/README.md)
 
 ---
 
 <details>
-<summary><strong>FAQ — سوالات تکراری (برای گوگل و تو)</strong></summary>
+<summary><strong>FAQ — پرسش‌های پرتکرار</strong></summary>
 
 **آیا نیاز به روت دارد؟** نه — همه `mmap+vmsplice+splice` در userspace.
 
-**اطلاعاتم کجا می‌رود؟** پروفایل‌ها و گزارش‌های تشخیصی روی دستگاه می‌مانند؛ خروج دست خود کاربر است (WARP/VLESS/Geph) و سرور مرکزی برای جمع‌آوری لاگ نداریم. / **Where does my data go?** Profiles and diagnostics stay on-device; there is no central server collecting logs. [حریم خصوصی / Privacy](PRIVACY.md).
+**اطلاعاتم کجا می‌رود؟** پروفایل‌ها و گزارش‌های تشخیصی روی دستگاه می‌مانند؛ خروج دستِ خودِ کاربر است (WARP/VLESS/Geph) و سرورِ مرکزی برای جمع‌آوریِ لاگ نداریم. / **Where does my data go?** Profiles and diagnostics stay on-device; there is no central server collecting logs. [حریم خصوصی / Privacy](PRIVACY.md).
 
-**فرق با V2Ray چیست؟ / How is it different from V2Ray?** V2Ray یک موتور با Go است؛ Arena چهار موتور دارد. حجم APK به معماری و build بستگی دارد؛ برای اندازهٔ دقیق، فایل Release را بررسی کن. / Arena provides four engines; APK size depends on the ABI and build, so check the release asset for its exact size. [مقایسه](user-guide/fa/16-inspirations.md).
+**فرق با V2Ray چیست؟ / How is it different from V2Ray?** V2Ray یک موتور با Go است؛ Arena چهار موتور دارد. حجمِ APK به معماری و build بستگی دارد؛ برای اندازهٔ دقیق، فایلِ Release را بررسی کن. / Arena provides four engines; APK size depends on the ABI and build, so check the release asset for its exact size. [مقایسه](user-guide/fa/16-inspirations.md).
 
-**کدام نسخه را نصب کنم؟ / Which build should I install?** فقط **Latest** را بگیر: لینک «دانلود آخرین نسخه» در بالای همین صفحه. نسخه‌های `Pinned`/`Pre-release` بیلد خودکار شبانه‌اند و برای کاربر عادی لازم نیستند. / Grab the **Latest** release only — the download link at the top of this page.
+**کدام نسخه را نصب کنم؟ / Which build should I install?** فقط **Latest** را بگیر: لینکِ «دانلود آخرین نسخه» در بالای همین صفحه. نسخه‌های `Pinned`/`Pre-release` بیلدِ خودکارِ شبانه‌اند و برای کاربرِ عادی لازم نیستند. / Grab the **Latest** release only — the download link at the top of this page.
 
-**چطور باگ گزارش دهم؟** `System & Style → Console → Copy` + `Global → BlockCheck → Copy` + نام اپراتور در Issues.
+**چطور باگ گزارش دهم؟** `System & Style → Console → Copy` + `Global → BlockCheck → Copy` + نامِ اپراتور در [Issues](https://github.com/surena-prog/arena-vpn2/issues/new).
 
 </details>
+
+---
 
 <div align="center">
 
 **AGPL-3.0-only** + MIT `core/shroudly/` · ببین [LICENSE](LICENSE)
 
-*MVP ساخته شده با 💙 برای شبکه‌های سخت — [شروع کن →](user-guide/fa/README.md)*
+ساخته‌شده با 💙 برای شبکه‌های سخت — [شروع کن ←](user-guide/fa/README.md)
 
 </div>
-
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=100&section=footer&text=&fontSize=0" alt="footer"/>

@@ -45,7 +45,7 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r26d
 
 ## 4. Twelve-Workflow GitHub Actions Architecture (`.github/workflows/`)
 
-To keep iteration fast (~1.5–2 minutes per APK build) and avoid GitHub's 500 MB Actions Artifact storage quota, CI is split into **twelve workflows**: five build/test gates, two real-emulator gates, the audit lab, three auxiliary (native builder, SEO, Pages), and one experimental:
+To keep iteration fast (~1.5–2 minutes per APK build) and avoid GitHub's 500 MB Actions Artifact storage quota, CI is split into **thirteen workflows**: five build/test gates, two real-emulator gates, the audit lab, the Total Lab umbrella (every non-device suite in one verdict), three auxiliary (native builder, SEO, Pages), and one experimental:
 
 1. **`1 • Native Core Builder` (`.github/workflows/native-core.yml`)**:
    - Triggered **manually** (`workflow_dispatch`, choosing `arm64-only` ~12m or `all-abis` parallel matrix ~14m) or on `native-*` / `v*` tags.

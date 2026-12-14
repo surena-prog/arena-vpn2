@@ -245,6 +245,6 @@ flowchart LR
 
 <div style="text-align:center; font-size:11px; color:#94A3B8; border-top:1px solid #E2E8F0; padding-top:10px;">
 
-[← FAQ](./14-faq.md) · [Inspirations 📘](./16-inspirations.md) · Chapter 16 of 17 (new) · Arena v1.2.0 — honest, precise, professional
+[← FAQ](./14-faq.md) · [Inspirations 📘](./16-inspirations.md) · Chapter 16 of 17 (new) · Arena v1.2.1 — honest, precise, professional
 
 </div>

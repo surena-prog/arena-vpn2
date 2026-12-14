@@ -6,7 +6,7 @@
 
 ## 1. What Arena Is
 
-**Arena** (`v1.0.0-r91`, `com.arena.vpn`) is an Android 10–15 VPN & anti-censorship client that runs **four independent engines** behind a single transactional UI and a single `VpnService` TUN (Sprint 1 Hardening: `ArenaVpnService` God Object `9531→2237` via 37 slices, `inventory 117/117`):
+**Arena** (`v1.2.1`, `com.arena.vpn`) is an Android 10–15 VPN & anti-censorship client that runs **four independent engines** behind a single transactional UI and a single `VpnService` TUN (Sprint 1 Hardening: `ArenaVpnService` God Object `9531→2237` via 37 slices, `inventory 117/117`):
 
 - **Aether** — the primary transport (MASQUE H3/H2, WARP/Gool, Tor, Psiphon, Zero Trust).
 - **Shroudly** — a zero-root, zero-dependency C11 DPI-bypass layer (`zapret2` + `ByeByeDPI`) that can run alone or *in front of* any other engine.

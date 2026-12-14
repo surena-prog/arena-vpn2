@@ -26,6 +26,16 @@
 
 ## 🛡️ گیرِ سپرِ گوگل افتادی؟ — راهِ کاملِ نصب
 
+![سپرِ گوگل](../images/play-protect-warning.svg)
+
+*شکل ۱۳-۱ — هشدارِ Play Protect.*
+
+---
+
+![سپرِ گوگل](../images/play-protect-allow.svg)
+
+*شکل ۱۳-۲ — مسیرِ «به‌هرحال نصب کن».*
+
 📸 راهنمای تصویری: `images/play-protect-warning.png` + play-protect-allow.png
 
 ---

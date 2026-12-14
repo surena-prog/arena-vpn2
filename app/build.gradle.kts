@@ -57,8 +57,8 @@ val defaultTickVersionCode = 25_000_000 + (gitCountVersionCode
     ?: (((System.currentTimeMillis() / 1000L) - 1_735_689_600L).coerceAtLeast(1L) / 10L).toInt())
 val computedVersionCode = System.getenv("ARENA_VERSION_CODE")?.toIntOrNull() ?: defaultTickVersionCode
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
-// 1.2.0 = the LN-31 correctness + v2.5.0 exposure release (see CHANGELOG.md).
-val computedVersionName = if (ciRunNumber != null) "1.2.0-r$ciRunNumber" else "1.2.0"
+// 1.2.1 = the docs/figures/site integrity release (see CHANGELOG.md).
+val computedVersionName = if (ciRunNumber != null) "1.2.1-r$ciRunNumber" else "1.2.1"
 
 val gitCommitShort = (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
     .replace("\\", "").replace("\"", "")

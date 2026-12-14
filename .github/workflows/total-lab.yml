@@ -1,0 +1,113 @@
+name: "9 • Total Lab (everything, one gate)"
+
+# The umbrella laboratory: one workflow that runs *every* suite the repository
+# can run without a device and publishes a single verdict. Per-push specialists
+# (quick-check, contract-checks, audit-lab, shroudly, rust-core, emulator
+# suites) remain the fast feedback loop; this lab is the "everything" button —
+# manual, weekly, and on any change to the lab surface itself.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 1" # weekly, Monday 03:23 UTC
+  push:
+    branches: [main, "arena/**"]
+    paths:
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "app/src/**"
+      - "app/build.gradle.kts"
+      - "gradle/**"
+      - "core/**"
+      - "rust/**"
+      - "shroudly-studio/**"
+      - "ui-preview/**"
+      - "user-guide/**"
+      - "docs/**"
+      - "README.md"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: total-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: "Static gates + contracts + docs"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tooling (shellcheck + pyyaml + tree-sitter kotlin)
+        run: |
+          pip install --user shellcheck-py pyyaml
+          npm install --no-save web-tree-sitter @tree-sitter-grammars/tree-sitter-kotlin
+      - name: Audit Lab (13 gates, includes preflight 9 + contracts + figures + site)
+        run: bash scripts/audit-lab.sh | tee audit-lab.log
+      - name: Cross-layer contracts (--strict)
+        run: python3 scripts/verify-contracts.py --strict
+
+  jvm-tests:
+    name: "JVM unit tests + Kotlin hygiene"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Kotlin syntax / imports / layering / inventory
+        run: |
+          npm install --no-save web-tree-sitter @tree-sitter-grammars/tree-sitter-kotlin
+          node scripts/check-kotlin-syntax.mjs
+          python3 scripts/check-kotlin-imports.py
+          python3 scripts/check-kotlin-layering.py
+          python3 scripts/sync-kotlin-inventory.py --check
+      - name: Unit tests (testDebugUnitTest)
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+  web-and-scripts:
+    name: "Web studio + UI preview + deception tests"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Shroudly studio test suite (node)
+        run: node shroudly-studio/test.cjs
+      - name: UI preview drift check
+        run: python3 ui-preview/check-drift.py
+      - name: VLESS deception test suite
+        run: python3 scripts/test-vless-deception.py
+      - name: Figures + docs site
+        run: |
+          python3 scripts/check-figures.py
+          python3 scripts/build-pages-site.py --check
+
+  summary:
+    name: "Total Lab verdict"
+    runs-on: ubuntu-latest
+    needs: [gates, jvm-tests, web-and-scripts]
+    if: always()
+    steps:
+      - name: Verdict
+        run: |
+          {
+            echo "## 🧪 Total Lab"
+            echo "| suite | result |"
+            echo "|---|---|"
+            echo "| static gates + contracts + docs | \`${{ needs.gates.result }}\` |"
+            echo "| JVM unit tests + Kotlin hygiene | \`${{ needs.jvm-tests.result }}\` |"
+            echo "| web studio + UI preview + deception | \`${{ needs.web-and-scripts.result }}\` |"
+          } >> $GITHUB_STEP_SUMMARY
+          if [ "${{ needs.gates.result }}" != "success" ] || [ "${{ needs.jvm-tests.result }}" != "success" ] || [ "${{ needs.web-and-scripts.result }}" != "success" ]; then
+            echo "Total Lab: RED"
+            exit 1
+          fi
+          echo "Total Lab: GREEN 🎉"

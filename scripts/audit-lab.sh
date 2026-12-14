@@ -98,7 +98,13 @@ run_gate "Workflow script references exist" python3 scripts/audit-lab.py refs
 # 11. No merge/conflict markers survived into tracked files.
 run_gate "No conflict markers" gate_conflict_markers
 
-# 12. Advisory: is arena-native-cache fresh vs this checkout? Exit 2 = SKIP.
+# 12. Generated UI figures: deterministic, well-formed, none orphaned, no dead refs.
+run_gate "Generated figures (drift + integrity)" python3 scripts/check-figures.py
+
+# 13. Documentation site builds: sitemap complete, JSON-LD valid, no broken refs.
+run_gate "Docs site build + link integrity" python3 scripts/build-pages-site.py --check
+
+# 14. Advisory: is arena-native-cache fresh vs this checkout? Exit 2 = SKIP.
 run_gate "Native cache freshness report (advisory)" python3 scripts/audit-lab.py cache-report
 
 printf '\n================ audit lab summary ================\n'

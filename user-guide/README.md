@@ -68,7 +68,7 @@
 
 <div style="background:linear-gradient(135deg,#EFF6FF 0%,#DBEAFE 50%,#E0F2FE 100%); border:1px solid #BFDBFE; border-radius:12px; padding:12px; text-align:center; font-size:12px; color:#1E3A8A;">
 
-Professional layout — gradient heroes, chip pills, Mermaid flows, SVG pulse animations, dashed device previews (`1080×2400` Pixel 8) — consistent across 32 files. Persian chapters use `dir="rtl"` + `&lt;bdi dir="ltr"&gt;` for all English/numbers/IPs so text never mixes.
+Professional layout — gradient heroes, chip pills, Mermaid flows, generated SVG figures — consistent across 32 files. Persian chapters use `dir="rtl"` + `&lt;bdi dir="ltr"&gt;` for all English/numbers/IPs so text never mixes.
 
 </div>
 
@@ -76,7 +76,7 @@ Professional layout — gradient heroes, chip pills, Mermaid flows, SVG pulse an
 
 ## 🖼️ Images
 
-Screenshots for this guide are being finalized (Pixel 8 · 1080×2400, one per chapter). Naming, checklist and capture guidelines: [`images/README.md`](./images/README.md).
+Every chapter embeds a generated SVG figure of its main screen (source of truth: `scripts/gen-ui-figures.py`, drift-checked in CI). Figure gallery: [`images/README.md`](./images/README.md).
 
 ---
 
@@ -84,4 +84,4 @@ Screenshots for this guide are being finalized (Pixel 8 · 1080×2400, one per c
 
 Stuck anywhere? Open a **GitHub Issue** — this guide gets better with you! Every FAQ here came from real user questions.
 
-<p align="center" style="font-size:18px;">Made with 💙 for tough networks — <bdi dir="ltr">Arena v1.2.0</bdi></p>
+<p align="center" style="font-size:18px;">Made with 💙 for tough networks — <bdi dir="ltr">Arena v1.2.1</bdi></p>

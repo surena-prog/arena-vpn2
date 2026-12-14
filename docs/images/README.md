@@ -1,15 +1,27 @@
-# docs/images — Screenshots for README
+# 🖼️ docs/images — تصویرهای مهندسی
 
-> **Pending:** hero images removed per request — `README.md` will show broken links until real captures are added. `verify-contracts.py` will warn (expected).
+این پوشه در حال حاضر تصویرِ باینری نگه نمی‌دارد — و به‌عُمْد.
 
-Place 4 screenshots here as `home.png`, `profiles.png`, `editor.png`, `global.png`:
+## تصویرهای رابطِ کاربری کجاست؟
 
-- `home.png` — Orbital Home: Obsidian Halo button, framed glass pod, telemetry sparkline
-- `profiles.png` — Profiles list + Smart Scan / VLESS Clean Scanner entry
-- `editor.png` — ProfileEditorScreen 4-tab transactional sheet
-- `global.png` — GlobalNetworkScreen 6-page hub (Split Tunnel, local ports, MTU/DNS, Shroudly, WARP)
+همهٔ تصویرهای محصول (بنر، صفحه‌های اپ، گفت‌وگوهای Play Protect) در
+[`user-guide/images/`](../../user-guide/images/README.md) زندگی می‌کنند و توسطِ
+[`scripts/gen-ui-figures.py`](../../scripts/gen-ui-figures.py) تولید می‌شوند:
 
-Guidelines for real captures:
-- 1080×2400 or 1440×3200, portrait, no status-bar clutter
-- Export from emulator `Pixel 8 / API 34` with Cosmic Aurora theme
-- Keep file size < 800 KB each (PNG, no alpha)
+```bash
+python3 scripts/gen-ui-figures.py          # بازتولیدِ ۱۵ تصویرِ SVG
+python3 scripts/gen-ui-figures.py --check  # راستی‌آزماییِ انحراف (در CI)
+```
+
+- نمودارهای معماری داخلِ خودِ اسناد به‌صورت [`mermaid`](../01-architecture-overview.md) رندر می‌شوند —
+  نیازی به PNG نیست؛
+- دروازهٔ [`scripts/check-figures.py`](../../scripts/check-figures.py) تضمین می‌کند
+  هیچ تصویری یتیم نماند و هیچ لینکِ تصویریِ مرده‌ای در اسناد نباشد؛
+- اگر روزی اسکرین‌شاتِ واقعیِ دستگاه اضافه شد (مثلاً خروجیِ workflow امولاتور)،
+  با پسوندِ `<name>-app.png` کنارِ همان SVGها بگذار — هر دو خودکار معتبرند.
+
+> [!NOTE]
+> تاریخچه: این پوشه قبلاً جدولی از اسکرین‌شات‌های «در انتظار» داشت که هرگز ثبت نشدند.
+> سیستمِ SVGهای تولیدشده جایگزینِ آن وعده‌های خالی شد.
+
+<div align="center"><sub>اسنادِ مهندسیِ Arena — همیشه با کد هم‌نسخه.</sub></div>

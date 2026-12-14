@@ -166,7 +166,7 @@ jobs:
           # drifted to 1.0.0 during the 1.1.0 bump, so pinned releases and
           # their notes claimed the wrong version while the APK shipped 1.1.0.
           VN_BASE=$(sed -n 's/^val computedVersionName = if (ciRunNumber != null) "\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -n1)
-          if [ -z "$VN_BASE" ]; then VN_BASE="1.2.0"; fi
+          if [ -z "$VN_BASE" ]; then VN_BASE="1.2.1"; fi
           echo "version_name=${VN_BASE}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17 with Gradle cache

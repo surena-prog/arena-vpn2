@@ -7,7 +7,37 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-14
+
 ### Fixed
+
+- **The documentation site's sitemap advertised `.html` pages that were never
+  generated** — `pages.yml` shipped raw `.md` copies plus a redirect to
+  `user-guide/fa/README.html`, a URL that did not exist, and the schema.org
+  `softwareVersion` had already gone stale once. The site is now produced by
+  `scripts/build-pages-site.py`, a dependency-free static generator: one real
+  HTML page per document (fa RTL / en LTR, shared stylesheet, chapter
+  sidebar), a landing page whose JSON-LD `softwareVersion` tracks
+  `app/build.gradle.kts`, a complete sitemap covering every served page, and
+  `robots.txt`. `--check` mode (sitemap ↔ pages, JSON-LD validity, zero
+  broken internal refs, .md→.html link rewriting with GitHub fallbacks for
+  repo-only files) runs as an audit-lab gate and in the Pages workflow.
+
+- **User-guide image promises replaced with real, maintained assets** —
+  `user-guide/images/`, `docs/images/` and the guide index documented 14
+  screenshot PNGs that were never committed, and the English chapters carried
+  dashed "Pixel 8 · 1080×2400 — preview" placeholder boxes. All 14 documented
+  screens (plus the README hero) now ship as generated SVG figures
+  (`scripts/gen-ui-figures.py`, byte-stable output derived from the app's real
+  design tokens), every chapter embeds its figure in both `fa` and `en`, and
+  `scripts/check-figures.py` gates generator drift, SVG well-formedness,
+  orphaned assets and dead image embeds (new audit-lab gates 12–13).
+
+- **Version-label drift across the guides** — chapter headers claimed
+  "نسخه v2.5.0" (that is the upstream Aether version, not Arena's) while
+  footers said `v1.2.0`, and `docs/00-introduction.md` still shipped
+  `v1.0.0-r91`. Every stamp now tracks the release version.
+
 
 - **Network Regression: a cached false-blackout verdict now gets re-verified
   before it reorders the ladder** — `TunnelCascadeOrchestrator` re-probes a
@@ -43,6 +73,20 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
   `native-manifest.py` with hashes from the shared helper.
 
 ### Added
+
+- **Total Lab — one workflow, every suite** (`9 • Total Lab`): the umbrella
+  laboratory (manual, weekly, and on lab-surface changes) that runs the
+  13-gate audit lab (preflight + contracts + figures + docs-site), JVM unit
+  tests with Kotlin syntax/import/layering/inventory hygiene, and the web
+  studio / UI-preview-drift / VLESS-deception suites, then publishes a single
+  verdict table.
+
+- **README rebuilt around honest, local assets** — the waving-banner image on
+  an external CDN and the "screenshots coming soon" box are gone; the README
+  now leads with the committed `hero.svg`, a real three-figure UI strip,
+  corrected install flow with the Play Protect figures, and updated gate
+  counts (13 audit-lab gates, 14 contract checks).
+
 
 - **🔬 Audit Lab** — `scripts/audit-lab.sh` + `.github/workflows/audit-lab.yml`:
   one entry point for every non-emulator gate (preflight's 9 gates, workflow

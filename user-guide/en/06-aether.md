@@ -127,29 +127,11 @@ From `patterniha/Aether v2.5.0` with `BoringSSL 5.3.0` — the heart of Arena �
 </div>
 
 
-<div style="border:2px dashed #CBD5E1; border-radius:20px; padding:22px; text-align:center; background:linear-gradient(180deg,#F8FAFC 0%,#F1F5F9 50%,#E2E8F0 100%); margin:16px 0; box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+<div align="center">
 
-<div style="display:inline-block; background:white; border:1px solid #E2E8F0; border-radius:16px; padding:8px 14px; font-size:12px; color:#64748B; box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+![Aether](../images/aether.svg)
 
-📱 Pixel 8 · 1080×2400 — preview
-
-</div>
-
-<div style="font-size:28px; margin:14px 0 8px 0;">📸</div>
-
-**Aether — chain & TUN/Proxy mode**
-
-<div style="font-size:12px; color:#64748B; margin-top:6px;">
-
-`aether.png` — Pick protocol + chain with Shroudly — all here
-
-</div>
-
-<div style="margin-top:10px; font-size:11px; color:#94A3B8; background:#F8FAFC; display:inline-block; padding:4px 10px; border-radius:8px; border:1px solid #E2E8F0;">
-
-aether.png · `images/aether.png`
-
-</div>
+<sub><bdi dir="ltr">aether.svg</bdi> — Aether — connection modes and wired lines</sub>
 
 </div>
 

@@ -55,3 +55,6 @@ ui-studio/
 
 # Node tooling (tree-sitter gates) — never committed
 node_modules/
+
+# Generated documentation site (scripts/build-pages-site.py)
+_site/

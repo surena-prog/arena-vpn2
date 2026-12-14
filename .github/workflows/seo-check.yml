@@ -65,3 +65,7 @@ jobs:
             echo "::error title=SEO::README lacks '## English' section"; exit 1; }
           head -40 README.md | grep -qi "arena" && echo "✓ brand in first viewport" >> $GITHUB_STEP_SUMMARY || {
             echo "::error title=SEO::brand missing from README head"; exit 1; }
+      - name: Figures & docs-site integrity
+        run: |
+          python3 scripts/check-figures.py
+          python3 scripts/build-pages-site.py --check

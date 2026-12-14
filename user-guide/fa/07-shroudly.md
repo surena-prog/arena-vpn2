@@ -7,6 +7,10 @@
 - `BlockCheck` — ۵ پکِ تستِ زنده
 - ویژگی‌های ویژه — `AdBlock`، `Hybrid Smart` و زنجیره
 
+![Shroudly](../images/shroudly.svg)
+
+*شکل ۰۷ — پریست‌ها و AutoPilot.*
+
 ---
 
 ## 🧪 چه می‌کند؟
