@@ -118,14 +118,26 @@ jobs:
           STALE_FIELDS: ${{ steps.natives.outputs.stale_fields }}
         run: |
           set -euo pipefail
-          fields=" ${STALE_FIELDS} "
-          if [[ "$fields" == *" shroudly "* ]]; then
-            bash ./scripts/build-shroudly.sh x86_64
-          fi
-          if [[ "$fields" == *" geph5 "* ]]; then
-            bash ./scripts/build-geph5.sh x86_64
-          fi
-          if [[ "$fields" == *" rust "* ]]; then
+          echo "bash: $(bash --version | head -1)"
+          echo "stale fields: ${STALE_FIELDS}"
+          # Every component build reports its own log tail on failure — the first
+          # run of this step died with a bare "exit 127" and no log access could
+          # name the command (macOS bash 3.2 vs `mapfile` was the culprit).
+          rebuild() {
+            local label="$1"; shift
+            echo "::group::rebuild ${label}"
+            set +e
+            "$@" 2>&1 | tee "/tmp/rebuild-${label}.log"
+            local rc=${PIPESTATUS[0]}
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              encoded="$(tail -n 90 "/tmp/rebuild-${label}.log" | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+              echo "::error title=NativeRebuildError-${label}::${encoded}"
+              exit "$rc"
+            fi
+            echo "::endgroup::"
+          }
+          rebuild_rust() {
             bash ./scripts/setup-deps.sh
             if [ ! -f rust/arena-jni/Cargo.lock ] && [ -f core/aether/Cargo.lock ]; then
               cp -f core/aether/Cargo.lock rust/arena-jni/Cargo.lock
@@ -135,8 +147,8 @@ jobs:
             (cd rust/arena-jni && cargo ndk -t x86_64 --platform 29 build --release)
             built_so="rust/arena-jni/target/x86_64-linux-android/release/libarena_jni.so"
             # Symbol sanity (same as android-apk.yml): the JNI entry must exist and no
-            # BoringSSL/C++ symbol may be unresolved. readelf is GNU-only; macOS runners get
-            # llvm-readelf from the NDK we just installed.
+            # BoringSSL/C++ symbol may be unresolved. readelf is GNU-only; macOS runners
+            # get llvm-readelf from the NDK we just installed.
             READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
             if [ ! -x "$READELF" ]; then READELF="$(command -v readelf || true)"; fi
             if [ -n "$READELF" ]; then
@@ -151,6 +163,16 @@ jobs:
               echo "::notice title=ReadelfMissing::skipping symbol sanity check (no readelf/llvm-readelf)"
             fi
             cp -f "$built_so" app/src/main/jniLibs/x86_64/libarena_jni.so
+          }
+          fields=" ${STALE_FIELDS} "
+          if [[ "$fields" == *" shroudly "* ]]; then
+            rebuild shroudly bash ./scripts/build-shroudly.sh x86_64
+          fi
+          if [[ "$fields" == *" geph5 "* ]]; then
+            rebuild geph5 bash ./scripts/build-geph5.sh x86_64
+          fi
+          if [[ "$fields" == *" rust "* ]]; then
+            rebuild rust rebuild_rust
           fi
           # The APK must ship a complete, non-empty native set after the rebuild.
           for so in libarena_jni.so libhev-socks5-tunnel.so liblyrebird.so libpsiphon.so libshroudlycore_jni.so; do

@@ -53,7 +53,12 @@ LLVM_STRIP="$TOOLCHAIN_BIN/llvm-strip"
 SHROUDLY_SRC_DIR="$ROOT_DIR/core/shroudly/src"
 SHROUDLY_JNI_C="$ROOT_DIR/core/shroudly/jni/shroudly_jni.c"
 
-mapfile -t CORE_C_FILES < <(find "$SHROUDLY_SRC_DIR" -maxdepth 1 -name '*.c' | sort)
+# bash 3.2-compatible read (macOS runners ship /bin/bash 3.2 — `mapfile` is
+# bash4+ and died there with exit 127 the first time netreg rebuilt natives).
+CORE_C_FILES=()
+while IFS= read -r core_c; do
+    CORE_C_FILES+=("$core_c")
+done < <(find "$SHROUDLY_SRC_DIR" -maxdepth 1 -name '*.c' | sort)
 if [ "${#CORE_C_FILES[@]}" -eq 0 ]; then
     echo "ERROR: No C sources found in $SHROUDLY_SRC_DIR" >&2
     exit 1
