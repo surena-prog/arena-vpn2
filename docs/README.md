@@ -8,6 +8,8 @@ It helps contributors understand the main subsystems, locate relevant files, and
 
 ## Documentation Index
 
+For current test coverage, PR gates, and emulator troubleshooting, see the [validation lab guide](validation/test-lab.md).
+
 **Start here:** **[00 — Introduction](00-introduction.md)** (what Arena is, why multi-engine) → **User? → [📘 User Guide (fa/en)](../user-guide/README.md)** (everyday use, no jargon) → **[13 — User Guide](13-user-guide.md)** (short legacy) → then the deep dives below.
 
 > **New:** everyday user docs moved to **`user-guide/`** (bilingual fa/en, beautiful, complete). `docs/` stays for developers/agents.

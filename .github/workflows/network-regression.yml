@@ -4,6 +4,9 @@ permissions:
   contents: read
 
 on:
+  # Test the synthetic merge commit before merge as well as pushes to main.
+  # No path filter: a required PR check must not remain pending when skipped.
+  pull_request:
   push:
     branches:
       - main
@@ -24,7 +27,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: network-regression-${{ github.ref }}
+  group: network-regression-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,6 +41,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Test regression harness cleanup
+        run: python3 scripts/test-network-regression-cleanup.py
+
       - name: Set up JDK 17 with Gradle cache
         uses: actions/setup-java@v6
         with:
@@ -45,13 +51,8 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      # Root cause of every "no tun in 90s" failure: the netreg APK was
-      # assembled with -PallowMissingNativeLibs=true and NO native step, so
-      # libarena_jni.so was absent — ensureLoaded failed ("build made
-      # without scripts/build-native.sh") and the tunnel could never come
-      # up. The arena-native-cache release carries the verified x86_64
-      # prebuilts (~3s); fail fast if libarena_jni.so is still missing so
-      # this can never regress into another silent 90s timeout.
+      # The cache must contain the complete native set. Missing libraries are
+      # a known cause of failed connects, but not the only possible cause.
       - name: Fetch prebuilt native libraries (x86_64)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -63,7 +64,7 @@ jobs:
       - name: Assemble non-publishing x86_64 debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug -PallowMissingNativeLibs=true -PtargetAbis=x86_64 --stacktrace
+          ./gradlew assembleDebug -PtargetAbis=x86_64 --stacktrace
           test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Set up Android SDK

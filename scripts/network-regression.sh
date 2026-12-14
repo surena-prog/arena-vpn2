@@ -30,6 +30,7 @@ results="$diag_dir/network-regression-results.txt"
 emulator_log="$diag_dir/emulator-netreg.log"
 : > "$results"
 emulator_pid=""
+LOGCAT_CAPTURE_PID=""
 failures=0
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   printf '| check | result |\n|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
@@ -95,6 +96,10 @@ cleanup() {
   local exit_code=$?
   if [[ "$exit_code" -ne 0 || "$failures" -gt 0 ]]; then
     collect_state || true
+  fi
+  if [[ -n "$LOGCAT_CAPTURE_PID" ]]; then
+    kill "$LOGCAT_CAPTURE_PID" 2>/dev/null || true
+    wait "$LOGCAT_CAPTURE_PID" 2>/dev/null || true
   fi
   if [[ -n "$emulator_pid" ]] && kill -0 "$emulator_pid" 2>/dev/null; then
     adb -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
@@ -162,7 +167,6 @@ sleep 45
 adb logcat -c >/dev/null 2>&1 || true
 adb logcat -v time > "$diag_dir/logcat-run.txt" 2>&1 &
 LOGCAT_CAPTURE_PID=$!
-trap 'kill "$LOGCAT_CAPTURE_PID" 2>/dev/null || true' EXIT
 
 # Animations cost CPU the consent dialog needs — disable them.
 adb -s "$serial" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
@@ -230,7 +234,7 @@ adb logcat -c
 # run c4149ad) and is a prime ANR source under swiftshader. The smoke
 # workflow already proves the activity opens; netreg exercises the
 # trampoline + service paths only.
-record "launch-main-activity" "PASS (skipped by design — smoke covers the activity)"
+record "launch-main-activity" "SKIP (smoke workflow covers the activity)"
 
 # ---------------------------------------------------------------- helpers
 # ICMP is informational only: some CI/NAT paths drop echo replies, and that
@@ -623,7 +627,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # run (last-error-wins in the checks API) — lead it with the frames AND
   # the aether/connect failure reason, which is the shortest path from a
   # red run to its cause (the long am/vpl/crash tails truncate after it).
-  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}]"
+  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no TUN after connect strategies). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}]"
   exit 1
 fi
 
