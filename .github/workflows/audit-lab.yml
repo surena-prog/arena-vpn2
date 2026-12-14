@@ -37,6 +37,9 @@ jobs:
       - name: Install PyYAML for workflow parsing
         run: python3 -m pip install --quiet pyyaml
 
+      - name: Test preview server security boundary
+        run: python3 -m unittest discover -s shroudly-studio -p 'test_server.py'
+
       - name: Run the audit lab
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

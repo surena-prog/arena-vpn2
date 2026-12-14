@@ -10,7 +10,9 @@ Run from the repository root:
 python3 shroudly-studio/server.py
 ```
 
-Open `http://localhost:4173/`. Set `PORT` to change the port. The local server serves repository files so the preview can use Arena's existing Vazirmatn font. No third-party packages or network requests are needed. State is in memory and resets on refresh. This prototype is separate from the Android app and does not imply approval or implementation of the proposals.
+Open `http://localhost:4173/`. Set `PORT` to change the port. The server exposes only the preview assets and the three existing Vazirmatn font files, not the rest of the repository. It listens on all interfaces, so use it only on a trusted network. No third-party packages or network requests are needed. State is in memory and resets on refresh. This prototype is separate from the Android app and does not imply approval or implementation of the proposals.
+
+Run the server security regression tests with `python3 -m unittest discover -s shroudly-studio -p 'test_server.py'`.
 
 ## What the preview covers
 
