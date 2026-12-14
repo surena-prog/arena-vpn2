@@ -25,6 +25,17 @@ class ArenaApplication : Application() {
         // Bind must never wait on it: run it on a daemon thread; the service
         // memo-guarantees the channel again before startForeground.
         Thread({
+            // Class-init warmup, before anything else on this thread:
+            // handleCreateService runs ArenaVpnService.<init> on the main
+            // thread, and its TelemetryManager field touches RuntimeTelemetry's
+            // <clinit> (kotlinx-serialization companion). On a starved runner
+            // that clinit alone burned the 20s "executing service" budget —
+            // netreg run 49224122304: anr= RuntimeTelemetry.<clinit> ←
+            // handleCreateService,1.25s CPU in 20s wall. Class init runs once
+            // per classloader; trigger it here, at process start, so the
+            // service create finds it already done (best-effort head start
+            // over the main thread's next message).
+            runCatching { com.arena.vpn.service.TelemetryManager() }
             runCatching { ServiceNotificationManager.createChannel(this@ArenaApplication) }
         }, "arena-channel-init").start()
         // Register widget refresh hooks here (once per process, before any component

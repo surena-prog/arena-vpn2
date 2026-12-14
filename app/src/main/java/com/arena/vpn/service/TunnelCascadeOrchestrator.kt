@@ -107,6 +107,32 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
             ) ?: diagnosis
         }
 
+        // A blackout verdict (cfEdge=false) reorders the whole ladder into the
+        // 180s PSIPHON_ONLY-first emergency path, and it may be the CACHED
+        // verdict of a moment when the HOST was broken rather than the network:
+        // netreg run 49224122304 diagnosed during post-install dex2oat + a
+        // phone/systemui ANR storm, cached cfEdge=false, and every later session
+        // reused it without one fresh probe (shouldRunProbe requires
+        // diagnosis == null, so the cache short-circuits the whole probe path).
+        // Re-verify every blackout verdict against the current network right
+        // before the ladder is built — the same mid-SNI rescue the fresh path
+        // trusts (Log-5); a hit upgrades to the default ladder, a miss keeps
+        // the honest verdict. Costs <=3s, only on blackout verdicts.
+        if (diagnosis != null && !diagnosis.cloudflareEdgeReachable) {
+            val midSniHit = withContext(Dispatchers.IO) {
+                AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 3_000L)
+            }
+            if (!isGenerationCurrent(generation)) return
+            val rechecked = AutoPilotSupervisor.reconcileDiagnosisWithMidSniProbe(diagnosis, midSniHit)
+                ?: diagnosis
+            Log.i(
+                "ArenaVpnService",
+                "orch: diag-recheck cfEdge=${rechecked.cloudflareEdgeReachable} " +
+                    "rescued=${rechecked.cloudflareEdgeReachable}"
+            )
+            diagnosis = rechecked
+        }
+
         if (!isGenerationCurrent(generation)) return
 
         // P1-02 / SH-02: Build Adaptive Cascade Steps
