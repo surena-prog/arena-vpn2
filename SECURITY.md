@@ -2,7 +2,7 @@
 
 # 🛡️ امنیت — Security
 
-**Arena v1.0.0 · پاسخ ۷۲ ساعته · Coordinated disclosure**
+**Arena v1.2.1 · پاسخ ۷۲ ساعته · Coordinated disclosure**
 
 </div>
 
