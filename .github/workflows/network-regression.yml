@@ -138,12 +138,19 @@ jobs:
             echo "::endgroup::"
           }
           rebuild_rust() {
+            # This body runs inside rebuild()'s pipeline subshell, where the parent
+            # temporarily disabled errexit — turn it back on so the first failing
+            # command aborts instead of leaking into readelf/cp on a missing .so.
+            set -e
             bash ./scripts/setup-deps.sh
             if [ ! -f rust/arena-jni/Cargo.lock ] && [ -f core/aether/Cargo.lock ]; then
               cp -f core/aether/Cargo.lock rust/arena-jni/Cargo.lock
             fi
-            export BORING_BSSL_RUST_CPPLIB_x86_64_linux_android=static:-bundle=c++
-            export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384
+            # Quoted whole-assignment: the RUSTFLAGS value contains spaces, and an
+            # unquoted export splits it — the first run set RUSTFLAGS="-C" and rustc
+            # died with "unknown codegen option: --target".
+            export "BORING_BSSL_RUST_CPPLIB_x86_64_linux_android=static:-bundle=c++"
+            export "CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
             (cd rust/arena-jni && cargo ndk -t x86_64 --platform 29 build --release)
             built_so="rust/arena-jni/target/x86_64-linux-android/release/libarena_jni.so"
             # Symbol sanity (same as android-apk.yml): the JNI entry must exist and no
