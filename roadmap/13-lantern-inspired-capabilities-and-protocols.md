@@ -106,7 +106,7 @@
 - **طراحی دقیق پیاده‌سازی:**
   1. **مسابقهٔ پله‌ای چندمسیره (`Staggered Happy-Eyeballs Fetch`):**
      - مسیر ۰ (اگر تونل فعال است): عبور از پروکسی محلی تونل فعال (`127.0.0.1:socksPort`).
-     - مسیر ۱ (بدون تونل — مستقیم ضد-DPI): حل نام دامنه از طریق `ShroudlyDnsStack` (۱۴ مسیر DoH برای دورزدن DNS جعلی اپراتور) + برقراری اتصال HTTPS از طریق `ClientHelloSplitSocket` (برش رکورد `ClientHello` در مرز SNI).
+     - مسیر ۱ (بدون تونل — مستقیم ضد-DPI): حل نام دامنه از طریق `ShroudlyDnsStack` (۲۰ مسیر DoH برای دورزدن DNS جعلی اپراتور) + برقراری اتصال HTTPS از طریق `ClientHelloSplitSocket` (برش رکورد `ClientHello` در مرز SNI).
      - مسیر ۲ (تبدیل خودکار به میرور CDN): تبدیل هوشمند آدرس‌های `raw.githubusercontent.com/<org>/<repo>/<branch>/<path>` به میرورهای CDN مانند `https://cdn.jsdelivr.net/gh/<org>/<repo>@<branch>/<path>` به همراه برش TLS.
   2. **رلهٔ محلی دانلود APK با پشتیبانی از `HTTP Range` (الهام از `updaterelay/relay.go` لنترن):** بالا آوردن یک سوکت موقت روی `127.0.0.1:0/<ephemeral-token>/update.apk` هنگام دانلود آپدیت درون‌برنامه‌ای تا دانلودر استاندارد با پشتیبانی از ادامهٔ دانلود قطع‌شده و بررسی هش `SHA-256` از دل سوکت ضد-DPI عبور کند.
 - **تست و معیار پذیرش:**

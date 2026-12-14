@@ -56,6 +56,24 @@
 
 ## 🛡️ Stuck on Play Protect? — Full install fix
 
+<div align="center">
+
+![Play Protect warning — tap «More details»](../images/play-protect-warning.svg)
+
+<sub><bdi dir="ltr">play-protect-warning.svg</bdi> — Play Protect warning — tap «More details»</sub>
+
+</div>
+
+---
+
+<div align="center">
+
+![Play Protect — the «Install anyway» path](../images/play-protect-allow.svg)
+
+<sub><bdi dir="ltr">play-protect-allow.svg</bdi> — Play Protect — the «Install anyway» path</sub>
+
+</div>
+
 <div style="background:linear-gradient(90deg,#FFFBEB,#FFF7ED); border:1px solid #FDE68A; border-radius:14px; padding:14px; text-align:center;">
 
 **Seeing `Blocked by Play Protect`?** Fix in 30 seconds ✅<br/>

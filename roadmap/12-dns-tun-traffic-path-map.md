@@ -65,7 +65,7 @@ libhev-socks5-tunnel.so   (پشته‌ی lwIP در فضای کاربر، بای�
 | موتور | هویت resolver | محل اجرا | نقطه‌ی دید برای انتخاب `CDN` |
 | :--- | :--- | :--- | :--- |
 | **`Aether`** | `AETHER_DNS` از `--dns <settings.tunnelDns>` (پیش‌فرض `1.1.1.1,1.0.0.1`) | `core/aether/src/socks.rs` در `resolve()` / `dns_resolve()` پرس‌وجو را از داخل netstack و **داخل تونل** می‌فرستد | نود خروج |
-| **`Shroudly`** | `MultiRaceDohForwarder` روی `127.0.0.1:<random>`؛ `shroudly-core` با `--doh --doh-port` از آن استفاده می‌کند | ۱۲ مسیر از ۱۴ مسیر پیش‌فرض DoH **مستقیماً از گوشی** باز می‌شوند؛ ۲ مسیر با SNI-split از `shroudly-core` می‌گذرند | عمدتاً **اپراتور گوشی**، نه نود خروج (مشاهده `OBS-04`) |
+| **`Shroudly`** | `MultiRaceDohForwarder` روی `127.0.0.1:<random>`؛ `shroudly-core` با `--doh --doh-port` از آن استفاده می‌کند | ۱۲ مسیر از ۲۰ مسیر پیش‌فرض DoH **مستقیماً از گوشی** باز می‌شوند؛ ۲ مسیر با SNI-split از `shroudly-core` می‌گذرند | عمدتاً **اپراتور گوشی**، نه نود خروج (مشاهده `OBS-04`) |
 | **`VLESS-WS`** | هر resolverی که سرور `VLESS` دارد | `VlessWire.encodeRequestHeader` با `ATYP_DOMAIN`؛ سرور نام را resolve می‌کند | سرور `VLESS` |
 
 نکته‌ها:

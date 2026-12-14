@@ -31,7 +31,7 @@ It helps contributors understand the main subsystems, locate relevant files, and
 | **[`architecture/dns-tun-traffic-path-map.md`](architecture/dns-tun-traffic-path-map.md)** | **Shared TUN / DNS / MTU / QUIC map across all engines**: `mapdns` semantics verified against upstream `hev-socks5-tunnel` (A-only, synthetic `TTL=1`, no upstream resolver), per-engine resolver vantage (`Aether` exit-side `--dns`, `Shroudly` Multi-Race DoH, `VLESS` server-side), MTU and QUIC policy tables, the real effect matrix of the HD streaming toggle, `OBS-01..10` observations, and the device test plan (`T0..T7`). Source-derived only — no device capture, no confirmed defect. |
 | **[`architecture/project-rewrite-plan.md`](architecture/project-rewrite-plan.md)** | Compatibility-first modernization plan covering persistence, repositories, VPN lifecycle, native protocols, UI/localization, and per-stage validation gates. |
 | **[`../roadmap/README.md`](../roadmap/README.md)** | Phased roadmap (`P1-01` .. `SH-04.1` .. `VL-05` .. `UI-03` .. `P3-04` .. `GP-03.2` in Persian with exact technical file/FFI references), covering smart auto-pilot, clean-IP scanning, Shroudly anti-DPI, standalone VLESS-WS, Geph5 lifeline, Cosmic Aurora / Obsidian Halo UX, and tunnel resilience. |
-| **[`images/README.md`](images/README.md)** | Screenshot placeholders for `README.md` hero row (`home.png`, `profiles.png`, `editor.png`, `global.png`). |
+| **[`images/README.md`](images/README.md)** | Where the generated UI figures live (`user-guide/images/*.svg`, `scripts/gen-ui-figures.py`) and how to regenerate them. |
 
 ---
 
@@ -127,7 +127,7 @@ Arena-vpn/
 │       │   │       ├── shroudly/  (6 files)
 │       │   │       │   ├── ShroudlyNative.kt             # Isolated JNI loader for libshroudlycore_jni.so
 │       │   │       │   ├── ShroudlyEngineSession.kt      # C11 session, learned store, AdBlock & non-blocking BlockCheck (181 blocked IPs)
-│       │   │       │   ├── ShroudlyDnsStack.kt           # 14-route Multi-Race DoH, Clean-IP ranker & Private DNS detector
+│       │   │       │   ├── ShroudlyDnsStack.kt           # 20-route Multi-Race DoH, Clean-IP ranker & Private DNS detector
 │       │   │       │   ├── ShroudlyAdBlocker.kt          # OISD/StevenBlack staged downloader (110 detour rules)
 │       │   │       │   ├── ShroudlyChainPlanner.kt       # Modular Shroudly -> WARP / Psiphon / Tor / Profile planner
 │       │   │       │   └── VlessScanBudget.kt            # Shared scan budget (CPE guard) for VLESS/Shroudly

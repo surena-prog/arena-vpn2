@@ -21,7 +21,7 @@ Arena integrates **[`umutxyp/Shroudly`](https://github.com/umutxyp/Shroudly)** (
 | File | Responsibility |
 | :--- | :--- |
 | `ShroudlyNative.kt` | 3-stage self-healing loader (`System.loadLibrary` -> `nativeLibraryDir` -> read-only `0500` APK `lib/<abi>/libshroudlycore_jni.so` extraction). |
-| `ShroudlyDnsStack.kt` | `MultiRaceDohForwarder` (14 global DoH endpoints raced in waves directly and via Shroudly's SOCKS5 anti-DPI listener), `ShroudlyCustomDnsSpec` / `ShroudlyCustomDnsClient` (`DoH`, `DoT`, `TCP`, `UDP`; `FIX-19`: 0x20 case-randomized questions with a required case-exact echo), DNS wire sanitizer (filters RFC1918 & `10.10.34.35`/`36` poisoned answers). The `0600` per-session SOCKS5 credential now lives in `util/Socks5.kt` (`Socks5Auth`), shared with VLESS/Geph5/Aether. |
+| `ShroudlyDnsStack.kt` | `MultiRaceDohForwarder` (20 global DoH endpoints raced in waves directly and via Shroudly's SOCKS5 anti-DPI listener), `ShroudlyCustomDnsSpec` / `ShroudlyCustomDnsClient` (`DoH`, `DoT`, `TCP`, `UDP`; `FIX-19`: 0x20 case-randomized questions with a required case-exact echo), DNS wire sanitizer (filters RFC1918 & `10.10.34.35`/`36` poisoned answers). The `0600` per-session SOCKS5 credential now lives in `util/Socks5.kt` (`Socks5Auth`), shared with VLESS/Geph5/Aether. |
 | `ShroudlyAdBlocker.kt` | Engine-level C11 `AdBlock` list fetcher (OISD Small + StevenBlack fallback, 16 MB safety cap, 7-day auto-refresh, 512-domain allowlist sanitizer, atomic `ADBLOCK-CHECK` hot-swap). |
 | `ShroudlyEngineSession.kt` | Pipe-controlled `shroudly-core` supervisor (`STATS`, `LEARN`, `ADBLOCK`, `ADBLOCK-CHECK`, `ALLOW`, `STOP`), 30-day `ShroudlyLearnedStore` (TLS + raw non-TLS streams), quarter-range `198.19.{0,64,128,192}.0` Mapped-DNS rotation for `hev-socks5-tunnel`, `ShroudlyIpBlockDetector`, and `ShroudlyChainTarget`. |
 | `ShroudlyChainPlanner.kt` | Pure deterministic planner chaining an ephemeral loopback `shroudly-core` front-end (`socks5://127.0.0.1:<port>`) ahead of `WARP` (`MASQUE H2` -> `Gool H2` -> `MASQUE H3`), `Psiphon`, `Tor`, or any `ArenaProfile` (`useShroudlyFrontEnd = true`). |
@@ -31,7 +31,7 @@ Arena integrates **[`umutxyp/Shroudly`](https://github.com/umutxyp/Shroudly)** (
 ## 3. Run Modes, Chained IP Relays (`SH-02`) & Smart Fallback
 
 1. **Serverless vs Chained Shroudly (`ShroudlyChainMode`)**:
-   - `DIRECT`: Serverless native-ping anti-DPI (`shroudly-core` + 14x Multi-Race DoH + C11 AdBlock directly behind `hev-socks5-tunnel` or local `127.0.0.1:10808`).
+   - `DIRECT`: Serverless native-ping anti-DPI (`shroudly-core` + 20x Multi-Race DoH + C11 AdBlock directly behind `hev-socks5-tunnel` or local `127.0.0.1:10808`).
    - `WARP` (**Adaptive Carrier**): Starts `shroudly-core` on an unauthenticated loopback ephemeral port (excluding `reservedPortsFor(settings)`), then dials Cloudflare WARP via `MASQUE H2` (so C11 `split`/`disorder` directly fragments TLS SNI), falling back automatically to two-hop `Gool H2` and `MASQUE H3` over SOCKS5 UDP Associate (`socksudp.c`).
    - `PSIPHON`: Routes `--psiphon-only` (`libpsiphon.so`, with optional `--psiphon-region`) through `socks5://127.0.0.1:<shroudlyPort>`.
    - `TOR`: Routes `--tor-only` (`liblyrebird.so` + `arti` + bridge fetch) through unauthenticated `socks5://127.0.0.1:<shroudlyPort>` (satisfying `core/aether/src/tor.rs`'s passwordless SOCKS5 requirement).

@@ -36,7 +36,7 @@ C11 core (`libshroudlycore_jni.so`): `zapret2` + `ByeByeDPI` with `mmap+vmsplice
 |:---|:---|:---:|
 | 🎭 Fake-SNI / split TLSRec | Confuses DPI — sends decoy name | No |
 | 📦 OOB / disorder / TLSMinor | Scrambles packets — breaks pattern | No |
-| 🌐 14 DoH routes | Fastest DoH wins — auto | — |
+| 🌐 20 DoH routes | Fastest DoH wins — auto | — |
 | 🚫 AdBlock | Drops ads/trackers (OISD/StevenBlack) | Yes — faster |
 
 </div>
@@ -110,7 +110,7 @@ C11 core (`libshroudlycore_jni.so`): `zapret2` + `ByeByeDPI` with `mmap+vmsplice
 | Arena addition | Why better |
 |:---|:---|
 | **Clean C11 16KB — libc only, 16K page-size** | Raw: desktop binary + NFQUEUE/root. Ours: 100% VpnService userspace — Android 10–15 any phone. |
-| **14-route Multi-Race DoH (waves 1/2/3)** | Raw: one DNS that itself gets filtered. We pick fastest healthy even when 10.10.34.* poisoned. |
+| **20-route Multi-Race DoH (waves 1/2/3)** | Raw: one DNS that itself gets filtered. We pick fastest healthy even when 10.10.34.* poisoned. |
 | **BlockCheck 5 packs + 30-day memory** | Raw: blind manual. We probe real ClientHellos + keep winner 30 days per network. |
 | **ECH/ALPN + Auto TTL** | Raw: SNI only. We split on ECH header when ECH is on, learn fake TTL from echo. |
 

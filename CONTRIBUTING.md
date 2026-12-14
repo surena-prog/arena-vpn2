@@ -33,7 +33,7 @@ bash scripts/preflight.sh                 # کل گیت — سبز که شد پ�
 
 ## اولین Issue های خوب
 
-- `user-guide/images/` — placeholder ها را با اسکرین‌شات واقعی Pixel 8 عوض کن
+- `user-guide/images/` — تصویرها تولیدشده‌اند؛ بعد از تغییرِ UI با `python3 scripts/gen-ui-figures.py` بازتولید کن (دروازهٔ `check-figures.py` انحراف را می‌گیرد)
 - `docs/validation/master-field-test-checklist-fa.md` — نتیجه FT-* برای اپراتور خودت اضافه کن
 
 > فارسی هم بنویس، انگلیسی هم — هر دو خوش‌آمد.

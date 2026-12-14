@@ -2,7 +2,7 @@
 
 > **✨ New & complete guide → [`user-guide/README.md`](../user-guide/README.md) — 17 chapters (fa/en), 4 logical phases, with a dedicated [Inspirations & Innovations](../user-guide/fa/16-inspirations.md) chapter that names every source (zapret/Xray/Geph/WARP) and explains what Arena added & why better. This page is now a concise legacy summary.**
 
-*Audience: end users and testers. Developers: [Introduction](00-introduction.md) → [Build & CI](06-build-ci-and-release.md) → [Playbooks](05-agent-playbooks.md). For the polished everyday guide, open **[📘 User Guide — fa](../user-guide/fa/README.md) · [en](../user-guide/en/README.md)** — same content, designed for 1080×2400 with Mermaid, chips & device previews.*
+*Audience: end users and testers. Developers: [Introduction](00-introduction.md) → [Build & CI](06-build-ci-and-release.md) → [Playbooks](05-agent-playbooks.md). For the polished everyday guide, open **[📘 User Guide — fa](../user-guide/fa/README.md) · [en](../user-guide/en/README.md)** — same content, with Mermaid flows, chips and generated SVG figures.*
 
 > **فارسی:** همین راهنما به زبان فارسی — کامل، تصویری و با فصلِ جدیدِ الهامات — در [`user-guide/fa/README.md`](../user-guide/fa/README.md) آمده — مرحله‌به‌مرحله از نصب تا اولین تونل، با باکسِ «الهام → نوآوری: چرا بهتر» در هر موتور و فصلِ ۱۶ِ اختصاصی. این صفحه خلاصهٔ فنی باقی می‌ماند.
 
@@ -67,7 +67,7 @@ Best for: general browsing, WARP egress, Tor/Psiphon fallback, Zero Trust.
 
 Best for: when the ISP throttles or injects `10.10.34.*` block pages on TLS but leaves TCP open.
 
-- Pick **Engine: Shroudly Direct** → the C11 core handles DoH (14 routes, auto-ranked) and anti-DPI directly.
+- Pick **Engine: Shroudly Direct** → the C11 core handles DoH (20 routes, auto-ranked) and anti-DPI directly.
 - **WARP/Geph5/Psiphon/Tor chaining** — `ShroudlyChainPlanner` can put Shroudly in front of a second hop (MASQUE H2 → WARP is the classic `Shroudly → WARP` combo).
 - **AdBlock & Domestic Bypass** — staged OISD/StevenBlack lists + `directDomains` + `.ir` direct bypass; check `core/shroudly/assets/` for caps.
 - **BlockCheck** runs *non-blocking* while connected; results feed `learned-tls.txt` (per-network, 30-day disk, live engine memory).

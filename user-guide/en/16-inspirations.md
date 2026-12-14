@@ -110,7 +110,7 @@ flowchart LR
 | Arena Addition (they didn't have) | Why better — Iran example |
 |:---|:---|
 | **Clean C11 core, libc only, 16 KB, 16K page-size** | zapret/byedpi raw: desktop Linux, needs NFQUEUE/root. We: 100% userspace VpnService via mmap — runs on any Android 10–15 without root. |
-| **14-route Multi-Race DoH** | Raw: one fixed DNS that itself gets filtered. We race 14 DoHs in waves (1/2/3), pick fastest healthy — even if 8.8.8.8 is poisoned (10.10.34.*). |
+| **20-route Multi-Race DoH** | Raw: one fixed DNS that itself gets filtered. We race 20 DoH routes in waves (1/2/3), pick fastest healthy — even if 8.8.8.8 is poisoned (10.10.34.*). |
 | **BlockCheck 5 packs (General/YouTube/Discord/CF/Social)** | Raw: manual, blind. We probe real ClientHellos and return winning technique per host — one tap to apply. |
 | **Per-network 30-day memory (512 slots)** | Raw: from zero each time. We remember winning trick per MCC+MNC/Wi-Fi for 30 days — no extra test second time. |
 | **ECH/ALPN + Auto TTL** | Raw: SNI only. When ECH is on, we split on ECH/ALPN header (outer SNI is just cover) and learn fake TTL from SessionID echo. |

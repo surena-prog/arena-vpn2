@@ -94,7 +94,7 @@ flowchart LR
 
 | 🔵 Aether | 🟠 Shroudly | 🟢 Geph5 | 🟣 VLESS |
 |:---:|:---:|:---:|:---:|
-| روزمره + استریم — `MASQUE H3/H2` · WARP · Tor | وقتی TLS را زدند — `C11` · zapret2 · DoH 14 مسیره | وقتی همه‌چیز مرد — ۸ توپولوژی · MelPoW | سرورت + IP تمیز — Zero-Xray · Warm Pool |
+| روزمره + استریم — `MASQUE H3/H2` · WARP · Tor | وقتی TLS را زدند — `C11` · zapret2 · DoH ۲۰ مسیره | وقتی همه‌چیز مرد — ۸ توپولوژی · MelPoW | سرورت + IP تمیز — Zero-Xray · Warm Pool |
 | **Rust + BoringSSL** | **C11 16KB** | **Rust rustls** | **Kotlin Zero-Go** |
 
 *جزئیاتِ صادقانهٔ هر موتور: [💡 فصل ۱۶ — از کجا آمدیم](user-guide/fa/16-inspirations.md)*
@@ -209,7 +209,7 @@ flowchart TB
 | Engine | When to use | Stack |
 |---|---|---|
 | **Aether** | Daily, streaming | Rust + BoringSSL · MASQUE H3/H2, WARP, Tor |
-| **Shroudly** | DPI eats TLS | C11 · zapret2 + ByeByeDPI, 14-DoH race |
+| **Shroudly** | DPI eats TLS | C11 · zapret2 + ByeByeDPI, 20-route Multi-Race DoH |
 | **Geph5** | Total blackout | Rust · 8 topologies, MelPoW |
 | **VLESS-WS** | Your server + clean IP | Kotlin · Zero-Xray, on-demand scanner + 6h pool |
 
