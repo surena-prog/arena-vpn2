@@ -79,6 +79,7 @@ run_gate "Canonical Kotlin inventory" python3 scripts/sync-kotlin-inventory.py -
 run_gate "Signing-material hygiene" python3 scripts/check-signing-hygiene.py
 
 run_gate "Network regression cleanup" python3 scripts/test-network-regression-cleanup.py
+run_gate "Network regression probes" python3 scripts/test-network-regression-checks.py
 run_gate "Shroudly studio simulation" node shroudly-studio/test.cjs
 
 printf '\n================ preflight summary ================\n'

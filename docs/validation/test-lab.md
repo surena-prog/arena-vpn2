@@ -8,7 +8,7 @@ From the repository root:
 
 | Command | Coverage | Prerequisites / limits |
 | --- | --- | --- |
-| `bash scripts/preflight.sh` | Shroudly C and JNI tests, static analysis, cross-layer contracts, Kotlin imports/layers/inventory, signing hygiene, network harness cleanup and studio simulation | GCC, Python 3 and Node. Tree-sitter Kotlin syntax is reported as skipped when its optional packages are absent. |
+| `bash scripts/preflight.sh` | Shroudly C and JNI tests, static analysis, cross-layer contracts, Kotlin imports/layers/inventory, signing hygiene, network harness cleanup and probe tests, and studio simulation | GCC, Python 3 and Node. Tree-sitter Kotlin syntax is reported as skipped when its optional packages are absent. |
 | `bash scripts/test-shroudly-c.sh --sanitize` | C tests with ASan and UBSan | Host sanitizer runtime; not a device test. |
 | `./gradlew testReleaseUnitTest lintVitalRelease -PallowMissingNativeLibs=true` | Android JVM unit tests and release lint | JDK 17, Android SDK and Gradle dependencies. Missing native libraries are allowed; the resulting build is not a release artifact. |
 | `node shroudly-studio/test.cjs` | Simulated studio interactions and preset parity | Does not connect a VPN. |
@@ -23,7 +23,7 @@ The job fetches x86_64 native binaries, builds a debug APK with the native-libra
 
 On failure, inspect the job summary and the `network-regression-results-<run id>` artifact, especially `network-regression-results.txt`, `logcat-run.txt`, emulator logs and final state. Distinguish app ANRs/crashes from system-server or other guest ANRs; a single sampled stack frame does not prove root cause. The failed PR 36 merge run showed both system and VPN-process ANRs and a missing TUN, but those observations alone do not establish whether starvation, app startup or another failure was decisive. Do not turn a failed connect into a pass merely by increasing timeouts.
 
-The cleanup handler collects final diagnostics on failure and stops the log capture and emulator on exit. `python3 scripts/test-network-regression-cleanup.py` checks the handler without a device. Emulator tests themselves require the configured macOS Intel runner, Android SDK, native binaries and network; the cleanup unit test does not replace them.
+The cleanup handler collects final diagnostics on failure and stops the log capture and emulator on exit. `python3 scripts/test-network-regression-cleanup.py` checks the handler without a device; `python3 scripts/test-network-regression-checks.py` checks TUN state and Java-crash attribution. An ADB query failure is not proof of TUN removal. The log check attributes AndroidRuntime Java crashes naming the app or its subprocess; it is not a complete native crash detector. Emulator tests themselves require the configured macOS Intel runner, Android SDK, native binaries and network; the cleanup unit test does not replace them.
 
 ## Device and release evidence
 

@@ -275,8 +275,18 @@ tcp_ok() {
   return 1
 }
 net_ok()  { dns_ok || tcp_ok || validated_ok; }
-tun_up()  { adb -s "$serial" shell ls /sys/class/net 2>/dev/null | grep -qE 'tun[0-9]+'; }
-tun_down() { ! tun_up; }
+# A failed adb query is unknown, never proof that a TUN was removed.
+tun_up() {
+  local interfaces
+  interfaces="$(adb -s "$serial" shell ls /sys/class/net 2>/dev/null)" || return 1
+  printf '%s\n' "$interfaces" | tr -d '\r' | grep -qE '^tun[0-9]+$'
+}
+tun_down() {
+  local interfaces
+  interfaces="$(adb -s "$serial" shell ls /sys/class/net 2>/dev/null)" || return 1
+  [[ -n "$interfaces" ]] || return 1
+  ! printf '%s\n' "$interfaces" | tr -d '\r' | grep -qE '^tun[0-9]+$'
+}
 ping_hint() { adb -s "$serial" shell timeout 6 ping -c 1 -W 3 8.8.8.8 2>&1 | head -n 2 | tr '\n' ' ' || true; }
 
 wait_for() { # wait_for <seconds> <fn>
@@ -679,12 +689,12 @@ if [ -n "$after_pid" ]; then
 else
   record "modem-data-app-alive" "FAIL (app process died during data flap)"
 fi
-if grep -E 'FATAL EXCEPTION|Process.*crash|has died' \
-  "$diag_dir/logcat-run.txt" "$diag_dir/logcat.txt" 2>/dev/null \
-  | grep -i "arena" | head -n 1 | grep -q .; then
-  record "modem-data-no-crash" "FAIL (arena.vpn fatal during data flap)"
-else
+if ! kill -0 "$LOGCAT_CAPTURE_PID" 2>/dev/null; then
+  record "modem-data-no-crash" "FAIL (logcat capture stopped)"
+elif python3 scripts/network-regression-check-log.py "$diag_dir/logcat-run.txt" "$pkg"; then
   record "modem-data-no-crash" "PASS"
+else
+  record "modem-data-no-crash" "FAIL (app fatal or unavailable logcat evidence)"
 fi
 
 echo "::notice file=scripts/network-regression.sh,line=559,title=NetRegPhase::phase=force-stop"
@@ -738,15 +748,12 @@ ping_ok && record "disconnect-ping" "PASS" || record "disconnect-ping" "PASS (in
 echo "::notice file=scripts/network-regression.sh,line=607,title=NetRegPhase::phase=final-logcat"
 
 # ---------------------------------------------------------------- 6. no fatal errors during the run
-if adb -s "$serial" logcat -d -t 4000 2>/dev/null \
-    | grep -A 3 'FATAL EXCEPTION' \
-    | grep -q 'com\.arena\.vpn'; then
-  record "no-fatal-errors" "FAIL"
-elif adb -s "$serial" logcat -d -t 4000 2>/dev/null \
-    | grep -qE 'UnsatisfiedLinkError.*com\.arena\.vpn'; then
-  record "no-fatal-errors" "FAIL"
-else
+if ! kill -0 "$LOGCAT_CAPTURE_PID" 2>/dev/null; then
+  record "no-fatal-errors" "FAIL (logcat capture stopped)"
+elif python3 scripts/network-regression-check-log.py "$diag_dir/logcat-run.txt" "$pkg"; then
   record "no-fatal-errors" "PASS"
+else
+  record "no-fatal-errors" "FAIL (app fatal or unavailable logcat evidence)"
 fi
 
 echo "network-regression: $failures failure(s). Results: $results"

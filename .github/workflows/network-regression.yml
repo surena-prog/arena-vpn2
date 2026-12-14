@@ -22,6 +22,8 @@ on:
       - "settings.gradle.kts"
       - "gradle.properties"
       - "scripts/network-regression.sh"
+      - "scripts/network-regression-check-log.py"
+      - "scripts/test-network-regression-*.py"
       - "scripts/android-emulator-*.sh"
       - ".github/workflows/network-regression.yml"
   workflow_dispatch:
@@ -41,8 +43,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Test regression harness cleanup
-        run: python3 scripts/test-network-regression-cleanup.py
+      - name: Test regression harness checks
+        run: |
+          python3 scripts/test-network-regression-cleanup.py
+          python3 scripts/test-network-regression-checks.py
 
       - name: Set up JDK 17 with Gradle cache
         uses: actions/setup-java@v6
