@@ -952,12 +952,28 @@ jobs:
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $RELEASE_FLAGS
             gh release upload "$TAG" dist-apks/* --clobber
           else
-            # shellcheck disable=SC2086
-            gh release create "$TAG" dist-apks/* \
-              --target "$GITHUB_SHA" \
-              --title "$TITLE" \
-              --notes "$NOTES" \
-              $RELEASE_FLAGS
+            # Recreating immediately after `gh release delete` races GitHub's eventual
+            # consistency for release names: run 49284896470 deleted arena-vless-lab,
+            # the very next `gh release create` failed, and the channel stayed missing.
+            # Retry the create before giving up; on final failure say which tag broke.
+            created=0
+            for attempt in 1 2 3 4; do
+              # shellcheck disable=SC2086
+              if gh release create "$TAG" dist-apks/* \
+                  --target "$GITHUB_SHA" \
+                  --title "$TITLE" \
+                  --notes "$NOTES" \
+                  $RELEASE_FLAGS; then
+                created=1
+                break
+              fi
+              echo "[!] gh release create $TAG failed (attempt $attempt); retrying in $((attempt * 5))s"
+              sleep $((attempt * 5))
+            done
+            if [ "$created" -ne 1 ]; then
+              echo "::error title=ReleaseCreateFailed::could not create release $TAG after 4 attempts"
+              exit 1
+            fi
           fi
 
           # Also publish a permanent versioned release when pushing a v* tag
