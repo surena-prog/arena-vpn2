@@ -32,14 +32,17 @@ jobs:
   plan:
     name: Select Native ABI Matrix
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       scope: ${{ steps.set-matrix.outputs.scope }}
     steps:
       - name: Determine target ABIs
         id: set-matrix
+        env:
+          IN_ABI_SCOPE: ${{ inputs.abi_scope }}
         run: |
-          if [[ "${{ github.ref_name }}" == v* ]] || [[ "${{ inputs.abi_scope }}" == "all-abis" ]]; then
+          if [[ "$GITHUB_REF_NAME" == v* ]] || [[ "${IN_ABI_SCOPE}" == "all-abis" ]]; then
             echo 'scope=all-abis' >> "$GITHUB_OUTPUT"
             echo 'matrix=[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86_64","target":"x86_64-linux-android"}]' >> "$GITHUB_OUTPUT"
           else
@@ -51,6 +54,8 @@ jobs:
     name: Compile Native (${{ matrix.abi }})
     needs: plan
     runs-on: ubuntu-24.04
+    # Cold cargo/ndk builds of rust+geph5+shroudly+Go per ABI.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +63,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Reclaim runner disk space
         run: |
@@ -71,22 +76,22 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install Go 1.26 (for lyrebird & psiphon-tunnel-core)
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: "1.26"
           cache: false
 
       - name: Install CMake and Ninja
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
 
       - name: Install Android NDK r26d
         id: ndk
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         with:
           ndk-version: r26d
 
       - name: Install prebuilt cargo-ndk
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-ndk
 
@@ -94,7 +99,7 @@ jobs:
         run: bash ./scripts/setup-deps.sh
 
       - name: Cache Rust cargo artifacts (${{ matrix.abi }})
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             rust/arena-jni -> target
@@ -145,13 +150,15 @@ jobs:
     name: Update Native Cache Manifest & Trigger APK
     needs: [plan, build-abi]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Publish native-manifest.json to arena-native-cache
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IN_TRIGGER_APK: ${{ inputs.trigger_apk_after }}
         run: |
           SHORT_SHA="${GITHUB_SHA:0:7}"
           SCOPE="${{ needs.plan.outputs.scope }}"
@@ -199,7 +206,7 @@ jobs:
             echo "- از این لحظه تمامی بیلدهای ورک‌فلوی **Fast APK Build** بدون کامپایل مجدد Rust/C/Go در حدود **۲ دقیقه** انجام می‌شوند."
           } >> "$GITHUB_STEP_SUMMARY"
 
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]] && [[ "${{ inputs.trigger_apk_after }}" == "true" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] && [[ "${IN_TRIGGER_APK}" == "true" ]]; then
             echo "[*] Triggering Fast APK workflow on ${GITHUB_REF_NAME} (scope=${SCOPE})..."
             gh workflow run android-apk.yml --ref "${GITHUB_REF_NAME}" -f build_scope="${SCOPE}" || true
           fi

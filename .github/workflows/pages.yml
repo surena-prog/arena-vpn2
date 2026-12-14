@@ -21,6 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       # configure-pages fails while GitHub Pages is disabled for this repository
       # (an admin/org setting no workflow token can flip — every run in this
@@ -30,11 +31,11 @@ jobs:
       # limitation visible instead of hiding it behind a green check.
       pages_setup: ${{ steps.pages.outcome }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Setup Pages
         id: pages
         continue-on-error: true
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
         with:
           enablement: true
       - name: Warn when the Pages site is not enabled
@@ -101,7 +102,7 @@ jobs:
           fi
           echo "✅ Pages site ready — $(find user-guide -name '*.md' | wc -l) pages + sitemap" >> $GITHUB_STEP_SUMMARY
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: _site
 
@@ -110,6 +111,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: build
     # Skipped (not failed) while the Pages site cannot be enabled — see the
     # build job's warning. Once an admin enables Pages, setup succeeds and
@@ -118,4 +120,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
