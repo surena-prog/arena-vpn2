@@ -625,12 +625,30 @@ pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeStartCore(
     EXPECT_INNER_OVERLAY.store(has_inner_overlay, Ordering::Relaxed);
     EXPECT_REVERSE_OVERLAY.store(has_reverse_overlay, Ordering::Relaxed);
 
-    let empty_c_args = match CString::new("[]") {
-        Ok(c) => c,
-        Err(_) => {
+    // v2.5.0 contract: `aether::run_with()` opens with `settings::fresh()`, which
+    // clears the in-process map the `parse_args(cleaned)` below just populated.
+    // The pre-2.5.0 core wrote the environment instead (`std::env::set_var`),
+    // which survived an empty "[]" re-parse — so passing an empty list used to be
+    // harmless and the job simply inherited what the first parse had set. Since
+    // 2.5.0 an empty list leaves the whole session on built-in defaults (no
+    // masque/gateway/upstream config), Aether can never connect. The job must
+    // therefore be handed the same argument list so `run_with()` re-applies it
+    // after the fresh(); this keeps the vendored core untouched.
+    let start_args = match serde_json::to_string(&cleaned) {
+        Ok(json_text) => match CString::new(json_text) {
+            Ok(c) => c,
+            Err(_) => {
+                return to_jstring(
+                    &env,
+                    "{\"ok\":false,\"error\":\"arguments contained null byte\"}",
+                )
+            }
+        },
+        Err(e) => {
             return to_jstring(
                 &env,
-                "{\"ok\":false,\"error\":\"arguments contained null byte\"}",
+                &json!({ "ok": false, "error": format!("argument serialisation failed: {e}") })
+                    .to_string(),
             )
         }
     };
@@ -663,7 +681,7 @@ pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeStartCore(
         sync_aether_runtime_env_locked(hd_stream_boost, requested_perf == "low");
         match aether::cli::parse_args(cleaned) {
             Ok(aether::cli::Parsed::Run) => {
-                unsafe { take_ffi_reply(aether::ffi::aether_core_start(empty_c_args.as_ptr())) }
+                unsafe { take_ffi_reply(aether::ffi::aether_core_start(start_args.as_ptr())) }
             }
             Ok(aether::cli::Parsed::Done) => json!({"ok": true, "done": true}).to_string(),
             Err(e) => json!({"ok": false, "error": e.to_string()}).to_string(),

@@ -1289,7 +1289,16 @@ class ArenaVpnService : VpnService() {
         }
         if (!isGenerationCurrent(generation)) return null
         var diag = AutoPilotSupervisor.parseDiagnosisJson(rawDiag)
-        if (diag == null || !diag.tcpTlsFragmentReachable) {
+        // Raw native verdict, BEFORE the mid-SNI reconcile below may upgrade it —
+        // without this line a reconciled cfEdge=true would hide the original false
+        // that decided the ladder in earlier runs.
+        Log.i(
+            "ArenaVpnService",
+            "orch: diag-native " + (diag?.let {
+                "udp=${it.udpQuicReachable} tcpFrag=${it.tcpTlsFragmentReachable} cfEdge=${it.cloudflareEdgeReachable}"
+            } ?: "null")
+        )
+        if (AutoPilotSupervisor.needsMidSniReconciliation(diag)) {
             val midSniHit = withContext(Dispatchers.IO) {
                 AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 1_850L)
             }
@@ -1304,9 +1313,22 @@ class ArenaVpnService : VpnService() {
                     "cfEdge=${diag.cloudflareEdgeReachable} dnsPoison=${diag.dnsPoisoned} " +
                     "strategy=${diag.recommendedStrategy.name}"
             )
+            // logcat too: this value PICKS the cascade ladder (cfEdge=false switches the
+            // default profile to the blackout ladder whose first step is the 180s
+            // PSIPHON_ONLY emergency — netreg's window can never outlast it). LogBuffer
+            // is file-only, so the annotation channel could never see why psiphon ran
+            // first (the same blind spot b40176b closed for terminal errors).
+            Log.i(
+                "ArenaVpnService",
+                "orch: diag udp=${diag.udpQuicReachable} tcpFrag=${diag.tcpTlsFragmentReachable} " +
+                    "cfEdge=${diag.cloudflareEdgeReachable} dnsPoison=${diag.dnsPoisoned} " +
+                    "strategy=${diag.recommendedStrategy.name} elapsed=${diag.elapsedMs}ms"
+            )
             if (settings.perIspCacheEnabled) {
                 NetworkCacheStore.recordDiagnosis(filesDir, netIdentity, diag)
             }
+        } else {
+            Log.i("ArenaVpnService", "orch: diag=null native-diagnose-no-result")
         }
         return diag
     }
@@ -1460,6 +1482,13 @@ class ArenaVpnService : VpnService() {
                 }
             activeNetworkHash = ""
             activeNetworkLabel = ""
+            // The final connect error must reach logcat too: telemetry alone is
+            // invisible to netreg's annotations, so a run could fail with no
+            // recorded reason at all ("connect failed" is the greppable phrase).
+            Log.e(
+                "ArenaVpnService",
+                "connect failed: ${errorTelemetry.lastError ?: "unknown (no lastError set)"}"
+            )
             publishTelemetry(
                 errorTelemetry.copy(phase = TunnelPhase.ERROR),
                 forceWidgetUpdate = true
@@ -2050,10 +2079,15 @@ class ArenaVpnService : VpnService() {
         if (!startOk) {
             val err = startObj?.get("error")?.jsonPrimitive?.contentOrNull
                 ?: "Failed to start Aether core"
+            // Logged (not just returned): the failure otherwise vanishes into a
+            // Result and netreg's logcat annotations can never show WHY the
+            // core did not start ("core start failed" is the greppable phrase).
+            Log.e("ArenaVpnService", "Aether core start failed: $err")
             return Result.failure(IllegalStateException(err))
         }
         val jobId = startObj?.get("job")?.jsonPrimitive?.longOrNull ?: -1L
         if (jobId <= 0L) {
+            Log.e("ArenaVpnService", "Aether core start failed: invalid job id reply=$startJson")
             return Result.failure(IllegalStateException("Native core returned invalid job id"))
         }
 
@@ -2189,6 +2223,7 @@ class ArenaVpnService : VpnService() {
             val startObj = parseJsonObj(ArenaNative.nativeStartCore(plan.argsJson))
             if (startObj?.get("ok")?.jsonPrimitive?.booleanOrNull != true) {
                 lastErr = startObj?.get("error")?.jsonPrimitive?.contentOrNull ?: lastErr
+                Log.e("ArenaVpnService", "Aether candidate core start failed: $lastErr")
                 continue
             }
             val jobId = startObj["job"]?.jsonPrimitive?.longOrNull ?: -1L
@@ -2599,6 +2634,7 @@ class ArenaVpnService : VpnService() {
         val jobId = reply?.get("job")?.jsonPrimitive?.longOrNull ?: -1L
         if (jobId <= 0L) {
             val err = reply?.get("error")?.jsonPrimitive?.contentOrNull ?: "Failed to start WARP registration job"
+            Log.e("ArenaVpnService", "Aether core start failed (register job): $err")
             return Result.failure(IllegalStateException(err))
         }
         var freedCleanly = false

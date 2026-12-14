@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.service.quicksettings.TileService
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -221,6 +222,10 @@ internal suspend fun ArenaVpnService.startAetherBridgeLegInternal(
                     )
                 }
                 lastErr = startCoreRes.exceptionOrNull()?.message ?: lastErr
+                Log.e(
+                    "AetherBridge",
+                    "Bridge core start failed: ${startCoreRes.exceptionOrNull()?.message ?: "no message"}"
+                )
                 continue
             }
             val jobId = startCoreRes.getOrThrow()

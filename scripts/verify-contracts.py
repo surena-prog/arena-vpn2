@@ -37,6 +37,7 @@ Checks (each also selectable by name):
     presets   every Kotlin Shroudly preset parses with the C11 DSL grammar
     shroudly  Shroudly CLI flags the host sends vs the flags its C11 parser reads
     settings  every persisted profile/settings field is read by some consumer
+    startargs the JNI → job argv handoff vs run_with()'s settings::fresh()
     android   manifest components, exported flags and foreground-service types vs the code
     docs      relative links in README/docs/roadmap resolve
     assets    the three hand-maintained Shroudly lists vs their parsers and caps
@@ -1298,9 +1299,121 @@ def check_sbom() -> CheckResult:
     return result
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# startargs: the JNI → job argument handoff must survive run_with()'s fresh()
+# ──────────────────────────────────────────────────────────────────────────────
+
+def check_startargs() -> CheckResult:
+    """Hand the job the argv the first parse validated.
+
+    v2.5.0's `run_with()` opens with `settings::fresh()`, which clears the
+    in-process map the JNI's synchronous `parse_args` just filled. The
+    pre-2.5.0 core wrote `std::env` instead — an empty `"[]"` re-parse could
+    not erase that, so the historical empty handoff was safe and silently
+    became a bug in the v2.5.0 merge: the job ran on built-in defaults (no
+    masque/gateway/upstream config) and Aether could never connect. This
+    check pins both halves of that contract: the core still resets the map
+    first, and the JNI still sends `cleaned` instead of a literal."""
+    result = CheckResult(
+        "startargs",
+        "JNI → aether job argv handoff vs run_with()'s settings::fresh()",
+    )
+    jni_path = os.path.join(ROOT, "rust", "arena-jni", "src", "lib.rs")
+    if not os.path.exists(jni_path):
+        result.fail("rust/arena-jni/src/lib.rs is missing")
+        return result
+    jni = strip_comments(read(jni_path))
+    jni_rel = os.path.relpath(jni_path, ROOT)
+
+    # 1. The core's run_with() still resets the map before parsing — the whole
+    #    handoff contract exists because of that ordering.
+    lib_path = os.path.join(AETHER_SRC, "lib.rs")
+    if not os.path.exists(lib_path):
+        result.fail("core/aether/src/lib.rs is missing")
+        return result
+    core = strip_comments(read(lib_path))
+    lib_rel = os.path.relpath(lib_path, ROOT)
+    run_at = core.find("pub async fn run_with")
+    if run_at == -1:
+        result.fail("could not locate `pub async fn run_with`", lib_rel)
+    else:
+        head = core[run_at : run_at + 2000]
+        fresh_at = head.find("settings::fresh()")
+        parse_at = head.find("parse_args")
+        if fresh_at == -1:
+            result.fail(
+                "run_with() no longer calls settings::fresh() — the handoff "
+                "contract changed; re-verify the JNI start path",
+                lib_rel,
+            )
+        elif parse_at != -1 and fresh_at > parse_at:
+            result.fail(
+                "settings::fresh() now runs after parse_args inside run_with() "
+                "— re-verify the JNI start path",
+                lib_rel,
+            )
+
+    # 2. Every aether_core_start call must receive a real argument list, never
+    #    a string literal (an empty "[]" leaves the session on defaults).
+    calls = [
+        (match.start(), match.group(1).strip())
+        for match in re.finditer(r"aether_core_start\(([^)]*)\)", jni)
+    ]
+    if not calls:
+        result.fail("aether_core_start is never called from arena-jni", jni_rel)
+        return result
+    for offset, arg in calls:
+        if arg.startswith('"'):
+            result.fail(
+                "aether_core_start receives a string literal — after "
+                "settings::fresh() an empty \"[]\" leaves the whole session on "
+                "built-in defaults and Aether can never connect",
+                f"{jni_rel}:{line_of(jni, offset)}",
+            )
+
+    # 3. The list handed over is serialised from `cleaned`, before the call, and
+    #    the call must use that very variable (not some other holder of "[]").
+    serialise = re.search(r"let\s+(\w+)\s*=\s*[^;]*serde_json::to_string\(\s*&cleaned\s*\)", jni)
+    if serialise is None:
+        result.fail(
+            "arena-jni never serialises `cleaned` for the job — parse_args "
+            "fills the settings map that run_with()'s fresh() then clears",
+            jni_rel,
+        )
+        return result
+    if serialise.start() > calls[0][0]:
+        result.fail(
+            "the serialisation of `cleaned` happens after aether_core_start — "
+            "the job would start with an empty list",
+            f"{jni_rel}:{line_of(jni, serialise.start())}",
+        )
+        return result
+    handoff = serialise.group(1)
+    for offset, arg in calls:
+        pointer = re.match(r"([A-Za-z_]\w*)\.as_ptr", arg)
+        if pointer is None:
+            result.fail(
+                f"aether_core_start does not receive `{handoff}` (got `{arg}`) — "
+                "the job would not get the argv the first parse validated",
+                f"{jni_rel}:{line_of(jni, offset)}",
+            )
+        elif pointer.group(1) != handoff:
+            result.fail(
+                f"aether_core_start receives `{pointer.group(1)}` but the argv "
+                f"handoff variable is `{handoff}`",
+                f"{jni_rel}:{line_of(jni, offset)}",
+            )
+    return result
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# registry
+# ──────────────────────────────────────────────────────────────────────────────
+
 CHECKS = {
     "jni": check_jni,
     "cli": check_cli,
+    "startargs": check_startargs,
     "ui": check_ui_flags,
     "env": check_env,
     "strings": check_strings,

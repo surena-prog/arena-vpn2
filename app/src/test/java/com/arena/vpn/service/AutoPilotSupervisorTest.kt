@@ -792,6 +792,30 @@ class AutoPilotSupervisorTest {
     }
 
     @Test
+    fun `mid-SNI reconciliation trigger covers the tcpFrag=true cfEdge=false combo`() {
+        // The combo that used to SKIP reconciliation and fall straight into the
+        // blackout ladder (first step = 180s PSIPHON_ONLY emergency).
+        assertTrue(
+            AutoPilotSupervisor.needsMidSniReconciliation(null)
+        )
+        assertTrue(
+            AutoPilotSupervisor.needsMidSniReconciliation(
+                NetworkDiagnosisResult(tcpTlsFragmentReachable = false, cloudflareEdgeReachable = true)
+            )
+        )
+        assertTrue(
+            AutoPilotSupervisor.needsMidSniReconciliation(
+                NetworkDiagnosisResult(tcpTlsFragmentReachable = true, cloudflareEdgeReachable = false)
+            )
+        )
+        assertFalse(
+            AutoPilotSupervisor.needsMidSniReconciliation(
+                NetworkDiagnosisResult(tcpTlsFragmentReachable = true, cloudflareEdgeReachable = true)
+            )
+        )
+    }
+
+    @Test
     fun `Log-5 blackout cascade still honors cached ISP TCP peer and explicit user Aether protocol first`() {
         val blackout = NetworkDiagnosisResult(
             udpQuicReachable = false,

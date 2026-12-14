@@ -216,6 +216,14 @@ else
   exit 1
 fi
 
+# `install -r` KEEPS old app data, so a local AVD previously used for manual
+# testing boots a DIFFERENT active profile than CI's fresh AVD (observed
+# 2026-12-07: a dirty local store entered psiphon while a fresh store boots
+# preset-masque-h3). Reset app data so every run exercises the shipped
+# first-run store; CI's fresh AVD gets this implicitly, pm clear is a no-op
+# there. Without it local and CI netreg runs are not the same test.
+adb shell pm clear "$pkg" > /dev/null 2>&1 || true
+
 adb logcat -c
 # MainActivity is deliberately NOT launched here: its first-run flow queues
 # the notifications permission dialog on top of the VPN consent (observed in
@@ -509,7 +517,11 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
     | grep -E 'am_anr' | tail -n 4 | tr '\n' ';' | head -c 700 || true)"
   # The :vpn process is repeatedly killed with "bg anr" (b664d6a) — the
   # ANR trace names the exact main-thread stack blocking the service.
-  anrdump="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' \
+  # Fetch the trace ONCE: the main block and the lock-holder block below
+  # are two passes over the same bytes (a second adb cat per failure is
+  # wasteful and can race the trace being rewritten).
+  anr_trace="$(adb -s "$serial" shell 'cat /data/anr/anr_* 2>/dev/null' | tr -d '\r' || true)"
+  anrdump="$(printf '%s\n' "$anr_trace" \
     | awk 'BEGIN{n=0}
       /^----- pid /{inours=0}
       /Cmd line: com.arena.vpn.debug:vpn/{inours=1}
@@ -518,6 +530,22 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
       cap {buf=buf $0 "|"; n++; if (n>90) {cap=0; last=buf}}
       END {printf "%s", last}' \
     | head -c 3500 || true)"
+  # B3: main's block says "waiting to lock <0x..> held by thread N" — pull thread
+  # N's OWN stack from the same :vpn pid section, or the trace never shows WHY
+  # storeJvmLock was held for 20s (the missing half of the createChannel ANR).
+  holder_tid="$(printf '%s\n' "$anrdump" | sed -n 's/.*held by thread \([0-9][0-9]*\).*/\1/p' | head -n1)"
+  holderdump=""
+  if [ -n "$holder_tid" ]; then
+    holderdump="$(printf '%s\n' "$anr_trace" \
+      | awk -v want="tid=$holder_tid" 'BEGIN{n=0}
+        /^----- pid /{inours=0}
+        /Cmd line: com.arena.vpn.debug:vpn/{inours=1}
+        inours && !cap && / prio=/ && match($0, /tid=[0-9]+/) && substr($0, RSTART, RLENGTH) == want {cap=1; n=0; buf=$0 "|"; next}
+        cap && (/^"/ || /^-----/) {cap=0; last=buf; next}
+        cap {buf=buf $0 "|"; n++; if (n>60) {cap=0; last=buf}}
+        END {printf "%s", last}' \
+      | head -c 2500 || true)"
+  fi
   keylines="$(grep -E 'Exception|Error|denied|Starting:|ForegroundService|result code|needsConsent' \
     "$diag_dir/netreg-connect.txt" 2>/dev/null \
     | head -c 500 | tr '\n' ';' || true)"
@@ -548,6 +576,14 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   vpndeath="$(grep -E 'Fatal signal.*arena\.vpn|ANR in com\.arena\.vpn|am_anr.*arena\.vpn|Process com\.arena\.vpn.*has died|Killing.*arena\.vpn.*adj|crashed service com\.arena\.vpn' \
     "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 14 | tr '\n' ';' | head -c 1400 || true)"
   crashhead="${crashhead}${crashhead:+ | }vpn=[${vpndeath}]"
+  # Aether core start failures ("core start failed", ArenaVpnService/AetherBridge
+  # Log.e sites) and the final connect error ("connect failed",
+  # abortFailedConnectSession) are the two reasons a run dies without any
+  # Fatal/ANR line — without this the annotation set can be empty while the
+  # core never started or every strategy timed out.
+  astart="$(grep -E 'core start failed|connect failed|aether core exited' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null | tail -n 4 | tr '\n' ';' | head -c 700 || true)"
+  crashhead="${crashhead}${crashhead:+ | }astart=[${astart}]"
   # Canary: prove this block was reached at all (317e314 stored vpn-connect
   # with line=1 — i.e. ANN_SEQ=1 — as if the diag records never ran).
   ANN_SEQ=$((ANN_SEQ + 1))
@@ -584,8 +620,10 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   fi
 
   # The vpn-connect record is the one annotation that has survived every
-  # run (last-error-wins in the checks API) — lead it with the frames.
-  record "vpn-connect" "FAIL seq=$ANN_SEQ anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}]"
+  # run (last-error-wins in the checks API) — lead it with the frames AND
+  # the aether/connect failure reason, which is the shortest path from a
+  # red run to its cause (the long am/vpl/crash tails truncate after it).
+  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}]"
   exit 1
 fi
 

@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.service.quicksettings.TileService
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -220,6 +221,16 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 nativeLibDir = applicationInfo.nativeLibraryDir,
                 wifiModemGuard = cascadeWifiGuard,
                 psiphonDnsOverride = psiphonDns
+            )
+            // Which profile actually drove the argv (entry's `profile=null` only shows the
+            // explicit override, not the store default) — the one line that answers "why did
+            // the core start psiphon / masque / geph" straight from logcat.
+            Log.i(
+                "ArenaVpnService",
+                "orch: aether plan step=$stepNum profile=${effectiveCandidateForAether.id} " +
+                    "proto=${effectiveCandidateForAether.protocol} " +
+                    "chain=${effectiveCandidateForAether.psiphonChainMode} " +
+                    "via=${effectiveCandidateForAether.h3HandshakeVia}"
             )
             currentTunTargetPort = if (candidate.gephChainMode == GephChainMode.CHAIN_INSIDE_TUNNEL) {
                 settings.gephBindPort
@@ -547,6 +558,10 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                     val resObj = pollObj["result"]?.jsonObject
                     lastFailureReason = resObj?.get("error")?.jsonPrimitive?.contentOrNull
                         ?: "Core exited during startup"
+                    // job_error is otherwise only written to LogBuffer (a file):
+                    // netreg's logcat annotations would show a red run with no
+                    // recorded reason while the core died on its first error.
+                    Log.e("ArenaVpnService", "aether core exited: $lastFailureReason")
                     ArenaNative.nativeFreeJob(jobId)
                     aetherSessionManager.clearIf(jobId)
                     jobExitedEarly = true
@@ -554,6 +569,11 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 }
                 if (isLocalPortListening(plan.tunTargetSocksPort)) {
                     portBound = true
+                    Log.i(
+                        "ArenaVpnService",
+                        "aether socks bound after ${System.currentTimeMillis() - bindStartedMs}ms " +
+                            "port=${plan.tunTargetSocksPort}"
+                    )
                     break
                 }
                 delay(if (System.currentTimeMillis() - bindStartedMs < 600L) 35L else 80L)
@@ -603,6 +623,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
             var verifiedInnerHop = ""
             var verifiedRtt = 0L
             var prevConnPhase: TunnelPhase? = null
+            var prevRawStage = ""
             var prevConnEp = ""
             var prevConnErr = ""
             var overlayReady = false
@@ -616,6 +637,9 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                     lastFailureReason = nativeTel["job_error"]?.jsonPrimitive?.contentOrNull
                         ?.takeIf { it.isNotBlank() }
                         ?: "Step ended before establishing tunnel"
+                    // Same visibility contract as the startup-exit site above:
+                    // the core's own error must reach logcat for netreg.
+                    Log.e("ArenaVpnService", "aether core exited: $lastFailureReason")
                     if (lastFailureReason.contains("400")) com.arena.vpn.diagnostics.HealthPing.recordLease400()
                     ArenaNative.nativeFreeJob(jobId)
                     aetherSessionManager.clearIf(jobId)
@@ -624,6 +648,11 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
 
                 if (!portBound && isLocalPortListening(plan.tunTargetSocksPort)) {
                     portBound = true
+                    Log.i(
+                        "ArenaVpnService",
+                        "aether socks bound late port=${plan.tunTargetSocksPort} " +
+                            "(after the 4.2s startup window; step loop picked it up)"
+                    )
                     if (settings.vpnMode == VpnRunMode.TUN_VPN && tunPfd != null) {
                         val tunRes = lifecycleMutex.withLock {
                             ensureTunAndHevConfigured(candidate, settings, plan)
@@ -636,6 +665,14 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
                 }
 
                 val rawStage = nativeTel?.get("stage")?.jsonPrimitive?.contentOrNull ?: "scanning"
+                if (rawStage != prevRawStage) {
+                    prevRawStage = rawStage
+                    Log.i(
+                        "ArenaVpnService",
+                        "aether stage=$rawStage cands=${nativeTel?.get("candidates_found")?.jsonPrimitive?.intOrNull ?: 0} " +
+                            "err=${nativeTel?.get("last_error")?.jsonPrimitive?.contentOrNull.orEmpty()}"
+                    )
+                }
                 val mappedPhase = if (isWatchdogSoftRebind && rawStage != "connected") {
                     TunnelPhase.RECONNECTING
                 } else {

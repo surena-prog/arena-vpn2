@@ -2081,6 +2081,19 @@ object AutoPilotSupervisor {
      * fragmented TLS probe succeeded on a clean Cloudflare port, upgrade the diagnosis so
      * Auto-Pilot runs `MASQUE_H2_FRAGMENT` instead of falsely entering blackout mode (`Psiphon`).
      */
+    /**
+     * Whether [reconcileDiagnosisWithMidSniProbe] must run for `diag`: the native
+     * diagnosis produced nothing, lost the fragmented-TLS probe, OR reported the
+     * inconsistent `tcpFrag=true / cfEdge=false` combo. That third case used to skip
+     * reconciliation entirely and drop Auto-Pilot into the blackout ladder — first
+     * step for the default MASQUE_H3 profile is the 180s PSIPHON_ONLY emergency,
+     * which no connect window can outlast — even though a clean mid-SNI probe to
+     * the same edge would have upgraded the verdict. On a probe miss the diagnosis
+     * is returned untouched: two failed probes IS the blackout.
+     */
+    internal fun needsMidSniReconciliation(diag: NetworkDiagnosisResult?): Boolean =
+        diag == null || !diag.tcpTlsFragmentReachable || !diag.cloudflareEdgeReachable
+
     internal fun reconcileDiagnosisWithMidSniProbe(
         diag: NetworkDiagnosisResult?,
         midSniHit: Pair<String, Long>?,

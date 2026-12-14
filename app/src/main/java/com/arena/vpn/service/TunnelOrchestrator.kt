@@ -83,7 +83,10 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         if (!isGenerationCurrent(generation)) return
 
         var store = ArenaRepository.loadStore(this)
-        Log.i("ArenaVpnService", "orch: store loaded engine=${store.settings.engineMode}")
+        Log.i(
+            "ArenaVpnService",
+            "orch: store loaded engine=${store.settings.engineMode} active=${store.activeProfileId}"
+        )
         // The snapshot this orchestrator's edits are based on; lets the save merge with a
         // concurrent UI write instead of overwriting it (`BUG-2026-050`).
         val storeBase = store
