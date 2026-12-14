@@ -7,6 +7,66 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 
 ## [Unreleased]
 
+### Fixed
+
+- **Network Regression: a cached false-blackout verdict now gets re-verified
+  before it reorders the ladder** — `TunnelCascadeOrchestrator` re-probes a
+  `cfEdge=false` verdict with the mid-SNI rescue (Log-5 path, ≤3 s) right
+  before `buildCascadeSteps`. Previously the verdict was cached for 10 minutes
+  and `shouldRunProbe` requires `diagnosis == null`, so one diagnosis computed
+  on a starved host (run 49224122304: post-install dex2oat + phone/systemui
+  ANR storm) poisoned every later session: the deliberate 180 s
+  `PSIPHON_ONLY`-first emergency step burned the connect window and
+  `vpn-connect` failed with no tun in 90 s. Logs `orch: diag-recheck …`.
+
+- **Service create no longer pays heavy class-init under the 20 s executing
+  budget** — `ArenaApplication` warms `TelemetryManager()`/`RuntimeTelemetry`
+  `<clinit>` on the existing `arena-channel-init` daemon thread at process
+  start; the merge-run ANR was
+  `RuntimeTelemetry.<clinit> ← TelemetryManager.<init> ← handleCreateService`
+  (state=R, 1.25 s CPU in 20 s wall), which starved `startService` and got
+  `:vpn` bg-ANR-killed four times.
+
+- **Native cache freshness is now gated, not assumed** — `fetch-native.sh`
+  gains `ARENA_REQUIRE_FRESH=1`: integrity (per-file sha256, BUG-2026-047)
+  proves the cache is internally consistent but cannot see a source change, so
+  a rust-changing push racing `android-apk.yml`'s refresh could hand the
+  emulator yesterday's `.so` files to test against today's JNI. The gate exits
+  5 with `stale_fields`, and `network-regression.yml` rebuilds exactly those
+  components (rust/geph5/shroudly) from source before assembling. Trigger
+  paths now include `rust/**` and `core/**`.
+
+- **`native-core.yml` manifest publishing restored the integrity data it was
+  wiping** — the heredoc manifest dropped `so_sha256` (disabling the BUG-2026-047
+  check for every consumer until the next android-apk run) and its inline hash
+  recipe had already drifted (no `Cargo.lock`). It now merge-writes through
+  `native-manifest.py` with hashes from the shared helper.
+
+### Added
+
+- **🔬 Audit Lab** — `scripts/audit-lab.sh` + `.github/workflows/audit-lab.yml`:
+  one entry point for every non-emulator gate (preflight's 9 gates, workflow
+  `run:`-block shellcheck, YAML parse, trigger-path coverage, version
+  consistency `CHANGELOG ↔ gradle ↔ android-apk`, workflow script references,
+  conflict markers, single-source native hash recipes, docs link integrity
+  widened to `user-guide/` + root documents, advisory native-cache freshness
+  report).
+
+- **`scripts/native-src-hash.py`** — single source of truth for the
+  `rust`/`geph5`/`shroudly` source-tree hashes recorded in
+  `native-manifest.json` (`shroudly_src_hash` is a new field; a C-only change
+  now refreshes the cache instead of serving the previous version's
+  `libshroudlycore_jni.so`).
+
+- **Netreg ladder evidence in the FAIL record** — `diag=[…]` captures
+  `orch: diag / aether plan / store loaded / entry` lines from logcat; the
+  3000-byte `log=` tail used to trim exactly the lines that explain why
+  `PSIPHON_ONLY` ran first.
+
+- **README rewrite** — rebuilt structure with CI badge row, three-layer gate
+  table (preflight / audit lab / contracts+tests+emulator), native freshness
+  row, and an expanded English section.
+
 ## [1.2.0] - 2026-12-07
 
 The **LN-31 correctness + v2.5.0 exposure release**: the Shroudly x VLESS

@@ -157,21 +157,36 @@ jobs:
           SCOPE="${{ needs.plan.outputs.scope }}"
           NOW_UTC="$(date -u '+%Y-%m-%d %H:%M UTC')"
           STAMP="boring5.3.0-${SHORT_SHA}"
-          RUST_SRC_HASH="$(find rust core/aether -type f \( -name '*.rs' -o -name 'Cargo.toml' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
-          GEPH5_SRC_HASH="$(find core/geph5-relay scripts/build-geph5.sh -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name '*.sh' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
+          # Single source of truth for the source hashes (scripts/native-src-hash.py).
+          # The old inline recipe here had ALREADY drifted from android-apk.yml — it
+          # omitted Cargo.lock, so a dependency bump looked "fresh" to this workflow and
+          # "stale" to the other one. One helper, one hash, no drift (audit-lab enforces).
+          RUST_SRC_HASH="$(python3 ./scripts/native-src-hash.py --field rust)"
+          GEPH5_SRC_HASH="$(python3 ./scripts/native-src-hash.py --field geph5)"
+          SHROUDLY_SRC_HASH="$(python3 ./scripts/native-src-hash.py --field shroudly)"
 
-          cat > native-manifest.json <<EOF
-          {
-            "stamp": "${STAMP}",
-            "commit": "${GITHUB_SHA}",
-            "short_commit": "${SHORT_SHA}",
-            "scope": "${SCOPE}",
-            "boring_version": "5.3.0",
-            "rust_src_hash": "${RUST_SRC_HASH}",
-            "geph5_src_hash": "${GEPH5_SRC_HASH}",
-            "updated_at_utc": "${NOW_UTC}"
-          }
-          EOF
+          # Merge into the current manifest — never rewrite it from scratch. The heredoc
+          # this replaces dropped `so_sha256` (per-file integrity, BUG-2026-047) and every
+          # field it did not know about (BUG-2026-046): one run of this workflow used to
+          # disable the integrity check for every consumer until android-apk republished.
+          MERGE_DIR="$(mktemp -d)"
+          gh release download arena-native-cache -p native-manifest.json -D "$MERGE_DIR" --clobber >/dev/null 2>&1 || true
+          if [ "$SCOPE" = "all-abis" ]; then ABIS="arm64-v8a armeabi-v7a x86_64"; else ABIS="arm64-v8a"; fi
+          TARBALL_DIR="$(mktemp -d)"
+          for abi in $ABIS; do
+            gh release download arena-native-cache -p "jniLibs-${abi}.tar.gz" -D "$TARBALL_DIR" --clobber
+          done
+          python3 ./scripts/native-manifest.py write \
+            --out native-manifest.json \
+            --existing "$MERGE_DIR/native-manifest.json" \
+            --stamp "$STAMP" \
+            --commit "$GITHUB_SHA" \
+            --scope "$SCOPE" \
+            --abis "$ABIS" \
+            --tarballs "$TARBALL_DIR" \
+            --rust-hash "$RUST_SRC_HASH" \
+            --geph5-hash "$GEPH5_SRC_HASH" \
+            --shroudly-hash "$SHROUDLY_SRC_HASH"
 
           NOTES="$(printf 'Prebuilt native core (`libarena_jni.so`, `libshroudlycore_jni.so`, `libhev-socks5-tunnel.so`, `liblyrebird.so`, `libpsiphon.so`, `libgeph5.so`).\n- **Commit**: `%s`\n- **Scope**: `%s`\n- **BoringSSL crate**: `boring = 5.3.0`\n- **Geph5 Relay**: `v0.5.0` (`rustls` + `ring`, 16 KB aligned)\n- **Updated**: `%s`' "$SHORT_SHA" "$SCOPE" "$NOW_UTC")"
           gh release edit arena-native-cache --title "Arena Prebuilt Native Core (${STAMP})" --notes "$NOTES" --prerelease

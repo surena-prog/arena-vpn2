@@ -183,28 +183,36 @@ jobs:
           SEED_CACHE_RELEASE: "1"
         run: |
           chmod +x ./scripts/fetch-native.sh ./scripts/build-shroudly.sh ./scripts/build-geph5.sh
-          # Cargo.lock is part of the source identity: a dependency bump changes the binary but
-          # not a single .rs file, so it used to leave the cache looking fresh (BUG-2026-046).
-          RUST_SRC_HASH="$(find rust core/aether -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
-          GEPH5_SRC_HASH="$(find core/geph5-relay scripts/build-geph5.sh -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name '*.sh' \) ! -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
+          # Single source of truth: scripts/native-src-hash.py — the inline `find | sha256sum`
+          # recipes used to live here, and any second copy is a second hash (silent staleness;
+          # audit-lab fails if a workflow re-implements the recipe). Cargo.lock and
+          # scripts/setup-deps.sh (quiche pin) are part of the rust identity: a dependency or
+          # pin bump changes the binary without touching a single .rs file (BUG-2026-046).
+          RUST_SRC_HASH="$(python3 ./scripts/native-src-hash.py --field rust)"
+          GEPH5_SRC_HASH="$(python3 ./scripts/native-src-hash.py --field geph5)"
+          SHROUDLY_SRC_HASH="$(python3 ./scripts/native-src-hash.py --field shroudly)"
           echo "rust_src_hash=${RUST_SRC_HASH}" >> "$GITHUB_OUTPUT"
           echo "geph5_src_hash=${GEPH5_SRC_HASH}" >> "$GITHUB_OUTPUT"
+          echo "shroudly_src_hash=${SHROUDLY_SRC_HASH}" >> "$GITHUB_OUTPUT"
           if ARENA_REQUIRE_GEPH5=0 bash ./scripts/fetch-native.sh ${{ steps.meta.outputs.fetch_args }}; then
             STAMP="$(cat app/src/main/jniLibs/.native-stamp 2>/dev/null || echo 'prebuilt-boring5.3.0')"
             echo "needs_bootstrap=false" >> "$GITHUB_OUTPUT"
             CACHED_RUST_HASH=""
             CACHED_GEPH5_HASH=""
+            CACHED_SHROUDLY_HASH=""
             # `fetch-native.sh` keeps the manifest next to the binaries it just restored, so the
             # cached hashes come from the cache itself instead of a second network call that can
             # fail on its own and leave both values empty.
             if [ -f app/src/main/jniLibs/.native-manifest.json ]; then
               CACHED_RUST_HASH="$(jq -r '.rust_src_hash // ""' app/src/main/jniLibs/.native-manifest.json 2>/dev/null || true)"
               CACHED_GEPH5_HASH="$(jq -r '.geph5_src_hash // ""' app/src/main/jniLibs/.native-manifest.json 2>/dev/null || true)"
+              CACHED_SHROUDLY_HASH="$(jq -r '.shroudly_src_hash // ""' app/src/main/jniLibs/.native-manifest.json 2>/dev/null || true)"
             fi
-            if [ -z "$CACHED_RUST_HASH" ] || [ -z "$CACHED_GEPH5_HASH" ]; then
+            if [ -z "$CACHED_RUST_HASH" ] || [ -z "$CACHED_GEPH5_HASH" ] || [ -z "$CACHED_SHROUDLY_HASH" ]; then
               if gh release download arena-native-cache -p native-manifest.json -D "$RUNNER_TEMP" --clobber >/dev/null 2>&1; then
                 CACHED_RUST_HASH="$(jq -r '.rust_src_hash // ""' "$RUNNER_TEMP/native-manifest.json" 2>/dev/null || true)"
                 CACHED_GEPH5_HASH="$(jq -r '.geph5_src_hash // ""' "$RUNNER_TEMP/native-manifest.json" 2>/dev/null || true)"
+                CACHED_SHROUDLY_HASH="$(jq -r '.shroudly_src_hash // ""' "$RUNNER_TEMP/native-manifest.json" 2>/dev/null || true)"
               fi
             fi
             if [ -n "${CACHED_RUST_HASH}" ] && [ "${CACHED_RUST_HASH}" != "${RUST_SRC_HASH}" ]; then
@@ -223,6 +231,15 @@ jobs:
             else
               echo "needs_geph5_refresh=false" >> "$GITHUB_OUTPUT"
             fi
+            # Shroudly C11: unlike rust/geph5 there was no refresh gate at all — a C-only change
+            # left the cache serving yesterday's libshroudlycore_jni.so to every consumer
+            # (the user-reported "native cache is from the previous version" class).
+            if [ -z "${CACHED_SHROUDLY_HASH}" ] || [[ "$CACHED_SHROUDLY_HASH" != "$SHROUDLY_SRC_HASH" ]]; then
+              echo "[*] Shroudly C11 source changed (${CACHED_SHROUDLY_HASH:-none} -> ${SHROUDLY_SRC_HASH}); cache refresh needed."
+              echo "needs_shroudly_refresh=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "needs_shroudly_refresh=false" >> "$GITHUB_OUTPUT"
+            fi
             # A mismatch is repaired whenever it is found. The old condition also required a
             # `git diff HEAD~5..HEAD` touching rust/, which meant a cache that drifted by hand (or a
             # manifest clobbered by the seed path) could stay stale forever (BUG-2026-046).
@@ -239,14 +256,49 @@ jobs:
             echo "needs_bootstrap=true" >> "$GITHUB_OUTPUT"
             echo "needs_rust_refresh=false" >> "$GITHUB_OUTPUT"
             echo "needs_geph5_refresh=false" >> "$GITHUB_OUTPUT"
+            echo "needs_shroudly_refresh=false" >> "$GITHUB_OUTPUT"
             echo "cached_rust_hash=" >> "$GITHUB_OUTPUT"
             echo "native_stamp=bootstrap-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compile fresh C11 libshroudlycore_jni.so (~2s)
-        if: steps.fetch-native.outputs.needs_bootstrap != 'true' && steps.fetch-native.outputs.needs_rust_refresh != 'true' && steps.fetch-native.outputs.needs_geph5_refresh != 'true'
+        if: steps.fetch-native.outputs.needs_bootstrap != 'true' && steps.fetch-native.outputs.needs_rust_refresh != 'true' && steps.fetch-native.outputs.needs_geph5_refresh != 'true' && steps.fetch-native.outputs.needs_shroudly_refresh != 'true'
         run: |
           bash ./scripts/build-shroudly.sh ${{ steps.meta.outputs.build_abis }}
+
+      # C-only source change: rebuild libshroudlycore_jni.so everywhere and republish the
+      # tarballs + manifest (with the new shroudly_src_hash) so consumers stop receiving the
+      # previous version's binaries. Runs only when nothing else already rebuilt+uploaded
+      # shroudly as part of a rust/geph5/bootstrap refresh.
+      - name: Refresh shroudly C11 cache on source change
+        if: steps.fetch-native.outputs.needs_bootstrap != 'true' && steps.fetch-native.outputs.needs_rust_refresh != 'true' && steps.fetch-native.outputs.needs_geph5_refresh != 'true' && steps.fetch-native.outputs.needs_shroudly_refresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+        run: |
+          bash ./scripts/build-shroudly.sh ${{ steps.meta.outputs.build_abis }}
+          ARCHIVES=()
+          for abi in ${{ steps.meta.outputs.build_abis }}; do
+            tar -czf "jniLibs-${abi}.tar.gz" -C app/src/main/jniLibs "$abi"
+            ARCHIVES+=("jniLibs-${abi}.tar.gz")
+          done
+          python3 ./scripts/native-manifest.py write \
+            --out native-manifest.json \
+            --existing app/src/main/jniLibs/.native-manifest.json \
+            --stamp "boring5.3.0-${GITHUB_SHA:0:7}" \
+            --commit "${GITHUB_SHA}" \
+            --scope "${{ steps.meta.outputs.scope }}" \
+            --abis "${{ steps.meta.outputs.build_abis }}" \
+            --tarballs . \
+            --shroudly-hash "${{ steps.fetch-native.outputs.shroudly_src_hash }}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-attempt "${GITHUB_RUN_ATTEMPT}"
+          gh release upload arena-native-cache "${ARCHIVES[@]}" native-manifest.json --clobber
+          if [[ "${{ steps.meta.outputs.scope }}" == "arm64-only" ]]; then
+            rm -rf app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
+          fi
 
       - name: Install Rust toolchain (bootstrap, Rust JNI, or Geph5 relay change)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
@@ -265,9 +317,9 @@ jobs:
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true'
         uses: lukka/get-cmake@latest
 
-      - name: Install Android NDK r26d (bootstrap, Rust JNI, or Geph5 relay change)
+      - name: Install Android NDK r26d (bootstrap, Rust JNI, Geph5 relay, or Shroudly C11 change)
         id: ndk
-        if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
+        if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true' || steps.fetch-native.outputs.needs_shroudly_refresh == 'true'
         uses: nttld/setup-ndk@v1
         with:
           ndk-version: r26d
@@ -348,6 +400,7 @@ jobs:
             --tarballs . \
             --rust-hash "${KEEP_RUST_HASH}" \
             --geph5-hash "${{ steps.fetch-native.outputs.geph5_src_hash }}" \
+            --shroudly-hash "${{ steps.fetch-native.outputs.shroudly_src_hash }}" \
             --run-id "${GITHUB_RUN_ID}" \
             --run-attempt "${GITHUB_RUN_ATTEMPT}"
           gh release upload arena-native-cache "${ARCHIVES[@]}" native-manifest.json --clobber
@@ -422,6 +475,7 @@ jobs:
             --tarballs . \
             --rust-hash "${{ steps.fetch-native.outputs.rust_src_hash }}" \
             --geph5-hash "${{ steps.fetch-native.outputs.geph5_src_hash }}" \
+            --shroudly-hash "${{ steps.fetch-native.outputs.shroudly_src_hash }}" \
             --run-id "${GITHUB_RUN_ID}" \
             --run-attempt "${GITHUB_RUN_ATTEMPT}"
           gh release upload arena-native-cache "${ARCHIVES[@]}" native-manifest.json --clobber
@@ -453,6 +507,7 @@ jobs:
             --tarballs . \
             --rust-hash "${{ steps.fetch-native.outputs.rust_src_hash }}" \
             --geph5-hash "${{ steps.fetch-native.outputs.geph5_src_hash }}" \
+            --shroudly-hash "${{ steps.fetch-native.outputs.shroudly_src_hash }}" \
             --run-id "${GITHUB_RUN_ID}" \
             --run-attempt "${GITHUB_RUN_ATTEMPT}"
           if gh release view arena-native-cache >/dev/null 2>&1; then
@@ -897,12 +952,28 @@ jobs:
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $RELEASE_FLAGS
             gh release upload "$TAG" dist-apks/* --clobber
           else
-            # shellcheck disable=SC2086
-            gh release create "$TAG" dist-apks/* \
-              --target "$GITHUB_SHA" \
-              --title "$TITLE" \
-              --notes "$NOTES" \
-              $RELEASE_FLAGS
+            # Recreating immediately after `gh release delete` races GitHub's eventual
+            # consistency for release names: run 49284896470 deleted arena-vless-lab,
+            # the very next `gh release create` failed, and the channel stayed missing.
+            # Retry the create before giving up; on final failure say which tag broke.
+            created=0
+            for attempt in 1 2 3 4; do
+              # shellcheck disable=SC2086
+              if gh release create "$TAG" dist-apks/* \
+                  --target "$GITHUB_SHA" \
+                  --title "$TITLE" \
+                  --notes "$NOTES" \
+                  $RELEASE_FLAGS; then
+                created=1
+                break
+              fi
+              echo "[!] gh release create $TAG failed (attempt $attempt); retrying in $((attempt * 5))s"
+              sleep $((attempt * 5))
+            done
+            if [ "$created" -ne 1 ]; then
+              echo "::error title=ReleaseCreateFailed::could not create release $TAG after 4 attempts"
+              exit 1
+            fi
           fi
 
           # Also publish a permanent versioned release when pushing a v* tag

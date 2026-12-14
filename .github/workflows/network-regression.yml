@@ -21,6 +21,18 @@ on:
       - "scripts/network-regression.sh"
       - "scripts/android-emulator-*.sh"
       - ".github/workflows/network-regression.yml"
+      # Native sources feed the APK through arena-native-cache: a rust/C change must run the
+      # emulator against natives rebuilt from THIS checkout (freshness gate + rebuild below),
+      # not against whatever the cache happened to hold when android-apk.yml lost the race.
+      - "rust/**"
+      - "core/**"
+      - "scripts/build-native.sh"
+      - "scripts/build-shroudly.sh"
+      - "scripts/build-geph5.sh"
+      - "scripts/setup-deps.sh"
+      - "scripts/fetch-native.sh"
+      - "scripts/native-src-hash.py"
+      - "scripts/native-manifest.py"
   workflow_dispatch:
 
 concurrency:
@@ -33,7 +45,10 @@ jobs:
     # Same host constraint as android-emulator-smoke: hosted Linux has no /dev/kvm;
     # Intel macOS runs the x86_64 guest on Hypervisor.framework.
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    # 60 was the pre-freshness-gate budget: when the native cache is stale this job
+    # now also rebuilds rust/geph5/shroudly from source (+~10 min cold cargo), which
+    # must not push a legitimate run into a timeout kill.
+    timeout-minutes: 75
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -52,13 +67,124 @@ jobs:
       # up. The arena-native-cache release carries the verified x86_64
       # prebuilts (~3s); fail fast if libarena_jni.so is still missing so
       # this can never regress into another silent 90s timeout.
-      - name: Fetch prebuilt native libraries (x86_64)
+      # Freshness gate: integrity (manifest per-file sha256, BUG-2026-047) proves the cache is
+      # internally consistent — it cannot see a rust/C source change. A rust-changing push
+      # starts android-apk.yml (cache refresh) and this workflow (cache consumer) together, so
+      # without this gate the emulator can silently test yesterday's natives against today's
+      # JNI code (the "native cache is from the previous version" failure class). Exit 5 =
+      # stale; stale_fields drives the rebuild steps below.
+      - name: Fetch prebuilt native libraries (x86_64, freshness-gated)
+        id: natives
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          chmod +x ./scripts/fetch-native.sh
-          ./scripts/fetch-native.sh x86_64
+          chmod +x ./scripts/fetch-native.sh ./scripts/build-shroudly.sh ./scripts/build-geph5.sh
+          set +e
+          ARENA_REQUIRE_FRESH=1 ./scripts/fetch-native.sh x86_64
+          rc=$?
+          set -e
+          if [ "$rc" -eq 5 ]; then
+            echo "::notice title=NativeCacheStale::arena-native-cache does not match this checkout; rebuilding the stale components from source."
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
           test -s app/src/main/jniLibs/x86_64/libarena_jni.so
+
+      - name: Set up Rust toolchain (stale native rebuild)
+        if: steps.natives.outputs.stale_fields != ''
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+
+      - name: Install Android NDK r26d (stale native rebuild)
+        id: ndk
+        if: steps.natives.outputs.stale_fields != ''
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+
+      - name: Install cargo-ndk (stale native rebuild)
+        if: steps.natives.outputs.stale_fields != ''
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Rebuild stale natives (x86_64) from source
+        if: steps.natives.outputs.stale_fields != ''
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_API_LEVEL: "29"
+          STALE_FIELDS: ${{ steps.natives.outputs.stale_fields }}
+        run: |
+          set -euo pipefail
+          echo "bash: $(bash --version | head -1)"
+          echo "stale fields: ${STALE_FIELDS}"
+          # Every component build reports its own log tail on failure — the first
+          # run of this step died with a bare "exit 127" and no log access could
+          # name the command (macOS bash 3.2 vs `mapfile` was the culprit).
+          rebuild() {
+            local label="$1"; shift
+            echo "::group::rebuild ${label}"
+            set +e
+            "$@" 2>&1 | tee "/tmp/rebuild-${label}.log"
+            local rc=${PIPESTATUS[0]}
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              encoded="$(tail -n 90 "/tmp/rebuild-${label}.log" | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+              echo "::error title=NativeRebuildError-${label}::${encoded}"
+              exit "$rc"
+            fi
+            echo "::endgroup::"
+          }
+          rebuild_rust() {
+            # This body runs inside rebuild()'s pipeline subshell, where the parent
+            # temporarily disabled errexit — turn it back on so the first failing
+            # command aborts instead of leaking into readelf/cp on a missing .so.
+            set -e
+            bash ./scripts/setup-deps.sh
+            if [ ! -f rust/arena-jni/Cargo.lock ] && [ -f core/aether/Cargo.lock ]; then
+              cp -f core/aether/Cargo.lock rust/arena-jni/Cargo.lock
+            fi
+            # Quoted whole-assignment: the RUSTFLAGS value contains spaces, and an
+            # unquoted export splits it — the first run set RUSTFLAGS="-C" and rustc
+            # died with "unknown codegen option: --target".
+            export "BORING_BSSL_RUST_CPPLIB_x86_64_linux_android=static:-bundle=c++"
+            export "CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+            (cd rust/arena-jni && cargo ndk -t x86_64 --platform 29 build --release)
+            built_so="rust/arena-jni/target/x86_64-linux-android/release/libarena_jni.so"
+            # Symbol sanity (same as android-apk.yml): the JNI entry must exist and no
+            # BoringSSL/C++ symbol may be unresolved. readelf is GNU-only; macOS runners
+            # get llvm-readelf from the NDK we just installed.
+            READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
+            if [ ! -x "$READELF" ]; then READELF="$(command -v readelf || true)"; fi
+            if [ -n "$READELF" ]; then
+              dynsyms="$("$READELF" -Ws "$built_so")"
+              grep -q "Java_com_arena_vpn_core_ArenaNative_nativeStartCore" <<<"$dynsyms"
+              bad_und="$(awk '/ UND / && $5 != "WEAK" { for (i=6; i<=NF; i++) if ($i == "UND" && (i+1)<=NF) { print $(i+1); break } }' <<<"$dynsyms" | sed 's/@.*//' | grep -E '^(SSL_|CRYPTO_|OPENSSL_|BORINGSSL_|EVP_|BIO_|X509_|_ZN)' || true)"
+              if [ -n "$bad_und" ]; then
+                echo "Unresolved BoringSSL/C++ symbols in $built_so: $bad_und" >&2
+                exit 1
+              fi
+            else
+              echo "::notice title=ReadelfMissing::skipping symbol sanity check (no readelf/llvm-readelf)"
+            fi
+            cp -f "$built_so" app/src/main/jniLibs/x86_64/libarena_jni.so
+          }
+          fields=" ${STALE_FIELDS} "
+          if [[ "$fields" == *" shroudly "* ]]; then
+            rebuild shroudly bash ./scripts/build-shroudly.sh x86_64
+          fi
+          if [[ "$fields" == *" geph5 "* ]]; then
+            rebuild geph5 bash ./scripts/build-geph5.sh x86_64
+          fi
+          if [[ "$fields" == *" rust "* ]]; then
+            rebuild rust rebuild_rust
+          fi
+          # The APK must ship a complete, non-empty native set after the rebuild.
+          for so in libarena_jni.so libhev-socks5-tunnel.so liblyrebird.so libpsiphon.so libshroudlycore_jni.so; do
+            test -s "app/src/main/jniLibs/x86_64/$so"
+          done
 
       - name: Assemble non-publishing x86_64 debug APK
         run: |

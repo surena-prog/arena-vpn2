@@ -1004,8 +1004,15 @@ _LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 def check_docs() -> CheckResult:
     result = CheckResult("docs", "relative links in README/docs/roadmap resolve")
     docs = [os.path.join(ROOT, "README.md")]
-    for directory in ("docs", "roadmap"):
+    # user-guide + root documents were outside the scan until the audit lab widened it:
+    # 192 relative links across 42 files resolved clean on the first run, so the wider
+    # scope costs nothing and catches rot in the pages users actually read.
+    for directory in ("docs", "roadmap", "user-guide"):
         docs.extend(walk(os.path.join(ROOT, directory), ".md"))
+    for name in ("CHANGELOG.md", "PRIVACY.md", "CONTRIBUTING.md"):
+        candidate = os.path.join(ROOT, name)
+        if os.path.isfile(candidate):
+            docs.append(candidate)
     # Historical archive docs are intentionally frozen snapshots — their
     # relative links point to files that existed at archiving time and are
     # not maintained. Counting them as warnings made every run 94 warnings

@@ -507,6 +507,14 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   recent_log="$(grep -E ' [IEW]/(ArenaIpc|VpnPermissionLaunch|ArenaVpnService|Arena[A-Z])\(' \
     "$diag_dir/logcat-run.txt" 2>/dev/null \
     | tail -n 60 | tr '\n' ';' | tail -c 3000 || true)"
+  # Ladder-decision evidence: diagnosis (native + reconciled + recheck), the
+  # plan that drove the argv, store/entry context. The generic log= field is a
+  # 3000-byte tail that trims these away exactly when they matter — run
+  # 49224122304's annotation could not say why PSIPHON_ONLY ran first because
+  # the orch: diag lines fell outside the tail.
+  diaglines="$(grep -E ' orch: (diag|aether plan|store loaded|entry)' \
+    "$diag_dir/logcat-run.txt" 2>/dev/null \
+    | tail -n 25 | tr '\n' ';' | tail -c 2500 || true)"
   # tr: the ::error workflow command is single-line — raw grep newlines
   # truncated the annotation mid-key (1f80d4f) and hid log=[...] entirely.
   proclist="$(adb -s "$serial" shell ps -A 2>/dev/null | grep -i arena \
@@ -623,7 +631,7 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # run (last-error-wins in the checks API) — lead it with the frames AND
   # the aether/connect failure reason, which is the shortest path from a
   # red run to its cause (the long am/vpl/crash tails truncate after it).
-  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}]"
+  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}] diag=[${diaglines}]"
   exit 1
 fi
 
