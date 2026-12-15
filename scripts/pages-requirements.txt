@@ -1,0 +1,3 @@
+# Build-time only: renders Markdown (including tables) to self-contained HTML.
+# Pin and hash the wheel to make CI dependency changes explicit and reviewable.
+Markdown==3.7 --hash=sha256:7eb6df5690b81a1d7942992c97fad2938e956e79df20cbc6186e9c3a77b1c803
