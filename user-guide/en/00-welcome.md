@@ -27,7 +27,7 @@ Every network loves its own trick — Arena remembers, you just connect ✨<br/>
 > **Golden rule:** Never run two VPNs at once! If Orbot, Psiphon or another VPN is active, turn it off before connecting Arena.
 
 > [!NOTE]
-> 🛡️ If you see a **Play Protect** warning while installing — it's not a virus. See [Install → Play Protect](./01-install.md#-blocked-by-play-protect--full-explanation-not-a-virus) for the 30-second bypass with screenshots.
+> 🛡️ Take **Play Protect** warnings seriously. See the [install guide](./01-install.md) and do not disable protection.
 
 <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:14px 16px;">
 

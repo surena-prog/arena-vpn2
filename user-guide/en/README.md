@@ -41,7 +41,7 @@ flowchart LR
 
 | Step | What you learn | Go to |
 |:---|:---|:---|
-| [📥 Install](./01-install.md) | Download from Releases, VPN permission, Play Protect fix with screenshots | Ch 01 |
+| [📥 Install](./01-install.md) | Download from Releases, VPN permission, Play Protect warning guidance | Ch 01 |
 | [🔑 First Connection](./02-first-connection.md) | 60 seconds to first live tunnel | Ch 02 |
 | [🏠 Home](./03-home.md) | Orbital button, glass pod, telemetry & ping | Ch 03 |
 | [👤 Profiles](./04-profiles.md) | Import `vless://` & `aether://`, Ed25519 subscriptions | Ch 04 |
@@ -86,7 +86,7 @@ Then deep-dive: Aether, Shroudly, Geph5 or VLESS as needed — each a separate c
 | Ch | Title | ⏱ | Go to |
 |:---:|:---|:---:|:---:|
 | 00 | 🌌 Welcome — Why 4 engines? | 3m | [00 — Welcome](./00-welcome.md) |
-| 01 | 📥 Install + Play Protect (with screenshots) | 6m | [01 — Install](./01-install.md) |
+| 01 | 📥 Install + Play Protect warning | 6m | [01 — Install](./01-install.md) |
 | 02 | 🔑 First Connection — 60s to live | 4m | [02 — First Connection](./02-first-connection.md) |
 | 03 | 🏠 Home — Orbital button + Glass Pod | 5m | [03 — Home](./03-home.md) |
 | 04 | 👤 Profiles — Create, QR, Ed25519 subscriptions | 5m | [04 — Profiles](./04-profiles.md) |

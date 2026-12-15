@@ -35,7 +35,7 @@
 | 🧪 BlockCheck | 5-pack tester — which trick works? | Shroudly |
 | 📡 QUIC | Fast UDP protocol — base of H3 | Aether |
 | 🔌 MTU | Packet size — 1280 safest, 1200 on MCI | Global Network |
-| 🛡️ Play Protect | Google's sideload scanner — warning ≠ virus | Install/Trouble |
+| 🛡️ Play Protect | Google security scanner — investigate warnings | Install/Trouble |
 | 🧬 BoringSSL | Google crypto lib — 5.3.0 in Aether | Technical |
 | 🔗 Splice/mmap | Shroudly kernel tricks to shape packets | Technical |
 

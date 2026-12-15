@@ -21,7 +21,7 @@
 - Where to download — pick the right APK
 - Permissions — why each is needed
 - First language & install size
-- Play Protect — full explainer with screenshots
+- Play Protect warnings and release verification
 - Common install issues & fixes
 
 </div>
@@ -97,128 +97,11 @@ Tap `فا / EN` top-right anytime — saved.
 
 ---
 
-## 🛡️ "Blocked by Play Protect" — Full Explanation (Not a Virus)
+## 🛡️ Take Play Protect warnings seriously
 
-<div style="text-align:center; margin:12px 0;">
+An unknown-app warning and a harmful-app block are not the same. A warning alone proves neither that a file is safe nor that it is malware. If Play Protect identifies the file as harmful, or you cannot establish its authenticity, **do not install it or disable security scanning**. Keep the file and contact the maintainers through the private [security reporting channel](../../SECURITY.md).
 
-<svg width="64" height="64" viewBox="0 0 64 64" style="margin-bottom:8px;">
-  <defs>
-    <linearGradient id="shieldG2" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F59E0B"/>
-      <stop offset="100%" stop-color="#EF4444"/>
-    </linearGradient>
-  </defs>
-  <path d="M32 6 L54 16 L54 34 C54 44 44 54 32 58 C20 54 10 44 10 34 L10 16 Z" fill="url(#shieldG2)" opacity="0.92" stroke="#FEF3C7" stroke-width="1.5"/>
-  <text x="32" y="38" text-anchor="middle" font-size="20" fill="white">🛡️</text>
-  <circle cx="32" cy="32" r="26" fill="none" stroke="#F59E0B" stroke-width="1.2" opacity="0.35">
-    <animate attributeName="r" values="26;30;26" dur="2.4s" repeatCount="indefinite"/>
-    <animate attributeName="opacity" values="0.35;0;0.35" dur="2.4s" repeatCount="indefinite"/>
-  </circle>
-</svg>
-
-<div style="font-size:12px; color:#92400E; background:#FFFBEB; border:1px solid #FDE68A; display:inline-block; padding:4px 12px; border-radius:20px;">
-
-**Not malware** — Google is cautious because Arena is sideloaded outside Play Store ⚠️
-
-</div>
-
-</div>
-
-### 🤔 What is this dialog?
-
-<div style="background:#FFFBEB; border-left:4px solid #F59E0B; padding:14px 16px; border-radius:12px; margin:12px 0;">
-
-**Google Play Protect** scans every APK installed outside Play Store.
-
-Because Arena is intentionally distributed on **GitHub** (Play Store is sanctioned/slow for anti-censorship updates), Google labels it **"unknown"** — not "malicious".
-
-You will see one of two variants:
-
-| Variant | What you see | Meaning |
-|:---|:---|:---|
-| 🟡 **Warning** | `Blocked by Play Protect` / `Unknown app` | Simple caution — one tap to bypass |
-| 🔴 **Blocked** | `Harmful app blocked` | Same warning in stronger wording — rarer |
-
-> **Neither means Arena is a virus.** Arena is open-source and every build is inspectable. If you downloaded from this repo, it's safe.
-
-</div>
-
-### ❓ Why does it trigger for Arena (and every good sideloaded VPN)?
-
-<div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; padding:14px;">
-
-1. **Outside Play Store** — Play Protect only trusts in-store apps as "known".
-2. **Requests `VPNService`** — every VPN needs it; Protect is sensitive to it.
-3. **Contains native libs (`.so`)** — `Aether/Shroudly/Geph5` engines are native; heuristic flags unknown native code.
-4. **Developer-signed** — APK is signed with the developer key, not Google's.
-
-The same 4 reasons trigger the warning for **any** healthy sideloaded VPN — Mullvad, Amnezia, etc.
-
-</div>
-
-### ✅ Step-by-step: How to allow it (30 seconds)
-
-<div style="background:#ECFDF5; border:1px solid #6EE7B7; border-radius:12px; padding:16px;">
-
-**If you see an Install button:**
-
-1. On the `Blocked by Play Protect` dialog → tap **More details** ⬇️
-2. Button **Install anyway** appears → tap it
-3. Done! Arena installs 🎉
-
-**If it is hard-blocked:**
-
-1. `Play Store → Profile (top-right) → Play Protect → Settings (gear)`
-2. Temporarily toggle **Scan apps with Play Protect** OFF ⏸️
-3. Install the APK again
-4. Turn the same toggle **ON** again ✅ — phone is protected again.
-
-> [!TIP]
-> 💡 **Recommendation:** disable scanning only for this single install and re-enable immediately. No need to leave it off.
-
-</div>
-
-<div style="border:2px dashed #CBD5E1; border-radius:18px; padding:18px; text-align:center; background:linear-gradient(180deg,#FFFBEB 0%,#FEF3C7 100%); margin:14px 0;">
-
-<div style="font-size:26px; margin-bottom:6px;">📸 🛡️</div>
-
-**Play Protect screens — warning & "Install anyway"**
-
-<div style="font-size:12px; color:#92400E; margin-top:6px;">
-
-`play-protect-warning.png` + `play-protect-allow.png` — Pixel 8 screenshots (1080×2400) — to be replaced with real captures
-
-</div>
-
-</div>
-
-### 🔍 How to verify you have the genuine file
-
-<div style="background:#F0FDF4; border-left:4px solid #22C55E; padding:12px 14px; border-radius:10px;">
-
-- Only from here: `github.com/surena-prog/arena-vpn2/releases` → latest `Arena-arm64-v8a-release.apk` 📦
-- Each Release lists its **SHA-256** — compare with your downloaded file
-- In-app updater only accepts that hash — tampered file won't install 🔒
-
-> [!CAUTION]
-> 🚫 **Don't take re-uploaded APKs** from random channels — they may be tampered. Always use the GitHub source.
-
-</div>
-
-### 📨 Report the false positive (optional but helpful)
-
-<div style="background:#EFF6FF; border:1px solid #BFDBFE; border-radius:12px; padding:14px;">
-
-If you want the warning gone for everyone:
-
-1. In the same Protect dialog → **Send feedback**
-2. Write: `This is a legitimate open-source VPN, false positive`
-3. Or file via `Play Console → Appeal` — the Arena team also submits each release for Google review.
-
-Your report helps the next version not get flagged 🙏
-
-</div>
-
+Download only from [Releases](https://github.com/surena-prog/arena-vpn2/releases) and, when provided, check `SHA256SUMS.txt` from that same release. A checksum from the same channel as the APK does not independently authenticate it if the channel is compromised. See [release verification](../../docs/verification-and-field-method-fa.md) for `sha256sum`, `apksigner`, and the limitations of the documented signing fingerprint. Open source alone does not prove an APK is safe.
 
 ---
 
@@ -229,7 +112,7 @@ Your report helps the next version not get flagged 🙏
 | Symptom | Fix | ⏱ |
 |:---|:---|:---:|
 | **App not installed** | Remove old version (Debug/Release signature differs) or free space | 30s |
-| **Install blocked by Play Protect** | See above ☝️ — **More details → Install anyway** | 20s |
+| **Install blocked by Play Protect** | Do not install; investigate the warning and source as above | — |
 | **No icon after install** | Restart launcher or search `Arena` in Drawer | 10s |
 | Crashes on open | Force Stop → reopen; then Clear Cache | 20s |
 

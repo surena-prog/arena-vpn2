@@ -49,21 +49,21 @@ Exit is yours (Aether / VLESS / Geph5) — we have no server; app is a client. O
 <details>
 <summary>🛡️ Play Protect says harmful — is it a virus?</summary>
 
-**No.** Because Arena is outside Play Store, Play Protect warns on every unknown APK — not just Arena. Tap **More details → Install anyway**. Full explainer in [Install → Play Protect](./01-install.md#-blocked-by-play-protect--full-explanation-not-a-virus).
+A warning alone cannot establish whether the file is safe or malware. If it is marked harmful, do not install it or disable protection; see the [install guide](./01-install.md).
 
 </details>
 
 <details>
 <summary>🔒 Is Install anyway safe?</summary>
 
-Yes — if downloaded from this repo (`github.com/surena-prog/arena-vpn2/releases`). Builds are open-source & inspectable; Play Protect stays on after — only this file excepted.
+Official download or open source alone does not guarantee safety. Check the hash and APK signature as described in [release verification](../../docs/verification-and-field-method-fa.md), and do not dismiss the warning.
 
 </details>
 
 <details>
 <summary>📦 How to verify not tampered?</summary>
 
-Each Release lists its SHA-256 — compare with your file. In-app updater also checks hash — tampered won't install.
+Compare the file hash with the same release and verify its signature; see the trust limitations in [release verification](../../docs/verification-and-field-method-fa.md).
 
 </details>
 

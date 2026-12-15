@@ -1,28 +1,19 @@
-<div align="center">
+# گزارش امنیتی — Security
 
-# 🛡️ امنیت — Security
+اگر آسیب‌پذیری یا فایل مشکوکی پیدا کردید، جزئیات قابل سوءاستفاده، پروفایل‌ها، کلیدها و لاگ‌های خام را در Issue عمومی منتشر نکنید.
 
-**Arena v1.0.0 · پاسخ ۷۲ ساعته · Coordinated disclosure**
+1. در صفحهٔ مخزن، از **Security → Report a vulnerability** استفاده کنید، اگر این گزینه فعال است.
+2. اگر مسیر خصوصی در دسترس نیست، یک Issue عمومی **بدون جزئیات حساس** باز کنید و برای هماهنگیِ مسیر خصوصی درخواست بدهید. Issue عمومی بعداً به‌طور خودکار خصوصی نمی‌شود.
+3. نسخه، commit یا هش APK، شرایط بازتولید و نتیجهٔ مورد انتظار/مشاهده‌شده را پس از حذف اطلاعات حساس و از مسیر خصوصی ارائه کنید.
 
-</div>
+برای زمان پاسخ، اصلاح، اختصاص CVE یا ممیزی مستقل، تعهد زمانی یا تضمینی نداریم. وضعیت بررسی‌های خودکار را در اجرای مربوط در GitHub Actions ببینید؛ عبور از CI اثبات نبود آسیب‌پذیری نیست.
 
-## گزارش آسیب‌پذیری
+## تأیید انتشار
 
-1. **ترجیح:** GitHub → Security → Report a vulnerability (خصوصی)
-2. یا Issue با label `security` بدون جزئیات عمومی — ما خصوصی می‌کنیم
+فایل را از [Releases](https://github.com/surena-prog/arena-vpn2/releases) تهیه کنید و راهنمای [بررسی SHA-256، امضای APK و محدودیت‌های اثر انگشت کلید](docs/verification-and-field-method-fa.md) را دنبال کنید. اگر Play Protect فایل را مضر تشخیص داد یا اصالت آن روشن نیست، نصب نکنید و محافظت را خاموش نکنید. هشِ منتشرشده کنار فایل، بدون تأیید مستقل گواهی، به‌تنهایی اصالت را اثبات نمی‌کند.
 
-> عمومی منتشر نکن — ۷ سال زندان برای افشای باگ نداریم، ولی آبرویت می‌رود 😉
+---
 
-## چه ممیزی می‌شود
+# Security reporting
 
-| چک | نتیجه |
-|---|---|
-| `verify-contracts.py` 13/13 هر مرز JNI/CLI/env | ✅ 0 warning |
-| C11 Shroudly `ASan+UBSan+TSan+fanalyzer` | ✅ 2639 چک، 0 خطا |
-| Kotlin `119/50` + Rust `aether` + `geph5-relay` | ✅ CI سبز |
-| SBOM پین `native-manifest.json` | ✅ قابل بازتولید |
-
-Scope: TUN isolation, `fdsan` fix, `mapdns`, Ed25519, PBKDF2+AES-GCM vault.
-
-## فارسی
-باگ امنیتی پیدا کردی؟ خصوصی بگو، ۷ روزه پچ + CVE می‌دهیم. AGPL-3.0
+Use GitHub **Security → Report a vulnerability** if enabled. Otherwise open an issue without sensitive details to request a private reporting channel; public issues do not become private automatically. Never post credentials, user profiles or raw logs publicly. No response, fix or CVE timeline is guaranteed. See [release verification](docs/verification-and-field-method-fa.md) for checksum and APK-signature checks and their limitations. Do not disable Play Protect or install a file flagged as harmful.
