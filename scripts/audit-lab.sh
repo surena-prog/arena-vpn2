@@ -101,7 +101,8 @@ run_gate "No conflict markers" gate_conflict_markers
 # 12. Least privilege: every workflow declares top-level permissions.
 run_gate "Workflow permissions declared" python3 scripts/audit-lab.py permissions
 
-# 13. Every job is bounded (timeout-minutes) instead of the 6h default.
+# 13. Reusable workflow callers are validated through their bounded local callees.
+run_gate "Timeout validation unit tests" python3 scripts/test_audit_timeouts.py
 run_gate "Job timeout-minutes set" python3 scripts/audit-lab.py timeouts
 
 # 14. External actions pinned to commit SHAs (Dependabot maintains the pins).
