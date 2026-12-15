@@ -287,16 +287,47 @@ def check_permissions() -> int:
 
 
 def check_timeouts() -> int:
+    # Reusable-workflow caller jobs cannot set timeout-minutes. Validate every
+    # reachable local callee instead, and fail closed on cycles or unknown refs.
+    workflows = dict(_parsed_workflows())
     failures = []
-    for rel, data in _parsed_workflows():
-        for name, job in (data.get("jobs") or {}).items():
+    visited = set()
+
+    def visit(rel: str, stack: tuple[str, ...]) -> None:
+        if rel in stack:
+            failures.append(f"{rel}: recursive reusable workflow call")
+            return
+        if rel in visited:
+            return
+        data = workflows.get(rel)
+        if data is None:
+            failures.append(f"{rel}: reusable workflow unavailable for timeout verification")
+            return
+        visited.add(rel)
+        jobs = data.get("jobs")
+        if not isinstance(jobs, dict) or not jobs:
+            failures.append(f"{rel}: no jobs to verify")
+            return
+        for name, job in jobs.items():
             if not isinstance(job, dict):
-                continue
-            if "timeout-minutes" not in job:
-                failures.append(
-                    f"{rel}: job '{name}' has no timeout-minutes "
-                    "(a hung step would occupy a runner for the 6h default)"
-                )
+                failures.append(f"{rel}: job '{name}' is not a mapping")
+            elif "uses" in job:
+                if "timeout-minutes" in job:
+                    failures.append(f"{rel}: reusable workflow caller '{name}' cannot set timeout-minutes")
+                target = job["uses"]
+                if not isinstance(target, str) or not target.startswith("./.github/workflows/"):
+                    failures.append(f"{rel}: job '{name}' has an unverifiable reusable workflow ref: {target}")
+                    continue
+                target = os.path.normpath(target[2:])
+                if not target.startswith(".github/workflows/"):
+                    failures.append(f"{rel}: job '{name}' references a workflow outside the workflow directory")
+                    continue
+                visit(target, (*stack, rel))
+            elif "timeout-minutes" not in job:
+                failures.append(f"{rel}: job '{name}' has no timeout-minutes")
+
+    for rel in workflows:
+        visit(rel, ())
     for line in failures:
         print(f"FAIL {line}")
     print(f"timeout check: {len(failures)} problem(s)")

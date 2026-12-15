@@ -217,25 +217,13 @@ flowchart LR
 
 ---
 
-## 🧩 Summary: "Best of Every World" in One App
+## 🧩 Summary: a combination of features
 
-<div align="center">
-
-| If you had only one… | What you lacked | With Arena you have |
+| Topic | In Arena | Limitation |
 |:---|:---|:---|
-| Only VLESS/Xray | No smart DPI bypass, no AutoPilot, heavy | + smart Shroudly + per-network memory + lightness |
-| Only WARP / 1.1.1.1 | No Geph5 rescue when CF is blocked | + Geph5 8 topologies |
-| Only zapret/byedpi | Manual, no UI, no memory | + Persian UI, auto-test, 30-day memory |
-| Only Lantern/Outline | Single protocol, no choice | + 4 switchable engines |
-
-</div>
-
-<div style="background:linear-gradient(135deg,#ECFDF5 0%,#D1FAE5 100%); border:1px solid #6EE7B7; border-radius:14px; padding:14px; text-align:center; margin:14px 0;">
-
-**Arena is not reinvention — it's smart composition of the best, re-engineered for Iranian networks.**<br/>
-<span style="font-size:12px; color:#065F46;">Open source on GitHub — every inspiration named with link; every improvement explained.</span>
-
-</div>
+| Engines and tools | Aether, Shroudly, Geph5 and VLESS-WS in one app | Having options does not guarantee connectivity or censorship circumvention. |
+| Network and interface | Persian interface and per-network memory | Results depend on device, network and configuration. Run the clean-IP scanner only with explicit user consent. |
+| Comparisons with Xray, WARP, Outline and other tools | Assess each product against its own version, configuration and documentation. | This guide does not provide a controlled comparative trial or claim other products lack features. |
 
 <div align="center" style="margin:16px 0;">
 

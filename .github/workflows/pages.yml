@@ -5,8 +5,23 @@ on:
     branches: [main]
     paths:
       - "user-guide/**"
+      - "docs/**"
       - "README.md"
       - "PRIVACY.md"
+      - "scripts/build_pages.py"
+      - "scripts/test_pages_build.py"
+      - "scripts/pages-requirements.txt"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "user-guide/**"
+      - "docs/**"
+      - "README.md"
+      - "PRIVACY.md"
+      - "scripts/build_pages.py"
+      - "scripts/test_pages_build.py"
+      - "scripts/pages-requirements.txt"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -42,65 +57,13 @@ jobs:
         if: steps.pages.outcome != 'success'
         run: |
           echo "::warning title=PagesNotEnabled::GitHub Pages is not enabled for this repository (Settings → Pages, or the org-level Pages policy). The site artifact is still built and uploaded; the deploy job is skipped until an admin enables Pages."
-      - name: Build beautiful site
+      - name: Install pinned Markdown renderer
+        run: python3 -m pip install --require-hashes -r scripts/pages-requirements.txt
+      - name: Test and build the static site
         run: |
-          sudo npm i -g docsify-cli 2>/dev/null || true
-          mkdir -p _site
-          cp -r user-guide _site/
-          cp README.md _site/ 2>/dev/null || true
-          cp PRIVACY.md _site/ 2>/dev/null || true
-          # SEO: sitemap + robots
-          cat > _site/robots.txt << 'TXT'
-          User-agent: *
-          Allow: /
-          Sitemap: https://surena-prog.github.io/arena-vpn2/sitemap.xml
-          TXT
-          cat > _site/sitemap.xml << 'XML'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-            <url><loc>https://surena-prog.github.io/arena-vpn2/</loc><priority>1.0</priority></url>
-            <url><loc>https://surena-prog.github.io/arena-vpn2/user-guide/fa/README.html</loc><priority>0.9</priority></url>
-            <url><loc>https://surena-prog.github.io/arena-vpn2/user-guide/en/README.html</loc><priority>0.9</priority></url>
-          </urlset>
-          XML
-          cat > _site/index.html << 'HTML'
-          <!doctype html><html lang="fa" dir="rtl"><head>
-          <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Arena VPN — فیلترشکن قوی بدون قطعی | 4 موتور اندروید</title>
-          <meta name="description" content="فیلترشکن قوی برای اندروید — 4 موتور Aether+Shroudly+Geph5+VLESS در یک برنامه. بدون روت، بدون Xray. رفع فیلتر یوتیوب تلگرام.">
-          <meta property="og:title" content="Arena VPN — وقتی اینترنت می‌برد، Arena می‌ماند">
-          <meta property="og:description" content="نه یک فیلترشکن دیگر. چهارتا. حافظه هر شبکه، اسکنر IP تمیز، BlockCheck زنده.">
-          <!-- Add an og:image tag after a real social-preview image is committed. -->
-          <script type="application/ld+json">
-          {"@context":"https://schema.org","@graph":[
-          {"@type":"WebSite","@id":"https://surena-prog.github.io/arena-vpn2/#website",
-          "url":"https://surena-prog.github.io/arena-vpn2/","name":"Arena VPN",
-          "alternateName":"آنا وی‌پی‌ان","inLanguage":["fa","en"],
-          "potentialAction":{"@type":"SearchAction","target":"https://surena-prog.github.io/arena-vpn2/user-guide/fa/README.html?q={search_term_string}","query-input":"required name=search_term_string"}},
-          {"@type":"SoftwareApplication","name":"Arena VPN","operatingSystem":"Android",
-          "applicationCategory":"CommunicationApplication","softwareVersion":"1.0.0",
-          "url":"https://surena-prog.github.io/arena-vpn2/",
-          "description":"فیلترشکن اندروید با چهار موتور Aether، Shroudly، Geph5 و VLESS — بدون روت و بدون Xray.",
-          "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
-          ]}
-          </script>
-          <meta http-equiv="refresh" content="0; url=user-guide/fa/README.html">
-          <link rel="canonical" href="user-guide/fa/README.html">
-          <style>body{font-family:Vazirmatn,system-ui;text-align:center;padding:40px;background:#0F172A;color:#fff}a{color:#0EA5E9}</style>
-          </head><body>
-          <h1>🛡️ Arena VPN</h1>
-          <p>در حال انتقال به <a href="user-guide/fa/README.html">راهنمای فارسی</a> ...</p>
-          <p><a href="user-guide/en/README.html">English Guide</a> · <a href="https://github.com/surena-prog/arena-vpn2/releases">⬇️ دانلود APK</a></p>
-          </body></html>
-          HTML
-          # Keep schema.org softwareVersion in step with the single source of
-          # truth (app/build.gradle.kts computedVersionName); it was hardcoded
-          # 1.0.0 and silently went stale on every version bump.
-          VN_BASE=$(sed -n 's/^val computedVersionName = if (ciRunNumber != null) "\([0-9][0-9.]*\).*/\1/p' app/build.gradle.kts | head -n1)
-          if [ -n "$VN_BASE" ]; then
-            sed -i "s/\"softwareVersion\":\"[^\"]*\"/\"softwareVersion\":\"${VN_BASE}\"/" _site/index.html
-          fi
-          echo "✅ Pages site ready — $(find user-guide -name '*.md' | wc -l) pages + sitemap" >> $GITHUB_STEP_SUMMARY
+          python3 scripts/test_pages_build.py
+          python3 scripts/build_pages.py --output _site
+          echo "Pages HTML and internal guide links verified" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
@@ -116,7 +79,7 @@ jobs:
     # Skipped (not failed) while the Pages site cannot be enabled — see the
     # build job's warning. Once an admin enables Pages, setup succeeds and
     # this job deploys again with no workflow change.
-    if: needs.build.outputs.pages_setup == 'success'
+    if: needs.build.outputs.pages_setup == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
