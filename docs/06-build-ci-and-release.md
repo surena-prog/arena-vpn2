@@ -37,8 +37,8 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r26d
 
 ## 3. Persistent Release Signing & Monotonic `versionCode`
 
-- **Persistent Keystore**: `app/signing/arena-release.p12` (PKCS#12, alias `arena`, SHA-256 `CA:AD:7E:FB:15:E6:0B:D5:B2:8B:19:9F:FD:A1:41:12:61:D3:14:9C:5F:E6:8E:F2:4D:DC:FC:2D:72:48:35:DF`, v1/v2/v3 signatures) is used automatically unless overridden by `SIGNING_KEYSTORE_BASE64` / `SIGNING_KEYSTORE_PATH`.
-- **In-Place Upgrades**: `versionCode` increments monotonically every 10 seconds from base `24,000,000` (or via `ARENA_VERSION_CODE`), allowing every new APK to upgrade cleanly over existing installations without uninstalling or losing profiles.
+- **Release signing**: CI supplies its keystore through secrets and checks APK signatures against that keystore. A previously documented certificate fingerprint has not been independently verified against the current release key; see [verification and field methodology](verification-and-field-method-fa.md) before relying on it. Local release builds without configured signing can use the debug key unless release signing is required.
+- **Version code**: by default the build uses `25,000,000` plus the Git commit count, with a time-based fallback when Git is unavailable; `ARENA_VERSION_CODE` overrides it. In-place upgrades also require compatible signing and a suitable version code.
 - **Build Metadata**: `BuildConfig` exposes `GIT_COMMIT`, `GITHUB_REPO`, `BUILD_TIME_UTC`, and `NATIVE_CORE_STAMP` for the in-app **Build Info & Release Updater** card in `SystemAndStyleScreen`.
 
 ---
