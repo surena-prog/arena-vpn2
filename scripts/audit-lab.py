@@ -9,6 +9,13 @@ report them individually:
   paths          workflows trigger on the sources that can change their behaviour
   version        CHANGELOG.md, app/build.gradle.kts and android-apk.yml agree on the version
   refs           every scripts/<file> a workflow references exists in the checkout
+  permissions    every workflow declares a top-level permissions: block (least privilege)
+  timeouts       every job sets timeout-minutes (no 6h-default hangs)
+  pinning        every external uses: ref is a 40-char commit SHA
+                 (dtolnay/rust-toolchain is the documented exception: its ref
+                 selects the Rust channel by design)
+  runctx         no ${{ inputs.* }} / ref_name / head_ref / event.* spliced into
+                 run: blocks — values reach the shell through env: only
   cache-report   advisory: compare arena-native-cache manifest hashes with this checkout
                  (exit 0 = reported, exit 2 = skipped: no gh/network)
 
@@ -245,6 +252,132 @@ def check_cache_report() -> int:
         return 0
 
 
+# ---------------------------------------------------------------------------
+# Hardening gates (deep-review pass): least-privilege permissions, bounded
+# jobs, pinned action refs, and no ${{ }} interpolation of externally
+# controlled contexts into run: blocks (GitHub substitutes before the shell
+# parses, so a quote in an input would otherwise become code).
+
+
+def _parsed_workflows():
+    import yaml  # deferred: the workflow pip-installs it first
+
+    for path in WORKFLOWS:
+        rel = os.path.relpath(path, ROOT)
+        try:
+            data = yaml.safe_load(read(path))
+        except Exception:  # noqa: BLE001 - the yaml gate reports parse errors
+            continue
+        if isinstance(data, dict):
+            yield rel, data
+
+
+def check_permissions() -> int:
+    failures = []
+    for rel, data in _parsed_workflows():
+        if "permissions" not in data:
+            failures.append(
+                f"{rel}: no top-level `permissions:` block — the default "
+                "GITHUB_TOKEN permissions apply instead of least privilege"
+            )
+    for line in failures:
+        print(f"FAIL {line}")
+    print(f"{len(WORKFLOWS)} workflow file(s), {len(failures)} problem(s)")
+    return 1 if failures else 0
+
+
+def check_timeouts() -> int:
+    failures = []
+    for rel, data in _parsed_workflows():
+        for name, job in (data.get("jobs") or {}).items():
+            if not isinstance(job, dict):
+                continue
+            if "timeout-minutes" not in job:
+                failures.append(
+                    f"{rel}: job '{name}' has no timeout-minutes "
+                    "(a hung step would occupy a runner for the 6h default)"
+                )
+    for line in failures:
+        print(f"FAIL {line}")
+    print(f"timeout check: {len(failures)} problem(s)")
+    return 1 if failures else 0
+
+
+# The ref of dtolnay/rust-toolchain IS the toolchain channel (stable/beta/
+# nightly/1.x) — pinning it to a SHA would break toolchain selection, so this
+# one action is allowed to stay branch-pinned by design.
+_PINNED_EXCEPTIONS = ("dtolnay/rust-toolchain@",)
+
+
+def check_pinning() -> int:
+    failures = []
+    uses_pattern = re.compile(r"uses:\s*([^\s#]+)")
+    ref_pattern = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@(.+)$")
+    for path in WORKFLOWS:
+        rel = os.path.relpath(path, ROOT)
+        for raw in uses_pattern.findall(read(path)):
+            if raw.startswith("./") or raw.startswith(".github/"):
+                continue  # local reusable workflow — not an external ref
+            match = ref_pattern.match(raw)
+            if not match:
+                failures.append(f"{rel}: unparsable uses: ref {raw!r}")
+                continue
+            ref = match.group(1)
+            if any(raw.startswith(exc) for exc in _PINNED_EXCEPTIONS):
+                continue
+            if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                failures.append(
+                    f"{rel}: uses: {raw} is not pinned to a 40-char commit SHA "
+                    "(tag/branch refs move under us; Dependabot maintains SHA pins)"
+                )
+    for line in failures:
+        print(f"FAIL {line}")
+    print(f"uses-pin check: {len(failures)} problem(s)")
+    return 1 if failures else 0
+
+
+# Contexts whose values are controlled from outside the workflow (dispatch
+# inputs, ref/branch names, webhook event payloads) must never be spliced
+# into a run: block: GitHub expands ${{ }} before bash parses the script.
+_UNSAFE_RUN_CTX = re.compile(
+    r"\$\{\{\s*(?:inputs\.|github\.ref_name|github\.head_ref|github\.event\.)"
+)
+
+
+def check_runctx() -> int:
+    import yaml  # deferred: the workflow pip-installs it first
+
+    failures = []
+    for path in WORKFLOWS:
+        rel = os.path.relpath(path, ROOT)
+        try:
+            data = yaml.safe_load(read(path))
+        except Exception:  # noqa: BLE001 - the yaml gate reports parse errors
+            continue
+        if not isinstance(data, dict):
+            continue
+        for name, job in (data.get("jobs") or {}).items():
+            if not isinstance(job, dict):
+                continue
+            for step in job.get("steps") or []:
+                if not isinstance(step, dict):
+                    continue
+                run = step.get("run")
+                if not isinstance(run, str):
+                    continue
+                for match in _UNSAFE_RUN_CTX.finditer(run):
+                    failures.append(
+                        f"{rel}: job '{name}' step "
+                        f"{str(step.get('name', '?'))[:40]!r} splices "
+                        f"{match.group(0)} into run: — pass it through env: "
+                        "instead"
+                    )
+    for line in failures:
+        print(f"FAIL {line}")
+    print(f"run-context check: {len(failures)} problem(s)")
+    return 1 if failures else 0
+
+
 def shutil_which(name: str) -> str | None:
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         candidate = os.path.join(directory, name)
@@ -256,7 +389,18 @@ def shutil_which(name: str) -> str | None:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("yaml", "recipe", "paths", "version", "refs", "cache-report"):
+    for name in (
+        "yaml",
+        "recipe",
+        "paths",
+        "version",
+        "refs",
+        "permissions",
+        "timeouts",
+        "pinning",
+        "runctx",
+        "cache-report",
+    ):
         sub.add_parser(name)
     args = parser.parse_args(argv)
     return {
@@ -265,6 +409,10 @@ def main(argv: list[str]) -> int:
         "paths": check_paths,
         "version": check_version,
         "refs": check_refs,
+        "permissions": check_permissions,
+        "timeouts": check_timeouts,
+        "pinning": check_pinning,
+        "runctx": check_runctx,
         "cache-report": check_cache_report,
     }[args.command]()
 

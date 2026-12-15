@@ -154,7 +154,7 @@ flowchart LR
 | دروازه | چه می‌سنجد |
 |:---:|---|
 | **۹ گِیت پرفلایت** | تست‌های C11 زیر `ASan+UBSan+fanalyzer`، پل JNI، قراردادهای مرزی `JNI/CLI/env/i18n` (۱۳/۱۳)، سینتکس/ایمپورت/لایه‌بندی Kotlin، inventory فایل‌ها (`۱۳۶ main + ۶۶ test`)، بهداشت امضای ریلیز |
-| **🔬 Audit Lab (۱۲ گیت)** | همهٔ `run:` بلاک‌های ورک‌فلو با shellcheck، پارس YAML همهٔ ورک‌فلوها، پوشش `paths` تریگرها، یکسانی نسخه بین `CHANGELOG ↔ gradle ↔ CI`، وجود تک‌تک اسکریپت‌های ارجاع‌شده، **تک‌منبع بودن هش منابع نیتیو**، لینک‌های مستندات |
+| **🔬 Audit Lab (۱۶ گیت)** | همهٔ `run:` بلاک‌های ورک‌فلو با shellcheck، پارس YAML همهٔ ورک‌فلوها، پوشش `paths` تریگرها، یکسانی نسخه بین `CHANGELOG ↔ gradle ↔ CI`، وجود تک‌تک اسکریپت‌های ارجاع‌شده، **تک‌منبع بودن هش منابع نیتیو**، لینک‌های مستندات، + ۴ گیت سخت‌کاری: `permissions` حداقلی در همهٔ ورک‌فلوها، `timeout-minutes` روی همهٔ جاب‌ها، پین‌بودن SHA همهٔ اکشن‌های خارجی، و ممنوعیت `${{ inputs }}`/نام رفرنس داخل بلاک‌های `run:` (از مسیر `env:`) |
 | **🧪 قراردادها + تست‌ها** | `verify-contracts.py` مرزهای چهارزبانه را قبل مرج می‌شکند = CI قرمز؛ صدها تست JVM و lint در `<90s` |
 | **📱 امولاتور واقعی** | **Network Regression** (~۳۵ دقیقه: اتصال، کِشل، قطع، reconnect — هیچ‌وقت نباید اتصال را به‌کلی بکشد) + **Smoke** روی امولاتور API 35 با شتاب سخت‌افزاری |
 | **🧬 تازگی نیتیو** | کش `arena-native-cache` با هش منابع `rust/geph5/shroudly` دروازه می‌شود — اگر کش از نسخهٔ قبل باشد، ورک‌فلو همان لحظه از منبع می‌سازد، نه اینکه کهنه را تست کند |
@@ -205,7 +205,7 @@ flowchart TB
 
 **Build:** `./scripts/fetch-native.sh && ./gradlew assembleRelease` — verify: `python3 scripts/verify-contracts.py --verbose`
 
-**Quality gates:** every change passes 9 preflight gates + the 12-gate audit lab (workflow shell lint, YAML parse, trigger-path coverage, version consistency, single-source native hash recipes), cross-layer contracts, JVM tests & lint, and — on a real API-35 emulator — the ~35-minute network regression plus the smoke suite. Native prebuilts are freshness-gated against the source tree (`scripts/native-src-hash.py`), so CI can never test yesterday's `.so` against today's JNI.
+**Quality gates:** every change passes 9 preflight gates + the 16-gate audit lab (workflow shell lint, YAML parse, trigger-path coverage, version consistency, single-source native hash recipes, plus hardening gates: explicit `permissions:` on every workflow, `timeout-minutes` on every job, commit-SHA pinning for every external action, and no dispatch-input/ref interpolation into `run:` blocks), cross-layer contracts, JVM tests & lint, and — on a real API-35 emulator — the ~35-minute network regression plus the smoke suite. Native prebuilts are freshness-gated against the source tree (`scripts/native-src-hash.py`), so CI can never test yesterday's `.so` against today's JNI.
 
 Full docs: [docs/README.md](docs/README.md) · User Guide: [user-guide/en/README.md](user-guide/en/README.md) · Inspirations (honest): [16-inspirations.md](user-guide/en/16-inspirations.md)
 

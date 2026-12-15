@@ -60,10 +60,13 @@ jobs:
   apk:
     name: Fast Build & Sign Arena APK
     runs-on: ubuntu-24.04
+    # Generous but bounded: native fetch + Gradle + signing + release publish
+    # with retry backoff; the GitHub default (6h) would hide a hung step.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 25
       - name: Free disk space before restoring Rust cache
@@ -91,9 +94,16 @@ jobs:
 
       - name: Determine release channel (prerelease vs stable)
         id: release
+        # Dispatch inputs and the ref name reach the shell only via env: —
+        # GitHub substitutes ${{ }} before bash parses, so a quote inside an
+        # input would otherwise become code. Ref/event names come from the
+        # runner's own environment (GITHUB_REF_NAME) instead of interpolation.
+        env:
+          IN_RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          IN_CRASH_CANDIDATE: ${{ inputs.crash_candidate }}
         run: |
-          CHANNEL="${{ inputs.release_channel }}"
-          REF_NAME="${{ github.ref_name }}"
+          CHANNEL="${IN_RELEASE_CHANNEL}"
+          REF_NAME="${GITHUB_REF_NAME}"
           IS_PRERELEASE="true"
           CHANNEL_REASON="auto → prerelease (main/arena branch or rc/beta tag)"
           if [[ "$CHANNEL" == "prerelease" ]]; then
@@ -117,7 +127,7 @@ jobs:
           # branches) publishes to the experimental `arena-vless-lab` channel so an
           # unmerged build can never advance the production in-app updater
           # (docs/06-build-ci-and-release.md, "Release Channels").
-          if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
+          if [[ "${IN_CRASH_CANDIDATE}" == "true" ]]; then
             CHANNEL_TAG="arena-crash-candidate"
           elif [[ "$REF_NAME" == "main" || "$REF_NAME" == v* ]]; then
             CHANNEL_TAG="arena-latest"
@@ -143,9 +153,11 @@ jobs:
 
       - name: Determine ABI build scope & version metadata
         id: meta
+        env:
+          IN_BUILD_SCOPE: ${{ inputs.build_scope }}
         run: |
-          INPUT_SCOPE="${{ inputs.build_scope }}"
-          if [[ "$INPUT_SCOPE" == "all-abis" ]] || { [[ "$INPUT_SCOPE" != "arm64-only" ]] && { [[ "${{ github.ref_name }}" == "main" ]] || [[ "${{ github.ref_name }}" == v* ]]; }; }; then
+          INPUT_SCOPE="${IN_BUILD_SCOPE}"
+          if [[ "$INPUT_SCOPE" == "all-abis" ]] || { [[ "$INPUT_SCOPE" != "arm64-only" ]] && { [[ "$GITHUB_REF_NAME" == "main" ]] || [[ "$GITHUB_REF_NAME" == v* ]]; }; }; then
             echo "scope=all-abis" >> "$GITHUB_OUTPUT"
             echo "fetch_args=--all" >> "$GITHUB_OUTPUT"
             echo "build_abis=arm64-v8a armeabi-v7a x86_64" >> "$GITHUB_OUTPUT"
@@ -170,7 +182,7 @@ jobs:
           echo "version_name=${VN_BASE}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17 with Gradle cache
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "17"
@@ -308,31 +320,31 @@ jobs:
 
       - name: Install Go 1.26 (first-run bootstrap only)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true'
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: "1.26"
           cache: false
 
       - name: Install CMake and Ninja (bootstrap or Rust JNI change)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true'
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
 
       - name: Install Android NDK r26d (bootstrap, Rust JNI, Geph5 relay, or Shroudly C11 change)
         id: ndk
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true' || steps.fetch-native.outputs.needs_shroudly_refresh == 'true'
-        uses: nttld/setup-ndk@v1
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         with:
           ndk-version: r26d
 
       - name: Install cargo-ndk (bootstrap, Rust JNI, or Geph5 relay change)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-ndk
 
       - name: Cache Rust cargo artifacts (Geph5 relay)
         if: steps.fetch-native.outputs.needs_geph5_refresh == 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "core/geph5-relay -> target"
           key: geph5-relay-api29-v050
@@ -410,7 +422,7 @@ jobs:
 
       - name: Cache Rust cargo artifacts (Rust JNI refresh)
         if: steps.fetch-native.outputs.needs_rust_refresh == 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "rust/arena-jni -> target"
           key: native-arm64-v8a-api29-boring530
@@ -738,7 +750,7 @@ jobs:
       - name: Preserve release mapping and ART diagnostics
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-verifier-diagnostics
           path: |
@@ -866,6 +878,7 @@ jobs:
       - name: Publish Signed APK(s) & Auto-Changelog to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IN_CRASH_CANDIDATE: ${{ inputs.crash_candidate }}
         run: |
           SHORT_SHA="${GITHUB_SHA:0:7}"
           VCODE="${{ steps.meta.outputs.version_code }}"
@@ -916,7 +929,7 @@ jobs:
           EOF
           )"
 
-          if [[ "${{ inputs.crash_candidate }}" == "true" ]]; then
+          if [[ "${IN_CRASH_CANDIDATE}" == "true" ]]; then
             NOTES=$'## ⚠ UNVERIFIED crash-fix candidate / کاندید رفع کرش، بدون تأیید ART\n\nJVM tests and APK assembly passed. Emulator infrastructure is unavailable; ART/device verification has NOT passed. For targeted device testing only, not a verified production release. Does not replace arena-latest.\n\n'"$NOTES"
           fi
           # Per-run pinned releases are created ONLY for main: they are the durable
@@ -977,8 +990,8 @@ jobs:
           fi
 
           # Also publish a permanent versioned release when pushing a v* tag
-          if [[ "${{ github.ref_name }}" == v* ]]; then
-            VTAG="${{ github.ref_name }}"
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            VTAG="$GITHUB_REF_NAME"
             if gh release view "$VTAG" >/dev/null 2>&1; then
               gh release upload "$VTAG" dist-apks/* --clobber
               # shellcheck disable=SC2086
@@ -1007,7 +1020,7 @@ jobs:
 
       - name: 📤 Upload arm64 APK Artifact (1-day retention)
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Android-Debug-APK
           path: dist-apks/Arena-arm64-v8a-release.apk

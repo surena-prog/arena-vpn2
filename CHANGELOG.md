@@ -9,6 +9,26 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 
 ### Fixed
 
+- **Pages workflow degrades honestly while the site is disabled** — every
+  `pages.yml` run used to die in `Setup Pages` (`Resource not accessible by
+  integration`: GitHub Pages is not enabled for the repo, an admin setting no
+  workflow token can flip). `configure-pages` is now non-fatal, the build job
+  exports `pages_setup` and emits a `:warning: PagesNotEnabled`, and the deploy
+  job skips (not fails) until an admin enables Pages — deploys resume with no
+  workflow change.
+
+- **Network Regression FAIL record carries the device's network identity** —
+  `vpn-connect` failures now include `netid=` (last `net identity` log lines)
+  and `netstate=` (validated default-network snapshot), so "app/tunnel bug"
+  is distinguishable from "the device was offline" (the 2026-12-14 red runs
+  failed with `strategy=EMERGENCY_OVERLAY` while Android itself reported no
+  validated physical network).
+
+- **README install-section link pinned to an explicit anchor** — GitHub's real
+  slug for the install heading keeps the emoji's U+FE0F as a leading invisible
+  character and the ZWNJ inside the text; the hand-written fragment pointed at
+  a heading that no longer exists. Now `<a id="install-30s">` + `(#install-30s)`.
+
 - **Network Regression: a cached false-blackout verdict now gets re-verified
   before it reorders the ladder** — `TunnelCascadeOrchestrator` re-probes a
   `cfEdge=false` verdict with the mid-SNI rescue (Log-5 path, ≤3 s) right
@@ -66,6 +86,26 @@ Versioning: [Semantic Versioning](https://semver.org/) for the user-facing
 - **README rewrite** — rebuilt structure with CI badge row, three-layer gate
   table (preflight / audit lab / contracts+tests+emulator), native freshness
   row, and an expanded English section.
+
+### Security
+
+- **Workflow hardening pass (audit lab gates 12–15)** — four new permanent
+  gates plus the fixes they enforce:
+  - **Least-privilege tokens**: every workflow declares a top-level
+    `permissions:` block (`seo-check.yml` had none).
+  - **Bounded jobs**: every job sets `timeout-minutes` (nine jobs — including
+    the Fast APK build and the native matrix — previously ran toward GitHub's
+    6-hour default).
+  - **Pinned actions**: every external `uses:` ref is now a 40-char commit
+    SHA (was: moving tags, including `lukka/get-cmake@latest`); Dependabot's
+    `github-actions` ecosystem maintains the pins. Documented exception:
+    `dtolnay/rust-toolchain@stable`, whose ref selects the Rust channel.
+  - **No code-injection surface**: dispatch inputs and ref names no longer
+    get spliced into `run:` blocks (GitHub expands `${{ }}` before bash
+    parses, so a quote in an input would become shell). Values now reach the
+    shell through `env:` / the runner's `GITHUB_REF_NAME` and
+    `GITHUB_EVENT_NAME` variables — 11 sites across `android-apk.yml` and
+    `native-core.yml`.
 
 ## [1.2.0] - 2026-12-07
 

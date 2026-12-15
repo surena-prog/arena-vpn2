@@ -98,7 +98,19 @@ run_gate "Workflow script references exist" python3 scripts/audit-lab.py refs
 # 11. No merge/conflict markers survived into tracked files.
 run_gate "No conflict markers" gate_conflict_markers
 
-# 12. Advisory: is arena-native-cache fresh vs this checkout? Exit 2 = SKIP.
+# 12. Least privilege: every workflow declares top-level permissions.
+run_gate "Workflow permissions declared" python3 scripts/audit-lab.py permissions
+
+# 13. Every job is bounded (timeout-minutes) instead of the 6h default.
+run_gate "Job timeout-minutes set" python3 scripts/audit-lab.py timeouts
+
+# 14. External actions pinned to commit SHAs (Dependabot maintains the pins).
+run_gate "Action refs pinned to SHAs" python3 scripts/audit-lab.py pinning
+
+# 15. No inputs/ref/event context spliced into run: blocks (env: indirection).
+run_gate "run-block context hygiene" python3 scripts/audit-lab.py runctx
+
+# 16. Advisory: is arena-native-cache fresh vs this checkout? Exit 2 = SKIP.
 run_gate "Native cache freshness report (advisory)" python3 scripts/audit-lab.py cache-report
 
 printf '\n================ audit lab summary ================\n'
