@@ -43,7 +43,7 @@
 | فارسی | English | ⏱ | What you learn |
 |:---|:---|:---:|:---|
 | [00 — خوش‌آمدید](fa/00-welcome.md) | [00 — Welcome](en/00-welcome.md) | 3m | What is Arena, why 4 engines |
-| [01 — نصب](fa/01-install.md) | [01 — Install](en/01-install.md) | 6m | APK, Play Protect fix, permissions |
+| [01 — نصب](fa/01-install.md) | [01 — Install](en/01-install.md) | 6m | APK verification, Play Protect warnings, permissions |
 | [02 — اتصالِ اول](fa/02-first-connection.md) | [02 — First Connection](en/02-first-connection.md) | 4m | 60s to first tunnel |
 | [03 — خانه](fa/03-home.md) | [03 — Home](en/03-home.md) | 5m | Orbital button, glass pod, telemetry |
 | [04 — پروفایل‌ها](fa/04-profiles.md) | [04 — Profiles](en/04-profiles.md) | 5m | Create, import, QR, share, subs |

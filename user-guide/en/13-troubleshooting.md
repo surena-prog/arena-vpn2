@@ -54,32 +54,9 @@
 
 ---
 
-## 🛡️ Stuck on Play Protect? — Full install fix
+## 🛡️ Play Protect warning
 
-<div style="background:linear-gradient(90deg,#FFFBEB,#FFF7ED); border:1px solid #FDE68A; border-radius:14px; padding:14px; text-align:center;">
-
-**Seeing `Blocked by Play Protect`?** Fix in 30 seconds ✅<br/>
-<span style="font-size:11px; color:#92400E;">Full illustrated guide in</span> **[Install → Play Protect](./01-install.md#-blocked-by-play-protect--full-explanation-not-a-virus)**
-
-</div>
-
-<div style="background:#FFFBEB; border-left:4px solid #F59E0B; padding:14px; border-radius:12px; margin:12px 0;">
-
-**Quick summary — do now:**
-
-1. On warning → tap **More details**
-2. Then **Install anyway** ✅
-3. If no button → `Play Store → Play Protect → Settings` → toggle **Scan apps** OFF → install → toggle ON 🔄
-
-> It means **“outside Store”**, not “virus” — every healthy sideloaded VPN triggers it. Only download from `github.com/surena-prog/arena-vpn2/releases` and verify SHA-256.
-
-</div>
-
-<div style="text-align:center; margin:8px 0;">
-
-<span style="background:#FEF3C7; border:1px solid #FDE68A; padding:5px 12px; border-radius:20px; font-size:11px;">📸 Illustrated: `images/play-protect-warning.png` + `play-protect-allow.png`</span>
-
-</div>
+Do not disable Play Protect or install a file flagged harmful. Review the warning, check the source and see [installation and verification](./01-install.md).
 
 ---
 
