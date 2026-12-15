@@ -104,7 +104,9 @@ jobs:
   art-experiment:
     if: github.event_name == 'workflow_dispatch' && inputs.verify_art
     uses: ./.github/workflows/art-regression.yml
-    timeout-minutes: 60
+    # NOTE: no `timeout-minutes` here — the API rejects that key on `uses:`-only jobs
+    # (`Unexpected value 'timeout-minutes'`, quick-check failed to parse at dispatch,
+    # 2026-12-15). The called workflow enforces its own step timeouts.
     # art-regression declares all four inputs required on workflow_call; omitting them is a
     # parse-time error that made this whole workflow startup_failure on every trigger.
     with:

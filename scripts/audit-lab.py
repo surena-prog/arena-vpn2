@@ -293,6 +293,12 @@ def check_timeouts() -> int:
             if not isinstance(job, dict):
                 continue
             if "timeout-minutes" not in job:
+                if "uses" in job:
+                    # Reusable-workflow call: the Actions API rejects `timeout-minutes`
+                    # on `uses:`-only jobs ("Unexpected value 'timeout-minutes'",
+                    # quick-check dispatch 2026-12-15). The callee workflow enforces
+                    # its own step timeouts, so this is not an unbounded runner.
+                    continue
                 failures.append(
                     f"{rel}: job '{name}' has no timeout-minutes "
                     "(a hung step would occupy a runner for the 6h default)"
