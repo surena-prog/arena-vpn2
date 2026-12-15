@@ -719,7 +719,15 @@ if wait_for 30 net_ok; then
 else
   record "force-stop-connectivity-restored" "FAIL (data did NOT return after app died)"
 fi
-if dns_ok; then record "force-stop-dns-restored" "PASS"; else record "force-stop-dns-restored" "FAIL"; fi
+if dns_ok; then
+  record "force-stop-dns-restored" "PASS"
+else
+  # Bare "FAIL" cannot separate "app left the resolver on a dead tunnel DNS"
+  # from "the host's network is sick" (2026-12-15: TUN removed + net_ok green
+  # yet name resolution dead) — carry the resolver evidence exactly like
+  # through-tunnel-dns does since efc0f56.
+  record "force-stop-dns-restored" "FAIL $(dns_detail)"
+fi
 ping_ok && record "force-stop-ping" "PASS" || record "force-stop-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
 
 echo "::notice file=scripts/network-regression.sh,line=576,title=NetRegPhase::phase=reconnect-disconnect"
@@ -750,7 +758,11 @@ if wait_for 30 net_ok; then
 else
   record "disconnect-connectivity-ok" "FAIL"
 fi
-if dns_ok; then record "disconnect-dns-ok" "PASS"; else record "disconnect-dns-ok" "FAIL"; fi
+if dns_ok; then
+  record "disconnect-dns-ok" "PASS"
+else
+  record "disconnect-dns-ok" "FAIL $(dns_detail)"
+fi
 ping_ok && record "disconnect-ping" "PASS" || record "disconnect-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
 
 echo "::notice file=scripts/network-regression.sh,line=607,title=NetRegPhase::phase=final-logcat"
