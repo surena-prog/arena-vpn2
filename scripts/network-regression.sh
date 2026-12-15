@@ -642,7 +642,10 @@ TAIL[$(tail -c 550 "$diag_dir/netreg-connect.txt" 2>/dev/null | tr '\n' ';' || t
   # run (last-error-wins in the checks API) — lead it with the frames AND
   # the aether/connect failure reason, which is the shortest path from a
   # red run to its cause (the long am/vpl/crash tails truncate after it).
-  record "vpn-connect" "FAIL seq=$ANN_SEQ astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}] diag=[${diaglines}]"
+  # netid/netstate lead the record: annotations cap at ~4096 chars and the
+  # am/vpl/crash tails always eat the end — appended fields never survived
+  # (observed: a 4097-char record cut exactly where netid would start).
+  record "vpn-connect" "FAIL seq=$ANN_SEQ netid=[${netid}] netstate=[${netstate}] astart=[${astart}] anr=[${anr_frames}] (no tun in 90s). am=[${am_out}] focus=[${focus}] xml=[${xml_head}] key=[${keylines}] vpl=[${vpllog}] crash=[${crashhead}] ps=[${proclist}] hold=[${holderdump}] diag=[${diaglines}]"
   exit 1
 fi
 
