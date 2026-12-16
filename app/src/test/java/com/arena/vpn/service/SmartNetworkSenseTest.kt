@@ -313,7 +313,7 @@ class SmartNetworkSenseTest {
         assertEquals(0x4a, pkt[4].toInt() and 0xFF)
 
         // Valid RFC 9000 Version Negotiation response echoing client's SCID as rx DCID
-        val validReply = ByteArray(31)
+        val validReply = ByteArray(27)
         validReply[0] = 0x80.toByte()
         // Version = 0x00000000 (bytes 1..4)
         validReply[5] = 8 // DCID len
@@ -331,6 +331,40 @@ class SmartNetworkSenseTest {
 
         val wrongCid = validReply.clone().apply { this[6] = (this[6].toInt() xor 0xFF).toByte() }
         assertFalse(SmartNetworkSense.isValidQuicVersionNegotiationReply(wrongCid, wrongCid.size, dcid, scid))
+        val noVersions = validReply.copyOf(23)
+        assertFalse(SmartNetworkSense.isValidQuicVersionNegotiationReply(noVersions, noVersions.size, dcid, scid))
+        val unaligned = validReply.copyOf(26)
+        assertFalse(SmartNetworkSense.isValidQuicVersionNegotiationReply(unaligned, unaligned.size, dcid, scid))
+        val unsupported = validReply.clone().apply { this[26] = 0x4a }
+        assertFalse(SmartNetworkSense.isValidQuicVersionNegotiationReply(unsupported, unsupported.size, dcid, scid))
+        val v2 = validReply.clone().apply { this[23] = 0x6b; this[24] = 0x33; this[25] = 0x43; this[26] = 0xcf.toByte() }
+        assertTrue(SmartNetworkSense.isValidQuicVersionNegotiationReply(v2, v2.size, dcid, scid))
+    }
+
+    @Test
+    fun `wire race drains exceptional futures and selects the fastest simultaneous success`() {
+        val failed = java.util.concurrent.CompletableFuture<Long>()
+        failed.completeExceptionally(IllegalStateException("probe failure"))
+        val slow = java.util.concurrent.CompletableFuture.completedFuture(90L)
+        val fast = java.util.concurrent.CompletableFuture.completedFuture(12L)
+        assertEquals(12L, SmartNetworkSense.awaitWireRace(listOf(failed, slow, fast), 100))
+        assertEquals(7L, SmartNetworkSense.awaitWireRace(listOf(failed, java.util.concurrent.CompletableFuture.completedFuture(7L)), 100))
+        assertEquals(-1L, SmartNetworkSense.awaitWireRace(listOf(failed), 100))
+        val late = java.util.concurrent.CompletableFuture<Long>()
+        assertEquals(-1L, SmartNetworkSense.awaitWireRace(listOf(late), 1))
+        late.complete(5L)
+    }
+
+    @Test
+    fun `roaming adopts known hashes and only adopts unknown links when their physical handles change`() {
+        fun identity(hash: String, handle: Long) = NetworkCacheStore.PhysicalNetworkIdentity(hash, "link", false, physicalNetworkHandle = handle)
+        assertTrue(RoamingCoordinator.shouldAdoptNetworkIdentity("old", identity("new", 1L), 1L))
+        assertFalse(RoamingCoordinator.shouldAdoptNetworkIdentity("same", identity("same", 2L), 1L))
+        val unknown = NetworkCacheStore.UNKNOWN_NETWORK_HASH
+        assertTrue(RoamingCoordinator.shouldAdoptNetworkIdentity("old", identity(unknown, 7L), 1L))
+        assertTrue(RoamingCoordinator.shouldAdoptNetworkIdentity(unknown, identity(unknown, 7L), 1L))
+        assertFalse(RoamingCoordinator.shouldAdoptNetworkIdentity(unknown, identity(unknown, 7L), 7L))
+        assertFalse(RoamingCoordinator.shouldAdoptNetworkIdentity("old", identity(unknown, 0L), 1L))
     }
 
     @Test

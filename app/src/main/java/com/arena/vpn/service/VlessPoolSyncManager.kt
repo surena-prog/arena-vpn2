@@ -63,12 +63,10 @@ object VlessPoolSyncManager {
             } else null
 
             val directProtectTcp: ((java.net.Socket) -> Unit)? = { sock ->
-                service.protectTcpSocket(sock)
-                Unit
+                service.protectTcpSocket(sock).getOrThrow()
             }
             val directProtectUdp: ((java.net.DatagramSocket) -> Unit)? = { dgram ->
-                service.protectUdpSocket(dgram)
-                Unit
+                service.protectUdpSocket(dgram).getOrThrow()
             }
 
             var syncRes = VlessCleanIpScanner.syncPoolFromCloud(

@@ -12,7 +12,6 @@ on:
       - "arena/**"
     paths:
       - "core/aether/**"
-      - "core/quiche/**"
       - "rust/**"
       - "scripts/setup-deps.sh"
       - ".github/workflows/rust-core-tests.yml"
@@ -39,7 +38,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build clang libclang-dev pkg-config perl golang-go
 
-      - name: Fetch pinned quiche workspace
+      - name: Validate registry quiche/BoringSSL pins
         run: ARENA_SKIP_HEV=1 bash ./scripts/setup-deps.sh
 
       - name: Set up Rust toolchain
@@ -49,17 +48,16 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "core/aether -> target"
-          key: aether-host-tests-v1
+          key: aether-host-tests-v2
 
-      # Two filters, because libtest accepts a single substring: the FFI/job-lifecycle module
-      # (`BUG-2026-037`) and the counters/reporter module (`BUG-2026-035`, `BUG-2026-036`).
+      # libtest accepts one substring per run; each filter covers an independent core module.
       - name: Run core/aether unit tests
         working-directory: core/aether
         run: |
           set +e
           : > /tmp/aether-test.log
           rc=0
-          for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::tests quic::masque_sni_tests tls::tests::the_fingerprint_is_chromes tls::tests::ln21_seed_ech_config_list; do
+          for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::ooo_initial_tests quic::tests quic::masque_sni_tests provision::tests config::tests tls::tests::the_fingerprint_is_chromes tls::tests::the_client_hello_carries_the_fingerprint tls::tests::ln21_seed_ech_config_list; do
             echo "===== cargo test --lib $filter =====" >> /tmp/aether-test.log
             cargo test --lib -- --nocapture "$filter" >> /tmp/aether-test.log 2>&1
             rc=$?
@@ -110,7 +108,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build clang libclang-dev pkg-config perl golang-go
 
-      - name: Fetch pinned quiche workspace
+      - name: Validate registry quiche/BoringSSL pins
         run: ARENA_SKIP_HEV=1 bash ./scripts/setup-deps.sh
 
       - name: Set up Rust toolchain
@@ -120,7 +118,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "rust/arena-jni -> target"
-          key: arena-jni-host-tests-v1
+          key: arena-jni-host-tests-v2
 
       - name: Run arena-jni unit tests
         working-directory: rust/arena-jni

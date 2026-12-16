@@ -67,7 +67,7 @@ val githubRepoSlug = (System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank
     .replace("\\", "").replace("\"", "")
 val buildTimeUtc = Instant.now().toString().take(16).replace('T', ' ') + " UTC"
 val nativeCoreStamp = (System.getenv("ARENA_NATIVE_STAMP")?.takeIf { it.isNotBlank() }
-    ?: "boring-5.3.0")
+    ?: "boring-5.6.1")
     .replace("\\", "").replace("\"", "")
 // This is a public trust anchor, not a key carried by the manifest itself. The pinned fallback
 // keeps every build (local and CI) verifying arena-update.json against a known key even before

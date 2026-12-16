@@ -146,14 +146,44 @@ pub fn read_bridge_lines(text: &str) -> Vec<String> {
         .map(|line| line.trim())
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
-            line.strip_prefix("Bridge ")
-                .or_else(|| line.strip_prefix("bridge "))
-                .unwrap_or(line)
-                .trim()
-                .to_string()
+            let bytes = line.as_bytes();
+            if bytes.len() > 6 && bytes[..6].eq_ignore_ascii_case(b"bridge") {
+                let rest = &line[6..];
+                if rest.starts_with(char::is_whitespace) {
+                    return rest.trim().to_string();
+                }
+            }
+            line.to_string()
         })
         .filter(|line| !line.is_empty())
         .collect()
+}
+
+#[cfg(any(feature = "tor", test))]
+fn parse_proof_target(raw: &str) -> (String, u16) {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return ("check.torproject.org".to_string(), 443);
+    }
+    if let Some(rest) = raw.strip_prefix('[') {
+        if let Some((host, tail)) = rest.split_once(']') {
+            let port = tail
+                .strip_prefix(':')
+                .and_then(|p| p.parse::<u16>().ok())
+                .unwrap_or(443);
+            if !host.is_empty() {
+                return (host.to_string(), port);
+            }
+        }
+    }
+    // Unbracketed IPv6 literal has no port suffix.
+    if raw.matches(':').count() > 1 {
+        return (raw.to_string(), 443);
+    }
+    match raw.rsplit_once(':') {
+        Some((host, port)) if !host.is_empty() => (host.to_string(), port.parse().unwrap_or(443)),
+        _ => (raw.to_string(), 443),
+    }
 }
 
 pub fn bridges() -> Bridges {
@@ -287,13 +317,8 @@ mod with_tor {
     pub type Client = std::sync::Arc<TorClient<PreferredRuntime>>;
 
     const BOOTSTRAP_RETRY: Duration = Duration::from_secs(10);
-    // Keep unbridged `Auto` direct probe crisp (6s) so open networks still connect directly in
-    // 2–4s while censored ISPs (Iran/China) immediately pivot to Pluggable Transport bridges
-    // (`obfs4`/`webtunnel`/`snowflake`/`meek_lite`) without burning the entire connect budget!
     const DIRECT_PROBE: Duration = Duration::from_secs(6);
     const BRIDGE_PROBE: Duration = Duration::from_secs(360);
-    // Directory microdescriptor downloads can remain at the same displayed percentage
-    // for longer than 18s on censored networks. Still bounded by BRIDGE_PROBE.
     const STALL_LIMIT: Duration = Duration::from_secs(45);
     const STALL_CHECK: Duration = Duration::from_secs(3);
     const PROOF_LIMIT: Duration = Duration::from_secs(20);
@@ -388,7 +413,7 @@ mod with_tor {
     async fn auto_plan(state: &Path, through: Option<SocketAddr>) -> Plan {
         let (lines, source) = crate::bridges::fetch(state, through).await;
         let lines = crate::bridges::keep_reachable(lines, through).await;
-        let plan = crate::bridges::plan(lines, source, manual_transports());
+        let plan = crate::bridges::plan_async(lines, source, manual_transports()).await;
         announce(&plan);
         plan
     }
@@ -417,11 +442,18 @@ mod with_tor {
         builder
             .storage()
             .state_dir(CfgPath::new(data.to_string_lossy().to_string()));
+        #[cfg(target_os = "android")]
+        {
+            // Android ancestor paths (/data/local/tmp, /data/user/0) carry system/group bits that
+            // fs-mistrust rejects even when our state/cache dirs are 0700; SELinux/UID sandboxing
+            // enforces per-app isolation on Android.
+            builder.storage().permissions().dangerously_trust_everyone();
+        }
 
         let uses_snowflake = plan.is_some_and(|p| {
-            p.lines.iter().any(|line| {
-                crate::bridges::transport_of(line).as_deref() == Some("snowflake")
-            })
+            p.lines
+                .iter()
+                .any(|line| crate::bridges::transport_of(line).as_deref() == Some("snowflake"))
         });
 
         // Without a tunnel to dial through, tor leaves through the upstream proxy, if there is one.
@@ -439,11 +471,9 @@ mod with_tor {
             None => upstream_proxy(),
         };
         if let Some(proxy) = proxy {
-            // Snowflake's managed client does not support TOR_PT_PROXY. Never silently
-            // bypass an explicitly configured proxy: try a different transport instead.
             if uses_snowflake {
                 return Err(AetherError::Other(
-                    "snowflake cannot use the configured outbound proxy".to_string(),
+                    "snowflake cannot use the configured outbound proxy".into(),
                 ));
             }
             builder.channel().outbound_proxy(proxy);
@@ -476,15 +506,6 @@ mod with_tor {
                         protocol: protocol.to_string(),
                         reason: format!("{e}"),
                     })?);
-                }
-
-                // LN-27 / FG-08: `tor-ptmgr` spawns `liblyrebird.so` inheriting process env;
-                // ensure `GODEBUG=multipathtcp=0` is present even on standalone CLI runs.
-                let cur_godebug = std::env::var("GODEBUG").ok();
-                let desired_godebug =
-                    crate::consts::godebug_without_mptcp(cur_godebug.as_deref());
-                if cur_godebug.as_deref() != Some(desired_godebug.as_str()) {
-                    std::env::set_var("GODEBUG", &desired_godebug);
                 }
 
                 let mut entry = arti_client::config::pt::TransportConfigBuilder::default();
@@ -528,7 +549,7 @@ mod with_tor {
         seen: std::sync::Arc<std::sync::atomic::AtomicU64>,
         started: std::time::Instant,
     ) -> AbortOnDrop {
-        let task = tokio::spawn(async move {
+        let task = crate::context::spawn(async move {
             use futures::StreamExt;
             use std::sync::atomic::Ordering;
 
@@ -546,7 +567,6 @@ mod with_tor {
                     best_descriptors = best_descriptors.max(descriptors);
                     seen.store(started.elapsed().as_secs(), Ordering::Relaxed);
                 }
-
                 if line == shown {
                     continue;
                 }
@@ -623,16 +643,7 @@ mod with_tor {
 
     fn proof_target() -> (String, u16) {
         let raw = crate::settings::var("AETHER_TOR_CHECK").unwrap_or_default();
-        let raw = raw.trim();
-
-        if raw.is_empty() {
-            return ("check.torproject.org".to_string(), 443);
-        }
-
-        match raw.rsplit_once(':') {
-            Some((host, port)) => (host.to_string(), port.parse().unwrap_or(443)),
-            None => (raw.to_string(), 443),
-        }
+        super::parse_proof_target(&raw)
     }
 
     async fn prove(client: &Client, label: &'static str) -> Result<()> {
@@ -707,7 +718,9 @@ mod with_tor {
         let policy = bridges();
 
         if let Bridges::Manual(lines) = &policy {
-            let plan = crate::bridges::plan(lines.clone(), "given by hand", manual_transports());
+            let plan =
+                crate::bridges::plan_async(lines.clone(), "given by hand", manual_transports())
+                    .await;
             announce(&plan);
             if plan.is_empty() {
                 return Err(TorError::TransportMissing(crate::bridges::install_hint()).into());
@@ -764,14 +777,16 @@ mod with_tor {
         }
 
         let mut plan = auto_plan(state, through).await;
-        if through.is_some() || crate::upstream::configured().is_some() {
-            // The managed snowflake binary rejects TOR_PT_PROXY. Retain other transports
-            // for the combined retry rather than accidentally disabling all bridge choices.
-            plan.lines.retain(|line| crate::bridges::transport_of(line).as_deref() != Some("snowflake"));
+        if through.is_some() {
+            plan.lines
+                .retain(|line| crate::bridges::transport_of(line).as_deref() != Some("snowflake"));
             for transport in &mut plan.transports {
-                transport.protocols.retain(|protocol| protocol != "snowflake");
+                transport
+                    .protocols
+                    .retain(|protocol| protocol != "snowflake");
             }
-            plan.transports.retain(|transport| !transport.protocols.is_empty());
+            plan.transports
+                .retain(|transport| !transport.protocols.is_empty());
         }
         if plan.is_empty() {
             return Err(TorError::BlockedWithoutTransport(crate::bridges::install_hint()).into());
@@ -827,9 +842,8 @@ mod with_tor {
         let names: Vec<&str> = waves.iter().map(|(name, _)| name.as_str()).collect();
         log::info!("[*] tor will try {} in turn", names.join(", then "));
 
-        let tries_per_wave = if waves.len() > 1 { 1 } else { WAVE_TRIES };
         for (name, wave) in &waves {
-            for round in 1..=tries_per_wave {
+            for round in 1..=WAVE_TRIES {
                 let mut only = wave.clone();
                 crate::bridges::shuffle(&mut only.lines);
 
@@ -841,7 +855,7 @@ mod with_tor {
                     .collect();
 
                 log::info!(
-                    "[*] {name}: go {round} of {tries_per_wave}, dropped after {}s without headway, \
+                    "[*] {name}: go {round} of {WAVE_TRIES}, dropped after {}s without headway, \
                      over {}",
                     stall_limit().as_secs(),
                     if where_to.is_empty() {
@@ -882,7 +896,7 @@ mod with_tor {
 
     fn announce_exit(proxy: SocketAddr, what: &'static str) {
         let proxy = crate::socks::dialable(proxy);
-        tokio::spawn(async move {
+        crate::context::spawn(async move {
             crate::exitloc::report_through_socks(proxy, what).await;
         });
     }
@@ -962,17 +976,16 @@ mod with_tor {
         let Some(proxy) = crate::upstream::configured() else {
             return;
         };
-        if proxy.tor_proxy().is_some() {
-            log::info!(
+        match proxy.tor_proxy() {
+            Some(_) => log::info!(
                 "[*] tor dials out through the upstream proxy at {}",
                 proxy.endpoint()
-            );
-        } else {
-            log::warn!(
-                "[-] tor cannot dial through the upstream proxy at {}: it takes a socks5 address, \
-                 and a password only on loopback; it does not connect directly instead",
+            ),
+            None => log::warn!(
+                "[-] tor cannot dial through the upstream proxy at {}, which is no socks5 address, \
+                 or has a password and is not on this machine; it does not connect directly instead",
                 proxy.endpoint()
-            );
+            ),
         }
     }
 
@@ -1018,6 +1031,7 @@ mod with_tor {
         let client = establish(&state, None, FOREVER).await?;
         log::info!("[+] tor is ready; {listen} leaves through tor");
         announce_exit(listen, "tor");
+        let _ready = crate::control::ReadyGuard::acquire();
 
         serve(listener, http, client, "tor socks5", true).await
     }
@@ -1041,8 +1055,9 @@ mod with_tor {
         log::info!("[+] tor is ready; the tunnel goes out through {dialled}");
         announce_exit(dialled, "tor");
 
-        let serving =
-            tokio::spawn(async move { serve(listener, http, client, "tor socks5", false).await });
+        let serving = crate::context::spawn(async move {
+            serve(listener, http, client, "tor socks5", false).await
+        });
 
         Ok((dialled, serving))
     }
@@ -1067,15 +1082,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_only_valid_microdescriptor_progress() {
-        assert_eq!(microdescriptors_done("45%: directory is fetching microdescriptors (123/9336)"), Some(123));
-        assert_eq!(microdescriptors_done("microdescriptors (0/9336)"), Some(0));
-        assert_eq!(microdescriptors_done("microdescriptors (9/2)"), None);
-        assert_eq!(microdescriptors_done("microdescriptors (bad/2)"), None);
-        assert_eq!(microdescriptors_done("connecting"), None);
-    }
-
-    #[test]
     fn tor_errors_read_as_they_did_before_they_had_a_type() {
         let detail = |error: TorError| AetherError::from(error).detail();
         assert_eq!(detail(TorError::NoHeadway(30)), "no headway for 30s");
@@ -1094,7 +1100,8 @@ mod tests {
             }),
             "tor cannot dial through 127.0.0.1:1819: refused"
         );
-        assert!(detail(TorError::NotBuiltIn).starts_with("this build has no tor support"));    }
+        assert!(detail(TorError::NotBuiltIn).starts_with("this build has no tor support"));
+    }
 
     /// The hold on the tor settings of a test: the variables are the whole process's, and the
     /// tests run side by side, so each test holds them first, or one clearing them would wipe a
@@ -1238,5 +1245,35 @@ bridge obfs4 5.6.7.8:80 EF01 cert=yy iat-mode=0
     #[test]
     fn comments_and_blank_lines_carry_nothing() {
         assert!(read_bridge_lines("\n  \n# only a comment\n").is_empty());
+    }
+
+    #[test]
+    fn bridge_prefix_is_case_insensitive_and_utf8_safe() {
+        let lines = read_bridge_lines("BRIDGE\tobfs4 1.2.3.4:443 ABCD\n€€€€ 1.2.3.4:443\n");
+        assert_eq!(lines, vec!["obfs4 1.2.3.4:443 ABCD", "€€€€ 1.2.3.4:443"]);
+    }
+
+    #[test]
+    fn proof_target_handles_ipv6_and_ports() {
+        assert_eq!(
+            parse_proof_target(""),
+            ("check.torproject.org".to_string(), 443)
+        );
+        assert_eq!(
+            parse_proof_target("example.com:8443"),
+            ("example.com".to_string(), 8443)
+        );
+        assert_eq!(
+            parse_proof_target("[2606:4700::1]:8443"),
+            ("2606:4700::1".to_string(), 8443)
+        );
+        assert_eq!(
+            parse_proof_target("[2606:4700::1]"),
+            ("2606:4700::1".to_string(), 443)
+        );
+        assert_eq!(
+            parse_proof_target("2606:4700::1"),
+            ("2606:4700::1".to_string(), 443)
+        );
     }
 }

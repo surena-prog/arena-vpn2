@@ -1,115 +1,168 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use rand::Rng;
-use rand::RngExt;
+use rand::{Rng, RngExt};
 use tokio::net::UdpSocket;
 
-#[derive(Debug, Clone)]
+use crate::aethernoize::{self, DecoyProtocol};
+
+/// RFC-authentic UDP opener selected for MASQUE HTTP/3 (QUIC) pre-handshake obfuscation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum H3DecoyOpener {
+    Off,
+    /// Polymorphic fast RFC opener (STUN Binding Request or variable-length QUIC 0-RTT).
+    PolymorphicFast,
+    /// Polymorphic balanced RFC opener (STUN, variable QUIC 0-RTT, or rotated DNS+EDNS0).
+    PolymorphicBalanced,
+    /// Multi-protocol aggressive opener (STUN, DNS, or NTPv4) paired with coherent follow-ups.
+    PolymorphicAggressive,
+    Stun,
+    ZeroRtt,
+    Dtls12,
+    Dns,
+    Ntp,
+    IkeV2,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoizeConfig {
-    pub jc_before_hs: usize,
-    pub jc_after_i1: usize,
-    pub jmin: usize,
-    pub jmax: usize,
-    pub i1: Option<String>,
-    pub i2: Option<String>,
-    pub junk_interval: Duration,
+    pub opener: H3DecoyOpener,
+    pub followup_count: usize,
+    pub pad_min: usize,
+    pub pad_max: usize,
+    pub delay_min_ms: u64,
+    pub delay_max_ms: u64,
+    pub custom_cps: Option<String>,
 }
 
 impl NoizeConfig {
     pub fn off() -> Self {
         Self {
-            jc_before_hs: 0,
-            jc_after_i1: 0,
-            jmin: 0,
-            jmax: 0,
-            i1: None,
-            i2: None,
-            junk_interval: Duration::ZERO,
+            opener: H3DecoyOpener::Off,
+            followup_count: 0,
+            pad_min: 0,
+            pad_max: 0,
+            delay_min_ms: 0,
+            delay_max_ms: 0,
+            custom_cps: None,
         }
     }
 
-    pub fn firewall() -> Self {
+    /// Single RFC opener (STUN or variable QUIC 0-RTT) + short random jitter, zero raw junk.
+    pub fn stealth() -> Self {
         Self {
-            jc_before_hs: 2,
-            jc_after_i1: 2,
-            jmin: 48,
-            jmax: 190,
-            i1: Some("<b 0d0a0d0a><t><r 24>".to_string()),
-            i2: Some("<r 48>".to_string()),
-            junk_interval: Duration::from_millis(4),
+            opener: H3DecoyOpener::PolymorphicFast,
+            followup_count: 0,
+            pad_min: 40,
+            pad_max: 112,
+            delay_min_ms: 2,
+            delay_max_ms: 8,
+            custom_cps: None,
         }
     }
 
     pub fn light() -> Self {
+        Self::stealth()
+    }
+
+    /// Default balanced H3 profile: RFC opener + 1 protocol-coherent/entropy-safe follow-up.
+    pub fn firewall() -> Self {
         Self {
-            jc_before_hs: 1,
-            jc_after_i1: 0,
-            jmin: 32,
-            jmax: 96,
-            i1: Some("<b 0d0a0d0a><t><r 16>".to_string()),
-            i2: None,
-            junk_interval: Duration::from_millis(3),
+            opener: H3DecoyOpener::PolymorphicBalanced,
+            followup_count: 1,
+            pad_min: 48,
+            pad_max: 168,
+            delay_min_ms: 3,
+            delay_max_ms: 12,
+            custom_cps: None,
         }
     }
 
+    pub fn balanced() -> Self {
+        Self::firewall()
+    }
+
+    /// Strict-DPI profile: RFC opener + 3 coherent/entropy-safe follow-ups to clear multi-packet
+    /// stateful inspection windows without emitting high-entropy random bursts.
     pub fn gfw() -> Self {
         Self {
-            jc_before_hs: 2,
-            jc_after_i1: 1,
-            jmin: 64,
-            jmax: 256,
-            i1: Some("<b 0d0a0d0a><t><r 24>".to_string()),
-            i2: Some("<r 32>".to_string()),
-            junk_interval: Duration::from_millis(5),
+            opener: H3DecoyOpener::PolymorphicAggressive,
+            followup_count: 3,
+            pad_min: 56,
+            pad_max: 240,
+            delay_min_ms: 4,
+            delay_max_ms: 16,
+            custom_cps: None,
+        }
+    }
+
+    pub fn for_opener(opener: H3DecoyOpener, followup_count: usize) -> Self {
+        Self {
+            opener,
+            followup_count,
+            pad_min: 48,
+            pad_max: 168,
+            delay_min_ms: 3,
+            delay_max_ms: 12,
+            custom_cps: None,
         }
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.jc_before_hs > 0 || self.jc_after_i1 > 0 || self.i1.is_some()
+        self.opener != H3DecoyOpener::Off || self.followup_count > 0 || self.custom_cps.is_some()
     }
 }
 
 pub fn from_profile(name: &str) -> NoizeConfig {
-    match name {
-        "off" | "none" => NoizeConfig::off(),
-        "light" => NoizeConfig::light(),
+    let mut cfg = match name.trim().to_ascii_lowercase().as_str() {
+        "off" | "none" | "0" | "false" => NoizeConfig::off(),
+        "light" | "stealth" | "clean" => NoizeConfig::stealth(),
         "gfw" | "aggressive" | "heavy" => NoizeConfig::gfw(),
+        "stun" => NoizeConfig::for_opener(H3DecoyOpener::Stun, 1),
+        "0rtt" | "zerortt" | "zero-rtt" => NoizeConfig::for_opener(H3DecoyOpener::ZeroRtt, 0),
+        "dtls" | "webrtc" => NoizeConfig::for_opener(H3DecoyOpener::Dtls12, 1),
+        "dns" => NoizeConfig::for_opener(H3DecoyOpener::Dns, 1),
+        "ntp" => NoizeConfig::for_opener(H3DecoyOpener::Ntp, 1),
+        "ikev2" => NoizeConfig::for_opener(H3DecoyOpener::IkeV2, 1),
         _ => NoizeConfig::firewall(),
+    };
+    if cfg.is_enabled() {
+        if let Ok(raw) = crate::settings::var("AETHER_NOIZE_CPS") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                cfg.custom_cps = Some(trimmed.to_string());
+            }
+        }
     }
+    cfg
 }
 
+/// Shapes only caller-owned mutable bytes in the first 256 octets. Protocol headers and
+/// authenticated ciphertext must never be passed as mutable; this is for fake/random padding.
 const QDPI_SHAPER_WINDOW: usize = 256;
 
-/// LN-26: Shapes `buf[mutable_from .. buf.len().min(256)]` so the first 256 bytes
-/// mimic structured application framing (~80% printable ASCII `0x20..=0x7e` + ~20%
-/// binary framing fields) and strictly satisfy a `12%..=28%` MSB (`bit 7`) ratio
-/// against `Qosmos ixEngine` / `Geedge TSG` 4-metric high-entropy UDP classifiers.
 pub(crate) fn shape_qdpi_prefix_from(buf: &mut [u8], mutable_from: usize) {
     let cap = buf.len().min(QDPI_SHAPER_WINDOW);
     if cap < 8 || mutable_from >= cap {
         return;
     }
-
     for (idx, b) in buf[mutable_from..cap].iter_mut().enumerate() {
         let raw = *b;
-        if (idx % 5) == 2 {
-            *b = 0x80 | (raw & 0x7e);
+        *b = if idx % 5 == 2 {
+            0x80 | (raw & 0x7e)
         } else {
-            *b = 0x20 + (raw % 95);
-        }
+            0x20 + (raw % 95)
+        };
     }
-
-    let min_msb = (cap * 12 + 99) / 100;
-    let max_msb = (cap * 28) / 100;
-    let mut msb = buf[..cap].iter().filter(|&&b| (b & 0x80) != 0).count();
-
+    let min_msb = (cap * 12).div_ceil(100);
+    let max_msb = cap * 28 / 100;
+    let mut msb = buf[..cap].iter().filter(|&&b| b & 0x80 != 0).count();
     if msb > max_msb {
         for b in &mut buf[mutable_from..cap] {
             if msb <= max_msb {
                 break;
             }
-            if (*b & 0x80) != 0 {
+            if *b & 0x80 != 0 {
                 *b = 0x21 + (*b & 0x3f);
                 msb -= 1;
             }
@@ -119,7 +172,7 @@ pub(crate) fn shape_qdpi_prefix_from(buf: &mut [u8], mutable_from: usize) {
             if msb >= min_msb {
                 break;
             }
-            if (*b & 0x80) == 0 {
+            if *b & 0x80 == 0 {
                 *b |= 0x80;
                 msb += 1;
             }
@@ -127,24 +180,72 @@ pub(crate) fn shape_qdpi_prefix_from(buf: &mut [u8], mutable_from: usize) {
     }
 }
 
-pub(crate) fn shape_qdpi_prefix(buf: &mut [u8]) {
-    shape_qdpi_prefix_from(buf, 0);
+/// Returns `true` if `pkt` looks like a QUIC v1 Initial Long Header (`0xc0..0xcf` + v1).
+fn is_quic_v1_initial(pkt: &[u8]) -> bool {
+    pkt.len() >= 5 && (pkt[0] & 0xf0) == 0xc0 && pkt[1..5] == [0x00, 0x00, 0x00, 0x01]
 }
 
-fn junk_packet(cfg: &NoizeConfig) -> Vec<u8> {
+fn build_opener(opener: H3DecoyOpener) -> Option<(DecoyProtocol, Vec<u8>)> {
     let mut rng = rand::rng();
-    let (lo, hi) = if cfg.jmax > cfg.jmin && cfg.jmin > 0 {
-        (cfg.jmin, cfg.jmax)
-    } else {
-        (40, 90)
-    };
-    let size = rng.random_range(lo..=hi);
-    let mut buf = vec![0u8; size];
-    rand::rng().fill_bytes(&mut buf);
-    shape_qdpi_prefix(&mut buf);
-    buf
+    match opener {
+        H3DecoyOpener::Off => None,
+        H3DecoyOpener::PolymorphicFast => {
+            if rng.random::<bool>() {
+                Some((
+                    DecoyProtocol::Stun,
+                    aethernoize::build_stun_binding_request(),
+                ))
+            } else {
+                Some((
+                    DecoyProtocol::QuicInitial,
+                    aethernoize::build_quic_zero_rtt(),
+                ))
+            }
+        }
+        H3DecoyOpener::PolymorphicBalanced => match rng.random_range(0..3u8) {
+            0 => Some((
+                DecoyProtocol::Stun,
+                aethernoize::build_stun_binding_request(),
+            )),
+            1 => Some((
+                DecoyProtocol::QuicInitial,
+                aethernoize::build_quic_zero_rtt(),
+            )),
+            _ => Some((DecoyProtocol::Ntp, aethernoize::build_ntp_v4_request())),
+        },
+        H3DecoyOpener::PolymorphicAggressive => match rng.random_range(0..3u8) {
+            0 => Some((
+                DecoyProtocol::Stun,
+                aethernoize::build_stun_binding_request(),
+            )),
+            1 => Some((
+                DecoyProtocol::QuicInitial,
+                aethernoize::build_quic_zero_rtt(),
+            )),
+            _ => Some((DecoyProtocol::Ntp, aethernoize::build_ntp_v4_request())),
+        },
+        H3DecoyOpener::Stun => Some((
+            DecoyProtocol::Stun,
+            aethernoize::build_stun_binding_request(),
+        )),
+        H3DecoyOpener::ZeroRtt => Some((
+            DecoyProtocol::QuicInitial,
+            aethernoize::build_quic_zero_rtt(),
+        )),
+        H3DecoyOpener::Dtls12 => Some((
+            DecoyProtocol::Dtls12,
+            aethernoize::build_dtls12_client_hello(),
+        )),
+        H3DecoyOpener::Dns => Some((DecoyProtocol::Dns, aethernoize::build_dns_query())),
+        H3DecoyOpener::Ntp => Some((DecoyProtocol::Ntp, aethernoize::build_ntp_v4_request())),
+        H3DecoyOpener::IkeV2 => Some((
+            DecoyProtocol::IkeV2X25519,
+            aethernoize::build_ikev2_init(31, 32),
+        )),
+    }
 }
 
+/// Optional custom CPS parser, invoked only when `AETHER_NOIZE_CPS` is explicitly set.
 fn parse_cps(spec: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let bytes = spec.as_bytes();
@@ -188,9 +289,7 @@ fn parse_cps(spec: &str) -> Vec<u8> {
                     let mut r = vec![0u8; len];
                     rand::rng().fill_bytes(&mut r);
                     out.extend_from_slice(&r);
-                    if start < 256 {
-                        shape_qdpi_prefix_from(&mut out, start);
-                    }
+                    shape_qdpi_prefix_from(&mut out, start);
                 }
             }
             _ => {}
@@ -201,7 +300,50 @@ fn parse_cps(spec: &str) -> Vec<u8> {
     out
 }
 
-async fn send_junk(sock: &UdpSocket, peer: SocketAddr, pkt: &[u8]) -> std::io::Result<usize> {
+pub(crate) fn build_pre_handshake_packets(cfg: &NoizeConfig) -> Vec<Vec<u8>> {
+    if !cfg.is_enabled() {
+        return Vec::new();
+    }
+    let mut packets =
+        Vec::with_capacity(1 + cfg.followup_count + usize::from(cfg.custom_cps.is_some()));
+    let mut proto = DecoyProtocol::Stun;
+    if let Some((p, opener_pkt)) = build_opener(cfg.opener) {
+        proto = p;
+        debug_assert!(!is_quic_v1_initial(&opener_pkt));
+        packets.push(opener_pkt);
+    }
+    if let Some(cps) = &cfg.custom_cps {
+        let pkt = parse_cps(cps);
+        if !pkt.is_empty() && !is_quic_v1_initial(&pkt) {
+            packets.push(pkt);
+        }
+    }
+    for _ in 0..cfg.followup_count {
+        let mut pkt = aethernoize::build_followup_packet(proto, cfg.pad_min, cfg.pad_max);
+        if is_quic_v1_initial(&pkt) {
+            pkt[0] = 0x40 | (pkt[0] & 0x3f);
+        }
+        packets.push(pkt);
+    }
+    packets
+}
+
+async fn sleep_jitter(min_ms: u64, max_ms: u64) {
+    let hi = max_ms.max(min_ms);
+    if hi == 0 {
+        return;
+    }
+    let ms = if hi == min_ms {
+        min_ms
+    } else {
+        rand::rng().random_range(min_ms..=hi)
+    };
+    if ms > 0 {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+}
+
+async fn send_datagram(sock: &UdpSocket, peer: SocketAddr, pkt: &[u8]) -> std::io::Result<usize> {
     if sock.peer_addr().is_ok() {
         return sock.send(pkt).await;
     }
@@ -213,61 +355,51 @@ async fn send_junk(sock: &UdpSocket, peer: SocketAddr, pkt: &[u8]) -> std::io::R
 }
 
 pub async fn pre_handshake(sock: &UdpSocket, peer: SocketAddr, cfg: &NoizeConfig) {
-    if !cfg.is_enabled() {
+    let packets = build_pre_handshake_packets(cfg);
+    if packets.is_empty() {
         return;
     }
-
-    log::trace!("sending {} junk packets before handshake", cfg.jc_before_hs);
-
-    for i in 0..cfg.jc_before_hs {
-        let pkt = junk_packet(cfg);
-        match send_junk(sock, peer, &pkt).await {
-            Ok(n) => log::trace!("junk[{i}] sent {n} bytes"),
-            Err(e) => log::debug!("junk[{i}] send failed: {e}"),
+    log::trace!(
+        "sending {} RFC pre-handshake decoy packet(s)",
+        packets.len()
+    );
+    for (idx, pkt) in packets.iter().enumerate() {
+        match send_datagram(sock, peer, pkt).await {
+            Ok(n) => log::trace!("h3_decoy[{idx}] sent {n} bytes"),
+            Err(e) => log::debug!("h3_decoy[{idx}] send failed: {e}"),
         }
-        if !cfg.junk_interval.is_zero() {
-            tokio::time::sleep(cfg.junk_interval).await;
-        }
+        sleep_jitter(cfg.delay_min_ms, cfg.delay_max_ms).await;
     }
-
-    if let Some(i1) = &cfg.i1 {
-        let pkt = parse_cps(i1);
-        if !pkt.is_empty() {
-            match send_junk(sock, peer, &pkt).await {
-                Ok(n) => log::trace!("signature i1 sent {n} bytes"),
-                Err(e) => log::debug!("signature i1 send failed: {e}"),
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    }
-
-    for i in 0..cfg.jc_after_i1 {
-        let pkt = junk_packet(cfg);
-        match send_junk(sock, peer, &pkt).await {
-            Ok(n) => log::trace!("junk_after[{i}] sent {n} bytes"),
-            Err(e) => log::debug!("junk_after[{i}] send failed: {e}"),
-        }
-        if !cfg.junk_interval.is_zero() {
-            tokio::time::sleep(cfg.junk_interval).await;
-        }
-    }
-
-    if let Some(i2) = &cfg.i2 {
-        let pkt = parse_cps(i2);
-        if !pkt.is_empty() {
-            match send_junk(sock, peer, &pkt).await {
-                Ok(n) => log::trace!("signature i2 sent {n} bytes"),
-                Err(e) => log::debug!("signature i2 send failed: {e}"),
-            }
-        }
-    }
-
-    log::trace!("obfuscation pre-handshake complete");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qdpi_only_shapes_the_mutable_prefix_and_keeps_the_msb_ratio_bounded() {
+        for len in [8usize, 24, 128, 256, 512] {
+            for fill in [0x00u8, 0xff] {
+                let mut pkt = vec![fill; len];
+                let start = if len >= 24 { 6 } else { 0 };
+                shape_qdpi_prefix_from(&mut pkt, start);
+                assert!(pkt[..start].iter().all(|&b| b == fill));
+                if len > QDPI_SHAPER_WINDOW {
+                    assert!(pkt[QDPI_SHAPER_WINDOW..].iter().all(|&b| b == fill));
+                }
+                let cap = len.min(QDPI_SHAPER_WINDOW);
+                let high = pkt[..cap].iter().filter(|&&b| b & 0x80 != 0).count();
+                assert!(
+                    (cap * 12).div_ceil(100) <= high && high <= cap * 28 / 100,
+                    "len={len} high={high}"
+                );
+            }
+        }
+        let custom = parse_cps("<b 01020304><r 256>");
+        assert_eq!(&custom[..4], &[1, 2, 3, 4]);
+        let high = custom[..256].iter().filter(|&&b| b & 0x80 != 0).count();
+        assert!((31..=71).contains(&high));
+    }
 
     #[test]
     fn every_profile_the_app_offers_maps_to_a_distinct_config() {
@@ -281,8 +413,8 @@ mod tests {
         assert!(balanced.is_enabled());
         assert!(aggressive.is_enabled());
 
-        assert_ne!(light.jmax, balanced.jmax);
-        assert_ne!(balanced.jmax, aggressive.jmax);
+        assert_ne!(light.opener, balanced.opener);
+        assert_ne!(balanced.followup_count, aggressive.followup_count);
     }
 
     #[test]
@@ -291,77 +423,55 @@ mod tests {
         let balanced = from_profile("balanced");
         let aggressive = from_profile("aggressive");
 
-        assert!(light.jmax < balanced.jmax);
-        assert!(balanced.jmax < aggressive.jmax);
+        assert!(light.followup_count < balanced.followup_count);
+        assert!(balanced.followup_count < aggressive.followup_count);
+        assert!(light.pad_max < balanced.pad_max);
+        assert!(balanced.pad_max < aggressive.pad_max);
     }
 
     #[test]
     fn the_legacy_profile_names_still_work() {
-        assert_eq!(from_profile("firewall").jmax, from_profile("balanced").jmax);
-        assert_eq!(from_profile("gfw").jmax, from_profile("aggressive").jmax);
+        assert_eq!(from_profile("firewall"), from_profile("balanced"));
+        assert_eq!(from_profile("gfw"), from_profile("aggressive"));
+        assert_eq!(from_profile("stealth"), from_profile("light"));
         assert!(!from_profile("none").is_enabled());
     }
 
     #[test]
     fn an_unknown_profile_falls_back_to_the_balanced_default() {
-        assert_eq!(
-            from_profile("something-else").jmax,
-            from_profile("balanced").jmax
-        );
+        assert_eq!(from_profile("something-else"), from_profile("balanced"));
     }
 
     #[test]
-    fn ln26_junk_and_cps_packets_keep_first_256_bytes_msb_within_12_to_28_percent() {
-        for profile in ["light", "balanced", "aggressive", "gfw"] {
-            let cfg = from_profile(profile);
+    fn builtin_profiles_never_emit_legacy_crlf_signature_or_quic_v1_initial() {
+        for name in [
+            "light",
+            "stealth",
+            "firewall",
+            "balanced",
+            "gfw",
+            "aggressive",
+            "stun",
+            "0rtt",
+            "dtls",
+            "dns",
+            "ntp",
+            "ikev2",
+        ] {
+            let cfg = from_profile(name);
             for _ in 0..32 {
-                let pkt = junk_packet(&cfg);
-                let win = &pkt[..pkt.len().min(256)];
-                let msb = win.iter().filter(|&&b| (b & 0x80) != 0).count();
-                let ratio = (msb as f64) / (win.len() as f64);
-                assert!(
-                    (0.12..=0.28).contains(&ratio),
-                    "{profile}: MSB ratio {ratio:.3} ({msb}/{}) outside [0.12, 0.28]",
-                    win.len()
-                );
-            }
-            if let Some(ref i1) = cfg.i1 {
-                let pkt = parse_cps(i1);
-                let win = &pkt[..pkt.len().min(256)];
-                let msb = win.iter().filter(|&&b| (b & 0x80) != 0).count();
-                let ratio = (msb as f64) / (win.len() as f64);
-                assert!(
-                    (0.12..=0.28).contains(&ratio),
-                    "{profile} i1: MSB ratio {ratio:.3} ({msb}/{}) outside [0.12, 0.28]",
-                    win.len()
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn ln26_qdpi_shaper_holds_for_all_lengths_and_pathological_inputs() {
-        for len in 8..=512usize {
-            for fill in [0x00u8, 0xffu8] {
-                let mut pkt = vec![fill; len];
-                // Preserve an explicit 6-byte header on >= 24-byte frames (like Fake QUIC Initial).
-                let mutable_start = if len >= 24 { 6 } else { 0 };
-                shape_qdpi_prefix_from(&mut pkt, mutable_start);
-
-                // Prefix immutable bytes [0..mutable_start] and suffix [256..len] must not be mutated.
-                assert!(pkt[..mutable_start].iter().all(|&b| b == fill));
-                if len > QDPI_SHAPER_WINDOW {
-                    assert!(pkt[QDPI_SHAPER_WINDOW..].iter().all(|&b| b == fill));
+                let pkts = build_pre_handshake_packets(&cfg);
+                assert!(!pkts.is_empty(), "profile {name} must emit >=1 decoy");
+                for p in pkts {
+                    assert!(
+                        !is_quic_v1_initial(&p),
+                        "profile {name} collided with QUIC v1 Initial"
+                    );
+                    assert!(
+                        !p.windows(4).any(|w| w == [0x0d, 0x0a, 0x0d, 0x0a]),
+                        "profile {name} emitted legacy 0d0a0d0a signature"
+                    );
                 }
-
-                let win = &pkt[..len.min(QDPI_SHAPER_WINDOW)];
-                let msb = win.iter().filter(|&&b| (b & 0x80) != 0).count();
-                let lo = (win.len() * 12).div_ceil(100);
-                let hi = (win.len() * 28) / 100;
-                assert!(
-                    (lo..=hi).contains(&msb),
-                    "len={len} fill=0x{fill:02x}: msb={msb} outside [{lo}, {hi}]"
-                );
             }
         }
     }

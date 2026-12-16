@@ -1997,7 +1997,8 @@ object AutoPilotSupervisor {
     fun probeCloudflareTcpMidSniFragmented(
         timeoutMs: Long = 1_850L,
         targets: List<String> = DIAG_MID_SNI_TCP_TARGETS,
-        sni: String = "speed.cloudflare.com"
+        sni: String = "speed.cloudflare.com",
+        protectTcp: ((Socket) -> Unit)? = null
     ): Pair<String, Long>? {
         if (targets.isEmpty() || timeoutMs <= 0L) return null
         val budget = timeoutMs.coerceIn(300L, 4_000L).toInt()
@@ -2022,6 +2023,7 @@ object AutoPilotSupervisor {
                 val startedNs = System.nanoTime()
                 try {
                     Socket().use { sock ->
+                        protectTcp?.invoke(sock)
                         sock.tcpNoDelay = true
                         sock.soTimeout = budget
                         sock.connect(InetSocketAddress(host, port), budget)

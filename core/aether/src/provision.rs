@@ -8,7 +8,7 @@ use crate::relay::TaskGuard;
 use crate::{account, config, consts, psiphon, socks, tor, zerotrust};
 
 pub(crate) fn team_scope() -> Option<String> {
-    zerotrust::TeamSettings::from_env().map(|settings| settings.team)
+    zerotrust::TeamSettings::from_env().map(|settings| settings.team.clone())
 }
 
 fn enrolled_teams(base: &str) -> Vec<String> {
@@ -243,7 +243,11 @@ pub(crate) async fn load_or_provision_warp(config_path: &str) -> Result<account:
 
     log::info!("[+] no warp identity found; provisioning dedicated wireguard account");
     let identity = provision_pending_identity(config_path, false, false).await?;
-    log::info!("[+] provisioned and saved new warp identity to {config_path}");
+    if crate::config::ephemeral_enabled() {
+        log::info!("[+] provisioned new warp identity in memory (--ephemeral)");
+    } else {
+        log::info!("[+] provisioned and saved new warp identity to {config_path}");
+    }
     Ok(identity)
 }
 
@@ -254,7 +258,7 @@ pub(crate) async fn enable_warp_on(identity: &account::Identity) -> Result<()> {
 }
 
 pub(crate) async fn load_or_provision_masque(config_path: &str) -> Result<account::Identity> {
-    if let Some(identity) = config::load(config_path)? {
+    if let Some(mut identity) = config::load(config_path)? {
         log::info!("[+] loaded existing masque identity from {config_path}");
         let refused = if identity.has_masque_credentials() {
             let identity = adopt_team_profile(identity, MASQUE_TEAM_PORT).await;
@@ -267,21 +271,16 @@ pub(crate) async fn load_or_provision_masque(config_path: &str) -> Result<accoun
             log::info!("[+] masque identity needs a certificate; enrolling masque key");
             match account::ensure_masque_enrolled(&identity).await {
                 Ok(enrollment) => {
-                    let identity = account::Identity {
-                        cert_pem: enrollment.cert_pem,
-                        key_pem: enrollment.key_pem,
-                        cert_issued_at: enrollment.issued_at,
-                        ..identity
-                    };
+                    identity.cert_pem = enrollment.cert_pem;
+                    identity.key_pem = enrollment.key_pem;
+                    identity.cert_issued_at = enrollment.issued_at;
                     config::save(config_path, &identity)?;
                     return Ok(identity);
                 }
                 Err(AetherError::IdentityRefused(reason)) => {
                     log::warn!("[-] the saved masque identity was refused: {reason}");
-                    account::Identity {
-                        refused: true,
-                        ..identity
-                    }
+                    identity.refused = true;
+                    identity
                 }
                 Err(error) => return Err(error),
             }
@@ -295,7 +294,11 @@ pub(crate) async fn load_or_provision_masque(config_path: &str) -> Result<accoun
 
     log::info!("[+] no masque identity found; provisioning dedicated masque account");
     let identity = provision_pending_identity(config_path, true, false).await?;
-    log::info!("[+] provisioned and saved new masque identity to {config_path}");
+    if crate::config::ephemeral_enabled() {
+        log::info!("[+] provisioned new masque identity in memory (--ephemeral)");
+    } else {
+        log::info!("[+] provisioned and saved new masque identity to {config_path}");
+    }
     Ok(identity)
 }
 
@@ -467,22 +470,74 @@ pub(crate) async fn provision_gool(path: &str) -> Result<account::Identity> {
     provision_pending_identity(path, false, true).await
 }
 
-/// Arena: persist an incomplete registration separately from the usable identity.
-/// A transient failure or process restart must not discard a registered device or an
-/// enrolled MASQUE private key — the pending file is resumed on the next attempt, and
-/// the final identity file is written only after WARP activation succeeds. An existing
-/// final identity is never touched.
+type PendingIdentities = std::sync::Mutex<std::collections::HashMap<String, account::Identity>>;
+static EPHEMERAL_PENDING: std::sync::OnceLock<PendingIdentities> = std::sync::OnceLock::new();
+
+fn with_ephemeral_pending<T>(
+    f: impl FnOnce(&mut std::collections::HashMap<String, account::Identity>) -> T,
+) -> T {
+    if let Some(ctx) = crate::context::current() {
+        let mut map = ctx
+            .pending_identities
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        return f(&mut map);
+    }
+    let mut map = EPHEMERAL_PENDING
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    f(&mut map)
+}
+
+fn remember_pending(path: &str, identity: &account::Identity) -> Result<()> {
+    if config::ephemeral_enabled() {
+        with_ephemeral_pending(|map| {
+            map.insert(path.to_string(), identity.clone());
+        });
+        return Ok(());
+    }
+    config::save(path, identity)
+}
+
+fn discard_pending(path: &str) {
+    if config::ephemeral_enabled() {
+        with_ephemeral_pending(|map| {
+            map.remove(path);
+        });
+    } else if let Err(error) = std::fs::remove_file(path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("[-] could not remove pending identity {path}: {error}");
+        }
+    }
+}
+
+fn take_pending(path: &str) -> Result<Option<account::Identity>> {
+    if config::ephemeral_enabled() {
+        return Ok(with_ephemeral_pending(|map| map.remove(path)));
+    }
+    config::load(path)
+}
+
+/// Save each irreversible API operation separately from the usable identity. The final file
+/// is only written after WARP activation succeeds; a process restart can resume the same keys.
 async fn provision_pending_identity(
     path: &str,
     masque: bool,
     gool: bool,
 ) -> Result<account::Identity> {
     let pending = format!("{path}.pending");
-    let mut identity = match config::load(&pending)? {
+    let mut identity = match take_pending(&pending)? {
         Some(identity) => {
             log::info!(
                 "[*] resuming incomplete {} registration",
-                if masque { "masque" } else if gool { "gool" } else { "wireguard" }
+                if masque {
+                    "masque"
+                } else if gool {
+                    "gool"
+                } else {
+                    "wireguard"
+                }
             );
             identity
         }
@@ -492,45 +547,53 @@ async fn provision_pending_identity(
             } else {
                 provision_account().await?
             };
-            config::save(&pending, &identity)?;
+            remember_pending(&pending, &identity)?;
             identity
         }
     };
-
     if masque && !identity.has_masque_credentials() {
-        let enrollment = match account::ensure_masque_enrolled(&identity).await {
-            Ok(value) => value,
+        match account::ensure_masque_enrolled(&identity).await {
+            Ok(enrollment) => {
+                identity.cert_pem = enrollment.cert_pem;
+                identity.key_pem = enrollment.key_pem;
+                identity.cert_issued_at = enrollment.issued_at;
+                remember_pending(&pending, &identity)?;
+            }
             Err(error) => {
-                if !worth_enabling_again(&error) {
-                    let _ = std::fs::remove_file(&pending);
+                if worth_enabling_again(&error) {
+                    remember_pending(&pending, &identity)?;
+                } else {
+                    discard_pending(&pending);
                 }
                 return Err(error);
             }
-        };
-        identity.cert_pem = enrollment.cert_pem;
-        identity.key_pem = enrollment.key_pem;
-        identity.cert_issued_at = enrollment.issued_at;
-        config::save(&pending, &identity)?;
+        }
     }
     if !gool {
-        let port = if masque { MASQUE_TEAM_PORT } else { WG_TEAM_PORT };
+        let port = if masque {
+            MASQUE_TEAM_PORT
+        } else {
+            WG_TEAM_PORT
+        };
         identity = adopt_team_profile(identity, port).await;
         if identity.refused {
-            let _ = std::fs::remove_file(&pending);
-            return Err(AetherError::IdentityRefused("pending identity refused".into()));
+            discard_pending(&pending);
+            return Err(AetherError::IdentityRefused(
+                "pending identity refused".into(),
+            ));
         }
-        config::save(&pending, &identity)?;
+        remember_pending(&pending, &identity)?;
     }
     if let Err(error) = enable_warp_on(&identity).await {
-        if !worth_enabling_again(&error) {
-            let _ = std::fs::remove_file(&pending);
+        if worth_enabling_again(&error) {
+            remember_pending(&pending, &identity)?;
+        } else {
+            discard_pending(&pending);
         }
         return Err(error);
     }
     config::save(path, &identity)?;
-    if let Err(error) = std::fs::remove_file(&pending) {
-        log::warn!("could not remove completed pending identity: {error}");
-    }
+    discard_pending(&pending);
     Ok(identity)
 }
 
@@ -541,6 +604,95 @@ fn worth_enabling_again(error: &AetherError) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn identity(device: &str) -> account::Identity {
+        account::Identity {
+            device_id: device.into(),
+            access_token: "token".into(),
+            cert_pem: Vec::new(),
+            key_pem: Vec::new(),
+            cert_issued_at: 0,
+            ipv4: "172.16.0.2".into(),
+            ipv6: "2606:4700::2".into(),
+            wg_private_key: [1; 32],
+            wg_peer_public_key: [2; 32],
+            client_id: [3; 3],
+            organization: String::new(),
+            gateway_proxy: String::new(),
+            assigned_endpoint: String::new(),
+            refused: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn ephemeral_pending_is_instance_scoped_and_never_touches_disk() {
+        let dir = std::env::temp_dir().join(format!(
+            "arena-pending-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let path = dir.join("same.toml.pending");
+        let key = path.to_str().expect("test path");
+        let first = std::sync::Arc::new(crate::context::InstanceContext::new());
+        let second = std::sync::Arc::new(crate::context::InstanceContext::new());
+        first.settings.set("AETHER_EPHEMERAL", "1");
+        second.settings.set("AETHER_EPHEMERAL", "1");
+        crate::context::scope(first.clone(), async {
+            remember_pending(key, &identity("first")).expect("remember first");
+            assert!(!path.exists());
+        })
+        .await;
+        crate::context::scope(second, async {
+            assert!(take_pending(key).expect("second context").is_none());
+            remember_pending(key, &identity("second")).expect("remember second");
+            assert!(!path.exists());
+        })
+        .await;
+        crate::context::scope(first, async {
+            let pending = take_pending(key)
+                .expect("take first")
+                .expect("first identity");
+            assert_eq!(pending.device_id, "first");
+            assert!(take_pending(key).expect("take twice").is_none());
+            remember_pending(key, &identity("retry")).expect("remember retry");
+            discard_pending(key);
+            assert!(take_pending(key).expect("discard").is_none());
+            assert!(!path.exists());
+        })
+        .await;
+        std::fs::remove_dir_all(&dir).expect("cleanup scratch dir");
+    }
+
+    #[tokio::test]
+    async fn disk_pending_survives_read_until_discard_and_preserves_registration_keys() {
+        let dir = std::env::temp_dir().join(format!(
+            "arena-pending-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let path = dir.join("disk.toml.pending");
+        let key = path.to_str().expect("test path");
+        let ctx = std::sync::Arc::new(crate::context::InstanceContext::new());
+        ctx.settings.set("AETHER_EPHEMERAL", "0");
+        crate::context::scope(ctx, async {
+            let registered = identity("registered");
+            remember_pending(key, &registered).expect("remember disk");
+            assert!(path.exists());
+            let loaded = take_pending(key)
+                .expect("load disk")
+                .expect("disk identity");
+            assert_eq!(loaded.device_id, registered.device_id);
+            assert_eq!(loaded.wg_private_key, registered.wg_private_key);
+            assert!(take_pending(key).expect("load again").is_some());
+            discard_pending(key);
+            assert!(!path.exists());
+            assert!(take_pending(key).expect("after discard").is_none());
+        })
+        .await;
+        std::fs::remove_dir_all(&dir).expect("cleanup scratch dir");
+    }
 
     #[test]
     fn a_gool_device_is_enabled_again_unless_the_api_refused_it() {

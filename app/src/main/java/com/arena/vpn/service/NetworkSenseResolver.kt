@@ -4,7 +4,6 @@ import android.content.Context
 import com.arena.vpn.data.NetworkCacheStore
 import com.arena.vpn.model.NetworkSenseSnapshot
 import com.arena.vpn.model.PersistedStore
-import com.arena.vpn.model.SenseIpVerdict
 import com.arena.vpn.util.LogBuffer
 import java.net.DatagramSocket
 import java.net.Socket
@@ -29,12 +28,9 @@ object NetworkSenseResolver {
     ): Pair<PersistedStore, SmartNetworkSense.EffectiveSenseConfig> {
         val netIdentity = identityOverride ?: NetworkCacheStore.identifyPhysicalNetwork(context)
         val sense: NetworkSenseSnapshot? = if (rawStore.settings.smartNetworkSenseEnabled || forceRefresh) {
-            val prevCached = if (!forceRefresh) {
+            val prevCached = if (!forceRefresh && NetworkCacheStore.isKnownNetworkHash(netIdentity.networkHash)) {
                 NetworkCacheStore.slotFor(context.filesDir, netIdentity)?.lastSense
                     ?.takeIf { SmartNetworkSense.isSenseFresh(it) }
-                    // An OFFLINE verdict is "probes failed, unknown", never a network property:
-                    // never serve it as the authoritative cached sense (re-probe instead).
-                    ?.takeIf { it.ipVerdict != SenseIpVerdict.OFFLINE }
             } else {
                 null
             }
@@ -45,14 +41,16 @@ object NetworkSenseResolver {
                     filesDir = context.filesDir,
                     identity = netIdentity,
                     forceRefresh = forceRefresh,
-                    protectTcp = { sock -> if (isTunActive) protectTcp(sock) else Result.success(Unit) },
-                    protectUdp = { dgram -> if (isTunActive) protectUdp(dgram) else Result.success(Unit) }
+                    protectTcp = { sock -> if (isTunActive) protectTcp(sock).getOrThrow() },
+                    protectUdp = { dgram -> if (isTunActive) protectUdp(dgram).getOrThrow() }
                 )
                 LogBuffer.append("INFO", SmartNetworkSense.formatCompactLogSummary(measured))
                 measured
             }
         } else {
-            NetworkCacheStore.slotFor(context.filesDir, netIdentity)?.lastSense
+            if (NetworkCacheStore.isKnownNetworkHash(netIdentity.networkHash)) {
+                NetworkCacheStore.slotFor(context.filesDir, netIdentity)?.lastSense
+            } else null
         }
         if (sense != null) {
             onSenseCaptured(sense)

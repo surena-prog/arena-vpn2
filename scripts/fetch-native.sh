@@ -151,7 +151,7 @@ download_release_asset() {
 
 mkdir -p "$OUT_ROOT"
 MISSING_ABIS=()
-STAMP_VALUE="prebuilt-boring5.3.0"
+STAMP_VALUE="prebuilt-boring5.6.1"
 
 echo "[*] Fetching prebuilt native libraries from ${REPO_SLUG} (tag: ${CACHE_TAG}) for: ${ABIS[*]}"
 if download_release_asset "$CACHE_TAG" "native-manifest.json" "$TMP_WORK"; then
@@ -280,7 +280,7 @@ if [ "${#MISSING_ABIS[@]}" -gt 0 ]; then
             fi
         done
         echo "[*] Seeding ${CACHE_TAG} GitHub Release with extracted verified jniLibs (${#SEEDED_ARCHIVES[@]} archives)..."
-        STAMP_VALUE="boring5.3.0-0d0d652"
+        STAMP_VALUE="boring5.6.1-unknown"
         # Merge instead of overwrite: this path knows nothing about the Rust sources, so dropping
         # `rust_src_hash` here used to make the next CI run believe the cache was unlabelled.
         python3 "$ROOT_DIR/scripts/native-manifest.py" write \

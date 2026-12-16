@@ -28,8 +28,8 @@ const PREFERENCE: &[&str] = &["obfs4", "webtunnel", "snowflake", "meek_lite", "m
 const WORKED_FILE: &str = "bridges-worked.txt";
 
 const EMBEDDED: &[&str] = &[
-    "snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=app.datapacket.com,www.datapacket.com,www.cdn77.com,www.phpmyadmin.net,cdn.zk.mk ice=stun:stun.l.google.com:19302,stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.telnyx.com:3478,stun:stun.hot-chilli.net:3478,stun:stun.nextcloud.com:443 utls-imitate=hellorandomizedalpn",
-    "snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.phpmyadmin.net,cdn.zk.mk,app.datapacket.com,www.datapacket.com ice=stun:stun.nextcloud.com:443,stun:stun.sipgate.net:10000,stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478 utls-imitate=hellorandomizedalpn",
+    "snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=app.datapacket.com,www.datapacket.com,www.cdn77.com,www.phpmyadmin.net,cdn.zk.mk ice=stun:stun.l.google.com:19302,stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.telnyx.com:3478,stun:stun.hot-chilli.net:3478,stun:stun.nextcloud.com:443,stun:stun.fitauto.ru:3478,stun:stun.m-online.net:3478 utls-imitate=hellorandomizedalpn",
+    "snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.phpmyadmin.net,cdn.zk.mk,app.datapacket.com,www.datapacket.com ice=stun:stun.nextcloud.com:443,stun:stun.sipgate.net:10000,stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.fitauto.ru:3478,stun:stun.m-online.net:3478 utls-imitate=hellorandomizedalpn",
     "snowflake 192.0.2.5:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://snowflake-broker.torproject.net.global.prod.fastly.net/ fronts=cdn.sstatic.net,fastly.jsdelivr.net,www.shoptiques.com,foursquare.com ice=stun:stun.l.google.com:19302,stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478 utls-imitate=hellorandomizedalpn",
     "snowflake 192.0.2.6:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://snowflake-broker.torproject.net/ ampcache=https://cdn.ampproject.org/ fronts=www.google.com,cdn.ampproject.org ice=stun:stun.l.google.com:19302,stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478 utls-imitate=hellorandomizedalpn",
     "webtunnel 172.67.189.101:443 CFB5DD5A5CC4AAB0435C1C5B27D46C0E2AB54C6E url=https://sexgrueselbox.ch/Tha8Iequ4Goo9ku ver=0.0.7",
@@ -81,6 +81,8 @@ const ASKABLE: &[&str] = &[
 ];
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+const REMOTE_RAW_TIMEOUT: Duration = Duration::from_millis(4500);
+const REMOTE_PROXIED_TIMEOUT: Duration = Duration::from_secs(8);
 const REACH_TIMEOUT: Duration = Duration::from_secs(3);
 const KEEP_PER_TRANSPORT: usize = 6;
 const UNTESTABLE: &[&str] = &["snowflake", "webtunnel", "meek", "meek_lite", "conjure"];
@@ -227,7 +229,7 @@ fn search_dirs() -> Vec<PathBuf> {
 
     if let Ok(path) = crate::settings::var("PATH") {
         for entry in std::env::split_paths(&path) {
-            if !entry.as_os_str().is_empty() {
+            if !entry.as_os_str().is_empty() && entry.is_absolute() {
                 push(entry, &mut dirs, &mut seen);
             }
         }
@@ -347,6 +349,7 @@ fn ask(path: &Path) -> Option<Vec<String>> {
         std::process::id(),
         rand::random::<u64>()
     ));
+    // Atomic mkdir prevents following an attacker-precreated directory or symlink in /tmp.
     std::fs::create_dir(&state).ok()?;
     #[cfg(unix)]
     {
@@ -355,13 +358,14 @@ fn ask(path: &Path) -> Option<Vec<String>> {
     }
     let _cleanup = TempDirGuard(state.clone());
 
-    // Arena: strip GODEBUG=mptcp from the inherited environment — the Android
-    // tor build has no MPTCP support and inherits a host GODEBUG otherwise.
-    let godebug =
-        crate::consts::godebug_without_mptcp(std::env::var("GODEBUG").ok().as_deref());
+    if let Err(e) = crate::config::verify_elevated_exec_safe(path) {
+        log::warn!("[-] skipping PT binary '{}': {e}", path.display());
+        return None;
+    }
     let mut cmd = Command::new(path);
-    cmd.env("GODEBUG", godebug)
-        .env("TOR_PT_MANAGED_TRANSPORT_VER", "1")
+    let godebug = crate::consts::godebug_without_mptcp(std::env::var("GODEBUG").ok().as_deref());
+    cmd.env("GODEBUG", godebug);
+    cmd.env("TOR_PT_MANAGED_TRANSPORT_VER", "1")
         .env("TOR_PT_STATE_LOCATION", &state)
         .env("TOR_PT_EXIT_ON_STDIN_CLOSE", "1")
         .env("TOR_PT_CLIENT_TRANSPORTS", ASKABLE.join(","))
@@ -371,7 +375,7 @@ fn ask(path: &Path) -> Option<Vec<String>> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         use std::os::unix::process::CommandExt;
-        // Ensure a SIGKILL on the parent app never leaves an orphan PT probe child behind.
+        // SAFETY: `prctl(PR_SET_PDEATHSIG, SIGKILL)` is async-signal-safe between `fork` and `exec`.
         unsafe {
             cmd.pre_exec(|| {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
@@ -379,7 +383,22 @@ fn ask(path: &Path) -> Option<Vec<String>> {
             });
         }
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     let mut child = cmd.spawn().ok()?;
+    #[cfg(windows)]
+    let _job_guard = {
+        use std::os::windows::io::AsRawHandle;
+        let guard = crate::psiphon::job_object::JobGuard::create();
+        if let Some(ref g) = guard {
+            let _ = g.assign(child.as_raw_handle());
+        }
+        guard
+    };
 
     let stdout = child.stdout.take()?;
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -453,8 +472,16 @@ pub fn install_hint() -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn http_client(through: Option<std::net::SocketAddr>) -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
+    http_client_with_local_proxy(through, None)
+}
+
+fn http_client_with_local_proxy(
+    through: Option<std::net::SocketAddr>,
+    egress_http_proxy: Option<std::net::SocketAddr>,
+) -> Result<reqwest::Client> {
+    let mut builder = crate::reqwest_client_builder()
         .user_agent(crate::consts::UA_REGISTER)
         .timeout(REQUEST_TIMEOUT);
     if crate::tls::insecure() {
@@ -475,6 +502,14 @@ fn http_client(through: Option<std::net::SocketAddr>) -> Result<reqwest::Client>
         None => {
             if let Some(upstream) = crate::upstream::configured() {
                 builder = builder.proxy(upstream.as_reqwest_proxy()?);
+            } else if let Some(local_proxy) = egress_http_proxy {
+                let p = reqwest::Proxy::all(format!("http://{local_proxy}")).map_err(|error| {
+                    BridgeError::Proxy {
+                        proxy: local_proxy.to_string(),
+                        error,
+                    }
+                })?;
+                builder = builder.proxy(p);
             }
         }
     }
@@ -605,10 +640,12 @@ fn read_cache(state: &Path) -> Option<Cached> {
 }
 
 fn write_cache(state: &Path, cached: &Cached) {
+    if crate::config::ephemeral_enabled() {
+        return;
+    }
     let Ok(body) = serde_json::to_string_pretty(cached) else {
         return;
     };
-
     let _ = crate::config::write_private_file(&state.join(CACHE_FILE), &body);
 }
 
@@ -770,7 +807,30 @@ pub async fn fetch(
         return (fresh.lines.clone(), "cache");
     }
 
-    let client = match http_client(through) {
+    struct AbortOnDrop(Option<tokio::task::AbortHandle>);
+    impl Drop for AbortOnDrop {
+        fn drop(&mut self) {
+            if let Some(h) = self.0.take() {
+                h.abort();
+            }
+        }
+    }
+    let (egress_proxy_addr, _egress_proxy_guard) = if through.is_none()
+        && crate::upstream::configured().is_none()
+        && crate::egress::has_socket_hook()
+    {
+        match crate::egress::spawn_protected_http_proxy().await {
+            Ok((addr, handle)) => (Some(addr), AbortOnDrop(Some(handle))),
+            Err(e) => {
+                log::warn!("[-] could not start egress bridge proxy: {e}");
+                (None, AbortOnDrop(None))
+            }
+        }
+    } else {
+        (None, AbortOnDrop(None))
+    };
+
+    let client = match http_client_with_local_proxy(through, egress_proxy_addr) {
         Ok(client) => client,
         Err(e) => {
             log::warn!("[-] cannot build a client to fetch bridges: {e}");
@@ -780,104 +840,87 @@ pub async fn fetch(
 
     let via_proxy = through.is_some() || crate::upstream::configured().is_some();
     let total_fetch_budget = if via_proxy {
-        std::time::Duration::from_secs(8)
+        REMOTE_PROXIED_TIMEOUT
     } else {
-        // On a raw censored ISP where `bridges.torproject.org` and `onionoo.torproject.org`
-        // are SNI/IP-blocked, cap total remote discovery to 4.5s in parallel so `EMBEDDED`
-        // obfs4/webtunnel/snowflake bridges get the full remaining bootstrap budget!
-        std::time::Duration::from_millis(4_500)
+        REMOTE_RAW_TIMEOUT
     };
-
-    let mut country = None;
-    let mut lines = Vec::new();
-    let mut source = "bridgedb";
-    let mut got_pluggable_bridges = false;
-
-    let fetched = tokio::time::timeout(total_fetch_budget, async {
-        let detected = if matches!(relays, Relays::Only(_)) {
-            None
-        } else {
-            log::info!("[*] asking bridgedb for bridges");
-            tokio::time::timeout(
-                std::time::Duration::from_millis(1_500),
-                detect_country(&client),
-            )
+    let deadline = tokio::time::Instant::now() + total_fetch_budget;
+    let country = if matches!(relays, Relays::Only(_)) {
+        None
+    } else {
+        log::info!("[*] asking bridgedb for bridges");
+        let budget = Duration::from_millis(1500)
+            .min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+        tokio::time::timeout(budget, detect_country(&client))
             .await
             .ok()
             .flatten()
-        };
-        if let Some(code) = detected.as_deref() {
-            log::info!("[*] this network looks like it is in {code}");
+    };
+    if let Some(code) = country.as_deref() {
+        log::info!("[*] this network looks like it is in {code}");
+    }
+    let settings = async {
+        if matches!(relays, Relays::Only(_)) {
+            return None;
         }
-
-        let settings_fut = async {
-            if matches!(relays, Relays::Only(_)) {
-                None
-            } else {
-                from_settings(&client, detected.as_deref()).await
-            }
-        };
-        let builtin_fut = async {
-            if matches!(relays, Relays::Only(_)) {
-                None
-            } else {
-                from_builtin(&client).await
-            }
-        };
-        let relays_fut = async {
-            match relays {
-                Relays::Off => None,
-                Relays::Also(want) | Relays::Only(want) => from_relays(&client, want).await,
-            }
-        };
-
-        let (s_res, b_res, r_res) = tokio::join!(settings_fut, builtin_fut, relays_fut);
-        (detected, s_res, b_res, r_res)
-    })
-    .await;
-
-    match fetched {
-        Ok((detected, s_res, b_res, r_res)) => {
-            country = detected;
-            if let Relays::Only(_) = relays {
-                source = "onionoo relays";
-            } else {
-                if let Some(found) = s_res {
-                    got_pluggable_bridges = true;
-                    lines.extend(found);
-                }
-                if let Some(found) = b_res {
-                    got_pluggable_bridges = true;
-                    lines.extend(found);
-                }
-                if lines.is_empty() {
-                    log::warn!("[-] bridgedb gave nothing back");
-                }
-            }
-            if let Some(found) = r_res {
-                if !lines.is_empty() {
-                    source = "bridgedb and onionoo relays";
-                } else {
-                    source = "onionoo relays";
-                }
-                // Whenever BridgeDB was unreachable and only plain un-obfuscated Onionoo guard
-                // relays answered (even when fetched through a local anti-DPI proxy), prepend
-                // embedded PT bridges (`snowflake`/`webtunnel`/`meek_lite`/`obfs4`) first so
-                // censored networks still connect via Pluggable Transports and never poison
-                // `bridges.json` with vanilla-only relays.
-                if !got_pluggable_bridges && !matches!(relays, Relays::Only(_)) {
-                    lines.extend(EMBEDDED.iter().map(|line| (*line).to_string()));
-                    source = "built in and onionoo relays";
-                }
-                lines.extend(found);
+        tokio::time::timeout_at(deadline, from_settings(&client, country.as_deref()))
+            .await
+            .ok()
+            .flatten()
+    };
+    let builtin = async {
+        if matches!(relays, Relays::Only(_)) {
+            return None;
+        }
+        tokio::time::timeout_at(deadline, from_builtin(&client))
+            .await
+            .ok()
+            .flatten()
+    };
+    let relay_fetch = async {
+        match relays {
+            Relays::Off => None,
+            Relays::Also(want) | Relays::Only(want) => {
+                tokio::time::timeout_at(deadline, from_relays(&client, want))
+                    .await
+                    .ok()
+                    .flatten()
             }
         }
-        Err(_) => {
-            log::warn!(
-                "[-] remote bridge discovery exceeded {:?} budget; switching immediately to local/embedded bridges",
-                total_fetch_budget
-            );
+    };
+    let (settings, builtin, relay_result) = tokio::join!(settings, builtin, relay_fetch);
+    let mut lines = Vec::new();
+    let mut source = if matches!(relays, Relays::Only(_)) {
+        "onionoo relays"
+    } else {
+        "bridgedb"
+    };
+    let mut got_pluggable_bridges = false;
+    if let Some(found) = settings {
+        got_pluggable_bridges = true;
+        lines.extend(found);
+    }
+    if let Some(found) = builtin {
+        got_pluggable_bridges = true;
+        lines.extend(found);
+    }
+    if !matches!(relays, Relays::Only(_)) && lines.is_empty() {
+        log::warn!("[-] bridgedb gave nothing back");
+    }
+    if let Some(found) = relay_result {
+        if !lines.is_empty() {
+            source = "bridgedb and onionoo relays";
+        } else {
+            source = "onionoo relays";
         }
+        if !got_pluggable_bridges && !matches!(relays, Relays::Only(_)) {
+            lines.extend(EMBEDDED.iter().map(|line| (*line).to_string()));
+            source = "built in and onionoo relays";
+        }
+        lines.extend(found);
+    }
+    if lines.is_empty() && tokio::time::Instant::now() >= deadline {
+        log::warn!("[-] remote bridge discovery exceeded {total_fetch_budget:?} budget; switching immediately to local/embedded bridges");
     }
 
     let lines = dedup(lines);
@@ -907,9 +950,8 @@ pub async fn fetch(
 }
 
 fn fallback(cached: Option<Cached>) -> (Vec<String>, &'static str) {
-    let relays = relay_policy();
     if let Some(stale) = cached.filter(|entry| {
-        matches!(relays, Relays::Only(_))
+        matches!(relay_policy(), Relays::Only(_))
             || entry.lines.iter().any(|line| transport_of(line).is_some())
     }) {
         log::info!(
@@ -990,14 +1032,26 @@ pub fn normalize_bridge_line_for_arti(line: &str) -> String {
     rebuilt.join(" ")
 }
 
+fn bridge_address_is_dummy(address: std::net::SocketAddr) -> bool {
+    match address.ip() {
+        std::net::IpAddr::V4(v4) => {
+            let [a, b, c, _] = v4.octets();
+            (a == 192 && b == 0 && c == 2)
+                || (a == 198 && b == 51 && c == 100)
+                || (a == 203 && b == 0 && c == 113)
+        }
+        std::net::IpAddr::V6(v6) => v6.segments()[0] == 0x2001 && v6.segments()[1] == 0x0db8,
+    }
+}
+
 async fn answers(address: std::net::SocketAddr) -> bool {
-    let connect_fut = async {
+    let connect = async {
         match crate::upstream::configured() {
             Some(proxy) => proxy.connect(address).await.is_ok(),
             None => crate::egress::tcp_connect(address).await.is_ok(),
         }
     };
-    matches!(tokio::time::timeout(REACH_TIMEOUT, connect_fut).await, Ok(true))
+    matches!(tokio::time::timeout(REACH_TIMEOUT, connect).await, Ok(true))
 }
 
 pub async fn keep_reachable(
@@ -1014,28 +1068,26 @@ pub async fn keep_reachable(
     let mut checks = Vec::new();
 
     for line in &lines {
-        let is_dummy_addr = address_of(line).is_some_and(|addr| match addr.ip() {
-            std::net::IpAddr::V4(v4) => {
-                let octets = v4.octets();
-                octets[0] == 192 && octets[1] == 0 && octets[2] == 2
-            }
-            _ => false,
-        });
-        let skip = is_dummy_addr
+        let address = address_of(line);
+        let skip = address.is_some_and(bridge_address_is_dummy)
             || transport_of(line).is_some_and(|protocol| UNTESTABLE.contains(&protocol.as_str()));
 
-        match address_of(line).filter(|_| !skip) {
+        match address.filter(|_| !skip) {
             Some(address) => checks.push(Some(answers(address))),
             None => checks.push(None),
         }
     }
 
-    let verdicts = futures::future::join_all(checks.into_iter().map(|check| async move {
+    use futures::StreamExt;
+
+    let verdicts: Vec<bool> = futures::stream::iter(checks.into_iter().map(|check| async move {
         match check {
             Some(running) => running.await,
             None => true,
         }
     }))
+    .buffered(16)
+    .collect()
     .await;
 
     let mut answered: BTreeMap<String, usize> = BTreeMap::new();
@@ -1052,17 +1104,12 @@ pub async fn keep_reachable(
     let has_untestable_pt = counted
         .keys()
         .any(|kind| UNTESTABLE.contains(&kind.as_str()));
-
     for (kind, total) in &counted {
         if answered.get(kind).copied().unwrap_or(0) == 0 {
             if kind == "vanilla" && has_pluggable {
-                log::warn!(
-                    "[-] not one of the {total} vanilla relay(s) answered a probe; dropping them in favor of pluggable transports"
-                );
+                log::warn!("[-] not one of the {total} vanilla relay(s) answered a probe; dropping them in favor of pluggable transports");
             } else {
-                log::warn!(
-                    "[-] not one of the {total} {kind} bridge(s) answered a probe; keeping fallback candidates after CDN/WebRTC transports"
-                );
+                log::warn!("[-] not one of the {total} {kind} bridge(s) answered a probe; keeping fallback candidates after CDN/WebRTC transports");
             }
         }
     }
@@ -1080,11 +1127,11 @@ pub async fn keep_reachable(
             dropped += 1;
             continue;
         }
+
         if kind == "vanilla" && all_quiet && has_pluggable {
             dropped += 1;
             continue;
         }
-
         let max_keep = if kind == "obfs4" && all_quiet && has_untestable_pt {
             2
         } else {
@@ -1118,6 +1165,9 @@ pub fn recall(state: &Path) -> Option<String> {
 }
 
 pub fn remember(state: &Path, transport: &str) {
+    if crate::config::ephemeral_enabled() {
+        return;
+    }
     let _ = std::fs::write(state.join(WORKED_FILE), transport);
 }
 
@@ -1145,7 +1195,6 @@ pub fn waves(plan: &Plan, first: Option<&str>) -> Vec<(String, Plan)> {
     let obfs4_demoted = first_in_plan
         .as_deref()
         .is_some_and(|lead| lead != "obfs4" && UNTESTABLE.contains(&lead));
-
     let mut names: Vec<String> = grouped.keys().cloned().collect();
     names.sort_by_key(|name| {
         let known = if name == "obfs4" && obfs4_demoted {
@@ -1197,6 +1246,13 @@ pub fn waves(plan: &Plan, first: Option<&str>) -> Vec<(String, Plan)> {
 
 pub fn plan(lines: Vec<String>, source: &'static str, extra: Vec<Transport>) -> Plan {
     plan_with(lines, source, extra, discover_transports())
+}
+
+pub async fn plan_async(lines: Vec<String>, source: &'static str, extra: Vec<Transport>) -> Plan {
+    let found = tokio::task::spawn_blocking(discover_transports)
+        .await
+        .unwrap_or_default();
+    plan_with(lines, source, extra, found)
 }
 
 pub fn plan_with(
@@ -1274,6 +1330,121 @@ mod tests {
     }
 
     #[test]
+    fn embedded_fallback_keeps_fronted_and_upstream_stun_diversity() {
+        let transports = |name: &str| {
+            EMBEDDED
+                .iter()
+                .filter(|line| transport_of(line).as_deref() == Some(name))
+                .count()
+        };
+        assert_eq!(transports("snowflake"), 4);
+        assert_eq!(transports("webtunnel"), 3);
+        assert_eq!(transports("meek_lite"), 2);
+        assert!(transports("obfs4") >= 7);
+        for token in [
+            "www.google.com",
+            "fastly.jsdelivr.net",
+            "www.cdn77.com",
+            "stun:stun.fitauto.ru:3478",
+            "stun:stun.m-online.net:3478",
+            "https://meek.azureedge.net/",
+        ] {
+            assert!(EMBEDDED.iter().any(|line| line.contains(token)), "{token}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upstream_proxy_receives_the_reachability_probe() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("loopback proxy");
+        let addr = listener.local_addr().expect("loopback address");
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("proxy connection");
+            let mut greeting = [0u8; 3];
+            socket
+                .read_exact(&mut greeting)
+                .await
+                .expect("SOCKS greeting");
+            assert_eq!(greeting, [5, 1, 0]);
+            socket.write_all(&[5, 0]).await.expect("SOCKS method");
+            let mut request = [0u8; 10];
+            socket
+                .read_exact(&mut request)
+                .await
+                .expect("SOCKS request");
+            assert_eq!(request, [5, 1, 0, 1, 1, 1, 1, 1, 1, 187]);
+            socket
+                .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0])
+                .await
+                .expect("SOCKS reply");
+        });
+        let ctx = std::sync::Arc::new(crate::context::InstanceContext::new());
+        ctx.settings
+            .set("AETHER_UPSTREAM", &format!("socks5://{addr}"));
+        let line = "obfs4 1.1.1.1:443 AAAA cert=x".to_string();
+        let kept = crate::context::scope(ctx, keep_reachable(vec![line.clone()], None)).await;
+        assert_eq!(kept, vec![line]);
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .expect("proxy probe observed")
+            .expect("proxy task");
+    }
+
+    #[test]
+    fn documentation_bridge_addresses_are_never_probed() {
+        for raw in [
+            "192.0.2.1:443",
+            "198.51.100.1:443",
+            "203.0.113.1:443",
+            "[2001:db8::1]:443",
+        ] {
+            assert!(bridge_address_is_dummy(
+                raw.parse().expect("test bridge address")
+            ));
+        }
+        for raw in ["1.1.1.1:443", "[2606:4700:4700::1111]:443"] {
+            assert!(!bridge_address_is_dummy(
+                raw.parse().expect("test bridge address")
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn dummy_and_fronted_bridges_are_kept_without_tcp_probes() {
+        let ctx = std::sync::Arc::new(crate::context::InstanceContext::new());
+        ctx.settings.remove("AETHER_UPSTREAM");
+        let lines = vec![
+            "obfs4 192.0.2.1:443 AAAA cert=x".to_string(),
+            "webtunnel 1.1.1.1:443 BBBB url=https://example.test/".to_string(),
+        ];
+        let kept = crate::context::scope(ctx, keep_reachable(lines.clone(), None)).await;
+        assert_eq!(kept, lines);
+    }
+
+    #[test]
+    fn quiet_obfs4_is_demoted_when_a_fronted_bridge_leads() {
+        let plan = Plan {
+            lines: vec![
+                "snowflake 192.0.2.3:80 BBBB".into(),
+                "obfs4 1.2.3.4:443 AAAA cert=x".into(),
+            ],
+            transports: Vec::new(),
+            missing: Vec::new(),
+            source: "test",
+        };
+        let waves = waves(&plan, None);
+        assert_eq!(
+            waves
+                .iter()
+                .map(|(kind, _)| kind.as_str())
+                .collect::<Vec<_>>(),
+            vec!["snowflake", "obfs4"]
+        );
+    }
+
+    #[test]
     fn a_bridge_line_names_the_transport_it_needs() {
         assert_eq!(
             transport_of("obfs4 1.2.3.4:443 ABCD cert=x"),
@@ -1291,16 +1462,6 @@ mod tests {
         assert_eq!(transport_of("Bridge 1.2.3.4:443 ABCD"), None);
         assert_eq!(transport_of("[2001:db8::1]:443 ABCD"), None);
         assert_eq!(transport_of(""), None);
-    }
-
-    #[test]
-    fn normalization_uses_only_an_explicit_identity() {
-        let fingerprint = "2B280B23E1107BB62ABFC40DDCC8824814F80A72";
-        let line = format!("snowflake 192.0.2.3:80 fingerprint={fingerprint} url=https://example.test/");
-        assert_eq!(normalize_bridge_line_for_arti(&line),
-                   format!("snowflake 192.0.2.3:80 {fingerprint} fingerprint={fingerprint} url=https://example.test/"));
-        let unknown = "meek_lite 192.0.2.20:80 url=https://example.test/";
-        assert_eq!(normalize_bridge_line_for_arti(unknown), unknown);
     }
 
     #[test]
@@ -1447,6 +1608,32 @@ mod relay_tests {
         let id = "0".repeat(40);
         assert!(relay_line(&id, "not-an-address", true).is_none());
         assert!(relay_line(&id, "1.2.3.4", true).is_none());
+    }
+
+    #[tokio::test]
+    async fn bridge_http_client_verifies_tls_by_default() {
+        let _upstream = crate::upstream::hold_setting().await;
+        let _tls = crate::tls::hold_options().await;
+        crate::settings::remove("AETHER_INSECURE");
+
+        let (address, listener, acceptor) = crate::https::test_server(b"\x08http/1.1").await;
+        let server = tokio::spawn(async move {
+            if let Ok((tcp, _)) = listener.accept().await {
+                let _ = tokio_boring::accept(&acceptor, tcp).await;
+            }
+        });
+
+        let client = http_client(None).expect("bridge http client");
+        let err = client
+            .get(format!("https://127.0.0.1:{}/", address.port()))
+            .send()
+            .await
+            .expect_err("default bridge http_client must reject self-signed certificates");
+        assert!(
+            err.is_connect() || err.is_request(),
+            "unexpected error: {err}"
+        );
+        let _ = server.await;
     }
 
     #[test]

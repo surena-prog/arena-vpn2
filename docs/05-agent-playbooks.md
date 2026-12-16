@@ -62,7 +62,7 @@ Use this playbook when adding a setting that applies to **the Android device as 
 1. **Updating `core/aether`**:
    - Sync source files under `core/aether/`.
    - **Check `core/aether/src/lib.rs` line 1**: Ensure `#![recursion_limit = "256"]` remains present at the crate root so `--features tor` (`webpki-roots`) compiles on modern Rust toolchains.
-   - Check `core/aether/Cargo.toml` path dependency `quiche = { path = "../quiche/quiche" }` matches the pinned `core/quiche` commit in `scripts/setup-deps.sh`.
+   - Check `core/aether/Cargo.toml` registry dependency `quiche = { version = "0.30.1", ... }` and the BoringSSL pins match `scripts/setup-deps.sh`.
    - Diff `core/aether/src/ffi.rs` and `core/aether/src/cli.rs` against `rust/arena-jni/src/lib.rs` and `AetherCommandBuilder.kt` to ensure all FFI symbols and CLI flags remain aligned.
 2. **Updating `hev-socks5-tunnel`, `lyrebird`, or `psiphon-tunnel-core`**:
    - Update commit pins in `scripts/setup-deps.sh`, `core/pt-build.sh`, or `core/psiphon-build.sh`.

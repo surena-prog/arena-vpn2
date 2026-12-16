@@ -292,6 +292,9 @@ class ArenaVpnService : VpnService() {
     internal var activeNetworkHash: String = ""
 
     @Volatile
+    internal var activeNetworkHandle: Long = 0L
+
+    @Volatile
     internal var activeNetworkLabel: String = ""
 
     @Volatile
@@ -489,8 +492,8 @@ class ArenaVpnService : VpnService() {
             identityOverride = identityOverride,
             forceRefresh = forceRefresh,
             isTunActive = tunPfd != null,
-            protectTcp = { sock -> runCatching { protect(sock) } },
-            protectUdp = { dgram -> runCatching { protect(dgram) } },
+            protectTcp = ::protectTcpSocket,
+            protectUdp = ::protectUdpSocket,
             onSenseCaptured = { latestNetworkSense = it
                 activeShroudlySession?.updateSenseSnapshot(it)
                 temporaryBlockCheckSession?.updateSenseSnapshot(it) }
@@ -514,6 +517,7 @@ class ArenaVpnService : VpnService() {
                 cacheDir.absolutePath,
                 effectiveLibDir
             )
+            check(ArenaNative.nativeSetProtectCallback(this)) { "could not register Android socket protection" }
             Log.i("ArenaVpnService", "orch: nativeInit done")
         }
     }
@@ -1131,6 +1135,7 @@ class ArenaVpnService : VpnService() {
         // main thread. Both are handled by the same helper: same work, same mutex, worker thread,
         // bounded wait.
         teardownOnDestroyBounded()
+        runCatching { ArenaNative.nativeSetProtectCallback(null) }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -1300,7 +1305,7 @@ class ArenaVpnService : VpnService() {
         )
         if (AutoPilotSupervisor.needsMidSniReconciliation(diag)) {
             val midSniHit = withContext(Dispatchers.IO) {
-                AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 1_850L)
+                AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 1_850L, protectTcp = { socket -> protectTcpSocket(socket).getOrThrow() })
             }
             if (!isGenerationCurrent(generation)) return null
             diag = AutoPilotSupervisor.reconcileDiagnosisWithMidSniProbe(diag, midSniHit)
@@ -1428,6 +1433,7 @@ class ArenaVpnService : VpnService() {
                         )
                     }
                 activeNetworkHash = ""
+                activeNetworkHandle = 0L
                 activeNetworkLabel = ""
                 // Second ownership check: the teardown above can take seconds (engine joins,
                 // hev stop). A connect that arrived while it ran bumped the generation; that
@@ -1481,6 +1487,7 @@ class ArenaVpnService : VpnService() {
                     )
                 }
             activeNetworkHash = ""
+            activeNetworkHandle = 0L
             activeNetworkLabel = ""
             // The final connect error must reach logcat too: telemetry alone is
             // invisible to netreg's annotations, so a run could fail with no
@@ -2979,10 +2986,10 @@ class ArenaVpnService : VpnService() {
     internal suspend fun waitForPortRelease(port: Int, maxWaitMs: Long) = VpnPortProbeManager.waitForPortRelease(port, maxWaitMs)
 
     internal fun protectTcpSocket(sock: java.net.Socket): Result<Unit> =
-        if (tunPfd != null) runCatching { protect(sock) } else Result.success(Unit)
+        if (tunPfd != null) runCatching { check(protect(sock)) { "VpnService.protect rejected TCP socket" } } else Result.success(Unit)
 
     internal fun protectUdpSocket(dgram: java.net.DatagramSocket): Result<Unit> =
-        if (tunPfd != null) runCatching { protect(dgram) } else Result.success(Unit)
+        if (tunPfd != null) runCatching { check(protect(dgram)) { "VpnService.protect rejected UDP socket" } } else Result.success(Unit)
 
     internal fun persistVerifiedGatewayToProfile(
         baseProfile: ArenaProfile,

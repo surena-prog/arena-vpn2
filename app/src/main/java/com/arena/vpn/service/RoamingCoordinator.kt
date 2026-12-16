@@ -23,6 +23,16 @@ import com.arena.vpn.data.NetworkPolicyManager
  */
 object RoamingCoordinator {
 
+    internal fun shouldAdoptNetworkIdentity(
+        previous: String,
+        identity: NetworkCacheStore.PhysicalNetworkIdentity,
+        previousHandle: Long = 0L
+    ): Boolean = if (NetworkCacheStore.isKnownNetworkHash(identity.networkHash)) {
+        identity.networkHash != previous
+    } else {
+        identity.physicalNetworkHandle != 0L && (previous != identity.networkHash || previousHandle != identity.physicalNetworkHandle)
+    }
+
     fun handle(service: ArenaVpnService) {
         service.syncUnderlyingPhysicalNetwork()
         val genAtChange = service.sessionGeneration.get()
@@ -43,7 +53,7 @@ object RoamingCoordinator {
             val knownNetwork = NetworkCacheStore.isKnownNetworkHash(newIdentity.networkHash)
             service.serviceScope.launch(Dispatchers.IO) {
                 val (_, resolved) = service.resolveEffectiveStoreForActiveNetwork(storeSnapshot, newIdentity)
-                if (knownNetwork) {
+                if (knownNetwork || newIdentity.physicalNetworkHandle != 0L) {
                     val eff = resolved.effectiveSettings
                     val effGuard = resolved.wifiModemGuardEffective
                     val scopeVal = newIdentity.networkHash
@@ -76,10 +86,9 @@ object RoamingCoordinator {
         val expectedJobId = service.activeJobId
 
         if (liveShroudly != null && liveVless == null && liveGeph == null && expectedJobId <= 0L) {
-            if (NetworkCacheStore.isKnownNetworkHash(newIdentity.networkHash) &&
-                newIdentity.networkHash != service.activeNetworkHash
-            ) {
+            if (shouldAdoptNetworkIdentity(service.activeNetworkHash, newIdentity, service.activeNetworkHandle)) {
                 service.activeNetworkHash = newIdentity.networkHash
+                service.activeNetworkHandle = newIdentity.physicalNetworkHandle
                 service.activeNetworkLabel = newIdentity.displayLabel
                 service.publishTelemetry(
                     service.currentTelemetry.copy(networkLabel = newIdentity.displayLabel),
@@ -99,10 +108,7 @@ object RoamingCoordinator {
         }
 
         val prevHash = service.activeNetworkHash
-        if (prevHash.isBlank() ||
-            newIdentity.networkHash == prevHash ||
-            !NetworkCacheStore.isKnownNetworkHash(newIdentity.networkHash)
-        ) {
+        if (prevHash.isBlank() || !shouldAdoptNetworkIdentity(prevHash, newIdentity, service.activeNetworkHandle)) {
             return
         }
 
@@ -121,6 +127,7 @@ object RoamingCoordinator {
                     }
                     if (service.sessionGeneration.get() != genAtChange || service.activeVlessSession !== liveVless) return@launch
                     service.activeNetworkHash = newIdentity.networkHash
+                    service.activeNetworkHandle = newIdentity.physicalNetworkHandle
                     service.activeNetworkLabel = newIdentity.displayLabel
                     if (probeRtt != null && probeRtt.isSuccess) {
                         val rtt = probeRtt.getOrDefault(service.currentTelemetry.rttMs)
@@ -163,6 +170,7 @@ object RoamingCoordinator {
                     }
                     if (service.sessionGeneration.get() != genAtChange || service.activeGephSession !== liveGeph) return@launch
                     service.activeNetworkHash = newIdentity.networkHash
+                    service.activeNetworkHandle = newIdentity.physicalNetworkHandle
                     service.activeNetworkLabel = newIdentity.displayLabel
                     if (probeRes != null && probeRes.isSuccess) {
                         val (ip, cc, colo, rtt, _) = probeRes.getOrThrow()
@@ -229,6 +237,7 @@ object RoamingCoordinator {
 
                 if (service.sessionGeneration.get() != genAtChange || service.activeJobId != expectedJobId) return@launch
                 service.activeNetworkHash = newIdentity.networkHash
+                service.activeNetworkHandle = newIdentity.physicalNetworkHandle
                 service.activeNetworkLabel = newIdentity.displayLabel
                 if (migratedOk) {
                     service.publishTelemetry(

@@ -120,7 +120,7 @@ internal suspend fun ArenaVpnService.runPreparedTunnelCascadeInternal(
         // the honest verdict. Costs <=3s, only on blackout verdicts.
         if (diagnosis != null && !diagnosis.cloudflareEdgeReachable) {
             val midSniHit = withContext(Dispatchers.IO) {
-                AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 3_000L)
+                AutoPilotSupervisor.probeCloudflareTcpMidSniFragmented(timeoutMs = 3_000L, protectTcp = { socket -> protectTcpSocket(socket).getOrThrow() })
             }
             if (!isGenerationCurrent(generation)) return
             val rechecked = AutoPilotSupervisor.reconcileDiagnosisWithMidSniProbe(diagnosis, midSniHit)

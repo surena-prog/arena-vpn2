@@ -57,6 +57,7 @@ internal suspend fun ArenaVpnService.startShroudlyDirectOrchestratorInternal(
 
         val netIdentity = NetworkCacheStore.identifyPhysicalNetwork(this)
         activeNetworkHash = netIdentity.networkHash
+        activeNetworkHandle = netIdentity.physicalNetworkHandle
         activeNetworkLabel = netIdentity.displayLabel
         latestShroudlyBlockAlert = null
         activeHybridDetourPort = 0

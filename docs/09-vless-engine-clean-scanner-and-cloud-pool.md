@@ -21,7 +21,7 @@ Arena implements **VLESS v0 over RFC 6455 WebSocket (`ws` / `wss`)** directly in
 
 ### Why VLESS Lives as a First-Class Engine Mode (`CoreEngineMode.VLESS_ENGINE`)
 - `CoreEngineMode` (`ArenaModels.kt`) exposes three top-level peer engines on `OrbitalHomeScreen`:
-  1. **`AETHER_TUNNEL`** (Rust `patterniha/Aether v2.5.0`: MASQUE H3/H2, WireGuard WARP, Gool, MiM, Tor, Psiphon, Zero Trust)
+  1. **`AETHER_TUNNEL`** (Rust `TGIR0/Aether v2.5.0`: MASQUE H3/H2, WireGuard WARP, Gool, MiM, Tor, Psiphon, Zero Trust)
   2. **`SHROUDLY_DIRECT`** (C11 `shroudly-core`: Serverless zero-root `zapret2` + `ByeByeDPI` anti-DPI, optionally chained into WARP/Psiphon/Tor)
   3. **`VLESS_ENGINE`** (Standalone multi-profile `vless://` engine supporting both pure Direct VLESS and multi-hop chains with `Aether` and `Shroudly`)
 

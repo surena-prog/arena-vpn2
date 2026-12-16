@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds all native components of Arena VPN for Android:
-#   - libarena_jni.so         (Rust JNI + patterniha/Aether core v2.5.0 with --features tor)
+#   - libarena_jni.so         (Rust JNI + TGIR0/Aether core (52e295cb) with --features tor)
 #   - libshroudlycore_jni.so  (Isolated C11 Shroudly anti-DPI + DoH + AdBlock engine, 16KB aligned)
 #   - libhev-socks5-tunnel.so (C + lwIP high-speed TUN-to-SOCKS5 engine, 16KB page aligned)
 #   - liblyrebird.so          (Tor Pluggable Transport: obfs4, webtunnel, snowflake, meek_lite)
@@ -54,7 +54,7 @@ export ANDROID_NDK_ROOT="$NDK_DIR"
 bash "$ROOT_DIR/scripts/setup-deps.sh"
 
 # Seed rust/arena-jni/Cargo.lock from core/aether/Cargo.lock so Cargo preserves the exact
-# upstream-tested dependency versions (including boring 5.3.0 / boring-sys 5.3.0).
+# upstream-tested dependency versions (including boring 5.6.1 / boring-sys 5.6.1).
 if [ ! -f "$ROOT_DIR/rust/arena-jni/Cargo.lock" ] && [ -f "$ROOT_DIR/core/aether/Cargo.lock" ]; then
     cp -f "$ROOT_DIR/core/aether/Cargo.lock" "$ROOT_DIR/rust/arena-jni/Cargo.lock"
 fi
@@ -174,7 +174,7 @@ for abi in "${ABIS[@]}"; do
         done
 
         # Guard against unresolved BoringSSL / C++ symbols (e.g. SSL_CTX_set_grease_sigalgs_enabled
-        # if boring-sys drifts from =5.3.0) which pass ELF cdylib linking but fail Android dlopen().
+        # if boring-sys drifts from =5.6.1) which pass ELF cdylib linking but fail Android dlopen().
         bad_und="$(awk '/ UND / && $5 != "WEAK" { for (i=6; i<=NF; i++) if ($i == "UND" && (i+1)<=NF) { print $(i+1); break } }' <<<"$dynsyms" \
             | sed 's/@.*//' \
             | grep -E '^(SSL_|CRYPTO_|OPENSSL_|BORINGSSL_|EVP_|BIO_|X509_|_ZN)' || true)"

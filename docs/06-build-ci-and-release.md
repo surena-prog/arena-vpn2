@@ -5,10 +5,10 @@
 | Component | Pinned Version | Reason / Requirement |
 | :--- | :--- | :--- |
 | **Android `compileSdk` / `targetSdk`** | `35` (Android 15) | Required for modern edge-to-edge, 16 KB ELF page alignment, and Android 14/15 FGS & Tile APIs. |
-| **Android `minSdk`** | `29` (Android 10) | Matches upstream `patterniha/Aether` and `hev-socks5-tunnel` `2.19.3` (`APP_PLATFORM := android-29`). |
+| **Android `minSdk`** | `29` (Android 10) | Matches upstream `TGIR0/Aether` and `hev-socks5-tunnel` `2.19.3` (`APP_PLATFORM := android-29`). |
 | **JDK** | `17` (Temurin) | Required by Android Gradle Plugin `8.7.3` and Kotlin `2.0.21`. |
 | **Android NDK** | `r26d` (`26.3.11579264`) | Compiles BoringSSL (`cmake` + `ninja`), `hev-socks5-tunnel` (`ndk-build`), and Rust `cargo-ndk`. |
-| **Rust & `boring` Lock** | `stable` + `boring = "=5.3.0"` | Must stay pinned to `=5.3.0` (`boring`, `boring-sys`, `tokio-boring`) because `core/aether/src/tls.rs` binds `SSL_CTX_set_grease_sigalgs_enabled`. |
+| **Rust & `boring` Lock** | `stable` + `boring = "=5.6.1"` | Must stay pinned to `=5.6.1` (`boring`, `boring-sys`, `tokio-boring`) to keep `quiche 0.30.1` and the BoringSSL 5.6.1 ABI aligned (GREASE signature algorithms are provided by `set_grease_enabled`). |
 | **Go** | `1.26.x` | Required by `CluvexStudio/psiphon-tunnel-core` (`shirokhorshid`, pinned `83aa73b9`): its `go.mod` declares `go 1.26.0` / `toolchain go1.26.3`. The historical Go 1.22 pin for `//go:linkname` shims no longer applies — the pinned tree does not use `linkname`. |
 
 ---
@@ -80,7 +80,7 @@ To keep iteration fast (~1.5–2 minutes per APK build) and avoid GitHub's 500 M
 
 | Symptom / Error | Root Cause | Fix |
 | :--- | :--- | :--- |
-| `dlopen failed: cannot locate symbol "SSL_CTX_set_grease_sigalgs_enabled"` | `boring` / `boring-sys` drifted to `>= 5.4.0` where BoringSSL dropped `SSL_CTX_set_grease_sigalgs_enabled`. | Keep `boring = "=5.3.0"`, `boring-sys = "=5.3.0"`, and `tokio-boring = "=5.3.0"` pinned across `core/aether`, `core/quiche`, and `rust/arena-jni`; `scripts/build-native.sh` enforces zero `UND` `SSL_*` symbols via `readelf -Ws`. |
+| `dlopen failed: cannot locate BoringSSL symbol` | `boring` / `boring-sys` drifted from the pinned BoringSSL ABI. | Keep `boring = "=5.6.1"`, `boring-sys = "=5.6.1"`, and `tokio-boring = "=5.6.1"` pinned across `core/aether` and `rust/arena-jni` (quiche is resolved from crates.io); `scripts/build-native.sh` enforces zero `UND` `SSL_*` symbols via `readelf -Ws`. |
 | `Arena native engine libraries are missing or empty!` in Gradle | `assembleRelease`/`assembleDebug` ran with an empty `app/src/main/jniLibs/`. | Run `./scripts/fetch-native.sh` (fast prebuilt) or `./scripts/build-native.sh` before assembling APKs. |
 | `dlopen failed: library "libc++_shared.so" not found` | BoringSSL (`boring-sys`) linked C++ runtime dynamically. | Keep `BORING_BSSL_RUST_CPPLIB_<target>=static:-bundle=c++` in `scripts/build-native.sh`. |
 | `psiphon-build.sh` fails with `go: go.mod requires go >= 1.26.0` | The pinned psiphon commit (`83aa73b9`) declares `go 1.26.0` in its `go.mod`; older toolchains refuse before compiling anything. | Install Go `1.26.x` (`go-version: "1.26"` in `native-core.yml` and `android-apk.yml`). The older `linkname must refer to declared function` failure (Go 1.23+ vs legacy `//go:linkname` shims) is historical: the pinned tree no longer uses `linkname`. |

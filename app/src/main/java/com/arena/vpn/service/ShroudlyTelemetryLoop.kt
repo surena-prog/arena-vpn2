@@ -88,6 +88,7 @@ internal suspend fun ArenaVpnService.runShroudlyTelemetryLoopInternal(
                 val err = session.lastError
                 lifecycleMutex.withLock { stopTunnelResourcesOnly(closeTun = true) }
                 activeNetworkHash = ""
+                activeNetworkHandle = 0L
                 activeNetworkLabel = ""
                 publishTelemetry(
                     RuntimeTelemetry(

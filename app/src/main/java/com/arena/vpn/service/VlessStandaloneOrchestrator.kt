@@ -73,6 +73,7 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
 
         val netIdentity = NetworkCacheStore.identifyPhysicalNetwork(self)
         activeNetworkHash = netIdentity.networkHash
+        activeNetworkHandle = netIdentity.physicalNetworkHandle
         activeNetworkLabel = netIdentity.displayLabel
         latestShroudlyBlockAlert = null
 
@@ -905,6 +906,7 @@ internal suspend fun ArenaVpnService.startStandaloneVlessOrchestratorInternal(
                 }
                 lifecycleMutex.withLock { stopTunnelResourcesOnly(closeTun = true) }
                 activeNetworkHash = ""
+                activeNetworkHandle = 0L
                 activeNetworkLabel = ""
                 publishTelemetry(
                     RuntimeTelemetry(

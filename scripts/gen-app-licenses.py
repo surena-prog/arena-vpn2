@@ -59,7 +59,7 @@ def read_inventory():
                 if not row[required]:
                     problems.append(
                         f"{os.path.relpath(INVENTORY, ROOT)}:{number}: {required} is empty")
-            # `evidence` may carry a version in brackets: core/aether/Cargo.lock (boring-sys 5.3.0)
+            # `evidence` may carry a version in brackets: core/aether/Cargo.lock (boring-sys 5.6.1)
             evidence_path = row["evidence"].split()[0]
             if not os.path.isfile(os.path.join(ROOT, evidence_path)):
                 problems.append(

@@ -399,6 +399,7 @@ class ArenaViewModel(app: Application) : AndroidViewModel(app) {
                 val knownNetwork = NetworkCacheStore.isKnownNetworkHash(curNet.networkHash)
                 val cachedSense = if (knownNetwork) {
                     _networkCacheDb.value.slots[curNet.networkHash]?.lastSense
+                        ?.takeIf { SmartNetworkSense.isSenseFresh(it) }
                 } else null
                 if (cachedSense != null) {
                     _currentSenseSnapshot.value = cachedSense

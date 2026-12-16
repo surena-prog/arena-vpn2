@@ -106,7 +106,7 @@ def write_manifest(args):
         {
             "stamp": args.stamp or existing.get("stamp", ""),
             "scope": args.scope or existing.get("scope", ""),
-            "boring_version": existing.get("boring_version", "5.3.0"),
+            "boring_version": "5.6.1" if args.rust_hash and (not existing.get("rust_src_hash") or args.rust_hash != existing.get("rust_src_hash")) else existing.get("boring_version", "5.6.1"),
             "rust_src_hash": args.rust_hash or existing.get("rust_src_hash", ""),
             "geph5_src_hash": args.geph5_hash or existing.get("geph5_src_hash", ""),
             "shroudly_src_hash": args.shroudly_hash or existing.get("shroudly_src_hash", ""),

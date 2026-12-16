@@ -88,11 +88,6 @@ JNI_MANAGED_ENV = {
     "AETHER_NETSTACK_TCP_BUF",
     "AETHER_NETSTACK_UDP_BUF",
     "AETHER_BLOCK_QUIC_UDP",
-    # Accepted by the JNI host through its own route (not the CLI array); the core
-    # also reads them straight from the environment, e.g. for lab experiments.
-    "AETHER_QUIC_FAKE_INITIAL",
-    "AETHER_QUIC_MIGRATE_SECS",
-    "AETHER_QUIC_REORDER",
 }
 # `AETHER_ROUTE_SNIFF_MS` is written by the JNI HD-stream boost *and* by `--route-sniff-ms`.
 # It belongs in the reset list (a flag may set it), and the host re-applies its own
@@ -545,6 +540,9 @@ def check_env() -> CheckResult:
     parse_end = cli_text.find("pub const SESSION_CLI_ENV_VARS")
     for path in walk(AETHER_SRC, ".rs"):
         text = strip_comments(read(path))
+        test_module = re.search(r"(?m)^#\[cfg\(test\)\]\s*\nmod tests\s*\{", text)
+        if test_module:
+            text = text[:test_module.start()]
         for match in re.finditer(r'var(?:_os)?\(\s*"(AETHER_[A-Z0-9_]+)"', text):
             read_vars.setdefault(match.group(1),
                                  f"{os.path.relpath(path, ROOT)}:{line_of(text, match.start())}")

@@ -177,6 +177,7 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
         // P1-03: Fingerprint underlying physical network & load cached clean endpoints
         val netIdentity = NetworkCacheStore.identifyPhysicalNetwork(this)
         activeNetworkHash = netIdentity.networkHash
+        activeNetworkHandle = netIdentity.physicalNetworkHandle
         activeNetworkLabel = netIdentity.displayLabel
         Log.i("ArenaVpnService", "orch: net identity ${netIdentity.displayLabel}")
         val cacheDb = NetworkCacheStore.load(filesDir)

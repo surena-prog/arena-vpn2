@@ -35,9 +35,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # field -> (directories walked, file predicate)
 # `*.sh`/`Cargo.*` rules mirror the recipes this script replaced in android-apk.yml;
-# scripts/setup-deps.sh is part of the rust identity because it pins the quiche
-# commit the JNI crate compiles against (a pin bump changes the binary without
-# touching a single .rs file — the BUG-2026-046 class, one level up).
+# scripts/setup-deps.sh is part of the rust identity because it validates the registry
+# quiche / BoringSSL pins the JNI crate compiles against (a pin bump changes the binary
+# without touching a single .rs file — the BUG-2026-046 class, one level up).
 def _match_rust(rel: str) -> bool:
     name = os.path.basename(rel)
     return name.endswith(".rs") or name in ("Cargo.toml", "Cargo.lock")

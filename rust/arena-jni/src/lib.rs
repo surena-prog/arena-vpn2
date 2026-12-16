@@ -5,12 +5,13 @@ use std::ffi::{c_char, c_int, CStr, CString};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use jni::objects::{JClass, JString};
+use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
+use jni::JavaVM;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -135,6 +136,44 @@ fn parse_level_num(name: &str) -> u8 {
         "trace" => 5,
         _ => 3,
     }
+}
+
+struct AndroidProtectService {
+    vm: Arc<JavaVM>,
+    service: GlobalRef,
+}
+
+fn protect_service() -> &'static Mutex<Option<AndroidProtectService>> {
+    static SERVICE: OnceLock<Mutex<Option<AndroidProtectService>>> = OnceLock::new();
+    SERVICE.get_or_init(|| Mutex::new(None))
+}
+
+extern "C" fn android_protect_fd(fd: std::ffi::c_int) -> std::ffi::c_int {
+    let (vm, service) = {
+        let guard = protect_service().lock();
+        let Some(current) = guard.as_ref() else {
+            return 0;
+        };
+        (current.vm.clone(), current.service.clone())
+    };
+    let mut env = match vm.attach_current_thread() {
+        Ok(env) => env,
+        Err(_) => return -1,
+    };
+    match env.call_method(service.as_obj(), "protect", "(I)Z", &[JValue::Int(fd)]) {
+        Ok(value) if value.z().unwrap_or(false) => 0,
+        _ => {
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
+            -1
+        }
+    }
+}
+
+fn bind_diagnosis_udp(ipv6: bool) -> std::io::Result<tokio::net::UdpSocket> {
+    let wildcard = if ipv6 { "[::]:0" } else { "0.0.0.0:0" };
+    aether::egress::udp_bind(wildcard.parse().expect("static wildcard address"))
 }
 
 fn now_millis() -> u64 {
@@ -548,6 +587,40 @@ pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeInit(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeSetProtectCallback(
+    mut env: JNIEnv,
+    _class: JClass,
+    service: JObject,
+) -> jboolean {
+    let registering = !service.is_null();
+    let new = if !registering {
+        None
+    } else {
+        let Ok(vm) = env.get_java_vm() else {
+            return 0;
+        };
+        let Ok(reference) = env.new_global_ref(service) else {
+            return 0;
+        };
+        Some(AndroidProtectService {
+            vm: Arc::new(vm),
+            service: reference,
+        })
+    };
+    let previous = {
+        let mut current = protect_service().lock();
+        std::mem::replace(&mut *current, new)
+    };
+    if !registering {
+        aether::egress::register_protect_fd_callback(None);
+    } else {
+        aether::egress::register_protect_fd_callback(Some(android_protect_fd));
+    }
+    drop(previous);
+    1
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeSetLogLevel(
     mut env: JNIEnv,
     _class: JClass,
@@ -684,6 +757,7 @@ pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeStartCore(
                 unsafe { take_ffi_reply(aether::ffi::aether_core_start(start_args.as_ptr())) }
             }
             Ok(aether::cli::Parsed::Done) => json!({"ok": true, "done": true}).to_string(),
+            Ok(aether::cli::Parsed::Doctor { .. }) => json!({"ok": false, "error": "doctor is not supported by the Android tunnel start API"}).to_string(),
             Err(e) => json!({"ok": false, "error": e.to_string()}).to_string(),
         }
     };
@@ -879,7 +953,7 @@ async fn socks5_direct_ip_trace(proxy: SocketAddr) -> Option<aether::exitloc::Ex
     for (ip_octets, host_hdr) in targets {
         let started = std::time::Instant::now();
         let attempt = async {
-            let mut stream = tokio::net::TcpStream::connect(proxy).await.ok()?;
+            let mut stream = aether::egress::tcp_connect(proxy).await.ok()?;
             // SOCKS5 greeting: VER=5, NMETHODS=1, NO_AUTH=0
             stream.write_all(&[0x05, 0x01, 0x00]).await.ok()?;
             let mut greet = [0u8; 2];
@@ -1173,19 +1247,32 @@ fn build_quic_vn_probe(dcid: [u8; 8], scid: [u8; 8]) -> [u8; 1200] {
     pkt
 }
 
-fn verify_quic_vn_response(buf: &[u8], expected_scid: &[u8; 8]) -> bool {
-    if buf.len() < 23 {
-        return false;
-    }
-    // Must be Long Header with Version == 0x00000000 (Version Negotiation)
-    if (buf[0] & 0x80) == 0 || &buf[1..5] != &[0, 0, 0, 0] {
-        return false;
+fn quic_vn_versions(buf: &[u8], expected_scid: &[u8; 8]) -> Option<&[u8]> {
+    if buf.len() < 7 || buf[0] & 0x80 == 0 || &buf[1..5] != &[0, 0, 0, 0] {
+        return None;
     }
     let dcid_len = buf[5] as usize;
-    if dcid_len != 8 || 6 + dcid_len > buf.len() {
-        return false;
+    if dcid_len != expected_scid.len() || dcid_len > 20 {
+        return None;
     }
-    &buf[6..14] == expected_scid
+    let scid_offset = 6 + dcid_len;
+    if scid_offset >= buf.len() || &buf[6..scid_offset] != expected_scid {
+        return None;
+    }
+    let scid_len = buf[scid_offset] as usize;
+    let versions_offset = scid_offset + 1 + scid_len;
+    if scid_len > 20 || versions_offset >= buf.len() || (buf.len() - versions_offset) % 4 != 0 {
+        return None;
+    }
+    let versions = &buf[versions_offset..];
+    versions
+        .chunks_exact(4)
+        .any(|v| v == [0, 0, 0, 1] || v == [0x6b, 0x33, 0x43, 0xcf])
+        .then_some(versions)
+}
+
+fn verify_quic_vn_response(buf: &[u8], expected_scid: &[u8; 8]) -> bool {
+    quic_vn_versions(buf, expected_scid).is_some()
 }
 
 /// The ClientHello handshake message for `sni`, whole: one record's payload.
@@ -1198,7 +1285,10 @@ fn build_tls13_client_hello(sni: &str, seed: u64) -> Vec<u8> {
     let host = sni.as_bytes();
     let mut random_bytes = [0u8; 32];
     for (i, b) in random_bytes.iter_mut().enumerate() {
-        *b = ((seed.wrapping_mul(6364136223846793005).wrapping_add(i as u64 * 17)) >> 16) as u8;
+        *b = ((seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(i as u64 * 17))
+            >> 16) as u8;
     }
 
     // Build TLS 1.3 extensions
@@ -1219,8 +1309,7 @@ fn build_tls13_client_hello(sni: &str, seed: u64) -> Vec<u8> {
 
     // 3. signature_algorithms (0x000d)
     exts.extend_from_slice(&[
-        0x00, 0x0d, 0x00, 0x08, 0x00, 0x06,
-        0x04, 0x03, // ecdsa_secp256r1_sha256
+        0x00, 0x0d, 0x00, 0x08, 0x00, 0x06, 0x04, 0x03, // ecdsa_secp256r1_sha256
         0x08, 0x04, // rsa_pss_rsae_sha256
         0x04, 0x01, // rsa_pkcs1_sha256
     ]);
@@ -1239,7 +1328,7 @@ fn build_tls13_client_hello(sni: &str, seed: u64) -> Vec<u8> {
     body.extend_from_slice(&[0x03, 0x03]); // legacy_version TLS 1.2
     body.extend_from_slice(&random_bytes);
     body.push(0x00); // legacy_session_id len = 0
-    // cipher_suites: TLS_AES_128_GCM_SHA256 (0x1301), TLS_CHACHA20_POLY1305_SHA256 (0x1303)
+                     // cipher_suites: TLS_AES_128_GCM_SHA256 (0x1301), TLS_CHACHA20_POLY1305_SHA256 (0x1303)
     body.extend_from_slice(&[0x00, 0x04, 0x13, 0x01, 0x13, 0x03]);
     body.extend_from_slice(&[0x01, 0x00]); // legacy_compression_methods = null
     body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
@@ -1413,9 +1502,12 @@ fn inspect_dns_response_poisoned(buf: &[u8], expected_tx_id: u16) -> Option<bool
     inspect_dns_response_with_validator(buf, expected_tx_id, is_expected_cloudflare_ipv4)
 }
 
-async fn probe_single_udp_quic(target_str: &'static str, budget_ms: u64) -> Result<(&'static str, u64), ()> {
+async fn probe_single_udp_quic(
+    target_str: &'static str,
+    budget_ms: u64,
+) -> Result<(&'static str, u64), ()> {
     let addr: SocketAddr = target_str.parse().map_err(|_| ())?;
-    let sock = tokio::net::UdpSocket::bind("0.0.0.0:0").await.map_err(|_| ())?;
+    let sock = bind_diagnosis_udp(addr.is_ipv6()).map_err(|_| ())?;
     let seed = now_millis() ^ (addr.port() as u64);
     let dcid = seed.to_le_bytes();
     let scid = seed.rotate_left(19).to_be_bytes();
@@ -1426,8 +1518,8 @@ async fn probe_single_udp_quic(target_str: &'static str, budget_ms: u64) -> Resu
         sock.send_to(&pkt, addr).await.map_err(|_| ())?;
         let mut rx = [0u8; 512];
         loop {
-            let (n, _) = sock.recv_from(&mut rx).await.map_err(|_| ())?;
-            if verify_quic_vn_response(&rx[..n], &scid) {
+            let (n, source) = sock.recv_from(&mut rx).await.map_err(|_| ())?;
+            if source == addr && verify_quic_vn_response(&rx[..n], &scid) {
                 return Ok((target_str, started.elapsed().as_millis().max(1) as u64));
             }
         }
@@ -1436,7 +1528,10 @@ async fn probe_single_udp_quic(target_str: &'static str, budget_ms: u64) -> Resu
     .map_err(|_| ())?
 }
 
-async fn probe_single_tcp_tls(target_str: &'static str, budget_ms: u64) -> Result<(&'static str, u64), ()> {
+async fn probe_single_tcp_tls(
+    target_str: &'static str,
+    budget_ms: u64,
+) -> Result<(&'static str, u64), ()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let addr: SocketAddr = target_str.parse().map_err(|_| ())?;
@@ -1445,7 +1540,7 @@ async fn probe_single_tcp_tls(target_str: &'static str, budget_ms: u64) -> Resul
     let started = std::time::Instant::now();
 
     tokio::time::timeout(std::time::Duration::from_millis(budget_ms), async {
-        let mut stream = tokio::net::TcpStream::connect(addr).await.map_err(|_| ())?;
+        let mut stream = aether::egress::tcp_connect(addr).await.map_err(|_| ())?;
         let _ = stream.set_nodelay(true);
         stream.write_all(&rec1).await.map_err(|_| ())?;
         tokio::time::sleep(std::time::Duration::from_millis(4)).await;
@@ -1465,7 +1560,7 @@ async fn probe_single_tcp_tls(target_str: &'static str, budget_ms: u64) -> Resul
 }
 
 async fn probe_dns_hijack(budget_ms: u64) -> bool {
-    let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else {
+    let Ok(sock) = bind_diagnosis_udp(false) else {
         return false;
     };
     let tx_engage = ((now_millis() & 0xffff) as u16).max(1);
@@ -1486,9 +1581,10 @@ async fn probe_dns_hijack(budget_ms: u64) -> bool {
         let mut canary_clean = false;
         let mut buf = [0u8; 512];
         loop {
-            let Ok((n, _)) = sock.recv_from(&mut buf).await else {
+            let Ok((n, source)) = sock.recv_from(&mut buf).await else {
                 return None;
             };
+            if source.port() != 53 || !matches!(source.ip(), std::net::IpAddr::V4(ip) if ip == std::net::Ipv4Addr::new(8, 8, 8, 8) || ip == std::net::Ipv4Addr::new(1, 1, 1, 1)) { continue; }
             if let Some(poisoned) = inspect_dns_response_poisoned(&buf[..n], tx_engage) {
                 if poisoned {
                     return Some(true);
@@ -1575,7 +1671,7 @@ async fn probe_tls_sni(addr: SocketAddr, sni: &str, seed: u64, budget_ms: u64) -
     hello.extend_from_slice(&(handshake.len() as u16).to_be_bytes());
     hello.extend_from_slice(&handshake);
     tokio::time::timeout(std::time::Duration::from_millis(budget_ms), async {
-        let mut stream = tokio::net::TcpStream::connect(addr).await.map_err(|_| ())?;
+        let mut stream = aether::egress::tcp_connect(addr).await.map_err(|_| ())?;
         let _ = stream.set_nodelay(true);
         stream.write_all(&hello).await.map_err(|_| ())?;
         let mut hdr = [0u8; 5];
@@ -1611,7 +1707,7 @@ async fn probe_upload_volume(addr: SocketAddr, bytes: usize, budget_ms: u64) -> 
         // A connect that never happened says nothing about the volume: the TLS
         // probe measures that, and calling it "cut" here would blame the upload
         // for a filtered address.
-        let mut stream = match tokio::net::TcpStream::connect(addr).await {
+        let mut stream = match aether::egress::tcp_connect(addr).await {
             Ok(stream) => stream,
             Err(_) => return "unknown",
         };
@@ -1668,8 +1764,18 @@ async fn run_censorship_diagnosis(timeout_ms: u64, volume_probe: bool) -> serde_
         };
         let seed = now_millis();
         let mut probes = Vec::with_capacity(2 + DIAG_FILTERED_SNI_CANDIDATES.len());
-        probes.push(Box::pin(probe_tls_sni(first, DIAG_NEUTRAL_SNI, seed, per_probe_ms)));
-        probes.push(Box::pin(probe_tls_sni(second, DIAG_NEUTRAL_SNI, seed ^ 0x1234, per_probe_ms)));
+        probes.push(Box::pin(probe_tls_sni(
+            first,
+            DIAG_NEUTRAL_SNI,
+            seed,
+            per_probe_ms,
+        )));
+        probes.push(Box::pin(probe_tls_sni(
+            second,
+            DIAG_NEUTRAL_SNI,
+            seed ^ 0x1234,
+            per_probe_ms,
+        )));
         for (index, sni) in DIAG_FILTERED_SNI_CANDIDATES.iter().enumerate() {
             probes.push(Box::pin(probe_tls_sni(
                 first,
@@ -1824,23 +1930,11 @@ fn build_quic_vn_probe_sized(
 }
 
 fn verify_quic_vn_supports_v2(buf: &[u8], expected_scid: &[u8; 8]) -> Option<bool> {
-    if !verify_quic_vn_response(buf, expected_scid) {
-        return None;
-    }
-    if buf.len() < 15 {
-        return Some(false);
-    }
-    let scid_len = buf[14] as usize;
-    let mut off = 15 + scid_len;
-    let mut supports_v2 = false;
-    while off + 4 <= buf.len() {
-        if &buf[off..off + 4] == &[0x6b, 0x33, 0x43, 0xcf] {
-            supports_v2 = true;
-            break;
-        }
-        off += 4;
-    }
-    Some(supports_v2)
+    quic_vn_versions(buf, expected_scid).map(|versions| {
+        versions
+            .chunks_exact(4)
+            .any(|v| v == [0x6b, 0x33, 0x43, 0xcf])
+    })
 }
 
 fn build_custom_tls13_chunks(sni: &str, seed: u64, frag_mode: u8) -> Vec<Vec<u8>> {
@@ -1895,8 +1989,7 @@ async fn probe_udp_vn_custom(
     payload_len: usize,
     budget_ms: u64,
 ) -> Option<(u64, bool)> {
-    let bind_addr = if addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
-    let sock = tokio::net::UdpSocket::bind(bind_addr).await.ok()?;
+    let sock = bind_diagnosis_udp(addr.is_ipv6()).ok()?;
     let seed = now_millis()
         ^ (addr.port() as u64)
         ^ (match addr.ip() {
@@ -1912,9 +2005,11 @@ async fn probe_udp_vn_custom(
         sock.send_to(&pkt, addr).await.ok()?;
         let mut rx = [0u8; 512];
         loop {
-            let (n, _) = sock.recv_from(&mut rx).await.ok()?;
-            if let Some(v2) = verify_quic_vn_supports_v2(&rx[..n], &scid) {
-                return Some((started.elapsed().as_millis().max(1) as u64, v2));
+            let (n, source) = sock.recv_from(&mut rx).await.ok()?;
+            if source == addr {
+                if let Some(v2) = verify_quic_vn_supports_v2(&rx[..n], &scid) {
+                    return Some((started.elapsed().as_millis().max(1) as u64, v2));
+                }
             }
         }
     })
@@ -1937,7 +2032,7 @@ async fn probe_tcp_tls_mode(
     let started = std::time::Instant::now();
 
     tokio::time::timeout(std::time::Duration::from_millis(budget_ms), async {
-        let mut stream = tokio::net::TcpStream::connect(addr).await.ok()?;
+        let mut stream = aether::egress::tcp_connect(addr).await.ok()?;
         let _ = stream.set_nodelay(true);
         for (idx, chunk) in chunks.iter().enumerate() {
             if idx > 0 && delay_ms > 0 {
@@ -1964,7 +2059,7 @@ async fn probe_udp_burst_and_mtu(
     budget_ms: u64,
 ) -> (u32, u64, u32) {
     let mut rtts = Vec::with_capacity(burst_count);
-    let Ok(sock) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else {
+    let Ok(sock) = bind_diagnosis_udp(addr.is_ipv6()) else {
         return (100, 0, 1280);
     };
 
@@ -1991,7 +2086,10 @@ async fn probe_udp_burst_and_mtu(
             break;
         }
         match tokio::time::timeout(rem, sock.recv_from(&mut rx)).await {
-            Ok(Ok((n, _))) => {
+            Ok(Ok((n, source))) => {
+                if source != addr {
+                    continue;
+                }
                 for (idx, (scid, sent_at)) in sent_scids.iter().enumerate() {
                     if !matched[idx] && verify_quic_vn_response(&rx[..n], scid) {
                         matched[idx] = true;
@@ -2159,17 +2257,16 @@ async fn run_smart_network_observatory(scan_id: u64, deep_mode: bool, files_dir:
         masque_candidates.truncate(44);
     }
 
-    let masque_hits: Vec<(String, u64, bool)> = futures::stream::iter(
-        masque_candidates.into_iter().map(|sa| async move {
+    let masque_hits: Vec<(String, u64, bool)> =
+        futures::stream::iter(masque_candidates.into_iter().map(|sa| async move {
             probe_udp_vn_custom(sa, [0x6b, 0x33, 0x43, 0xce], 1200, per_udp_ms)
                 .await
                 .map(|(rtt, v2)| (sa.to_string(), rtt, v2))
-        }),
-    )
-    .buffer_unordered(concurrency)
-    .filter_map(|x| async move { x })
-    .collect()
-    .await;
+        }))
+        .buffer_unordered(concurrency)
+        .filter_map(|x| async move { x })
+        .collect()
+        .await;
 
     let any_edge_v2 = masque_hits.iter().any(|(_, _, v2)| *v2);
     let top_masque = select_subnet_diverse_peers(
@@ -2294,28 +2391,29 @@ async fn run_smart_network_observatory(scan_id: u64, deep_mode: bool, files_dir:
         let wg_budget = std::time::Duration::from_millis(if deep_mode { 1500 } else { 1100 });
         let noize_fw = std::sync::Arc::new(aether::aethernoize::AetherNoizeConfig::firewall());
 
-        let fw_hits: Vec<(String, u64)> = futures::stream::iter(wg_cands.iter().copied().map(|sa| {
-            let nz = noize_fw.clone();
-            async move {
-                let probe = aether::wireguard::Probe {
-                    peer: sa,
-                    private_key: priv_key,
-                    peer_public: pub_key,
-                    client_id: cid,
-                    local_ipv4: local_v4,
-                    aethernoize: &nz,
-                    keepalive: None,
-                };
-                aether::wireguard::verify_endpoint(&probe, wg_budget)
-                    .await
-                    .ok()
-                    .map(|d| (sa.to_string(), d.as_millis().max(1) as u64))
-            }
-        }))
-        .buffer_unordered(10)
-        .filter_map(|x| async move { x })
-        .collect()
-        .await;
+        let fw_hits: Vec<(String, u64)> =
+            futures::stream::iter(wg_cands.iter().copied().map(|sa| {
+                let nz = noize_fw.clone();
+                async move {
+                    let probe = aether::wireguard::Probe {
+                        peer: sa,
+                        private_key: priv_key,
+                        peer_public: pub_key,
+                        client_id: cid,
+                        local_ipv4: local_v4,
+                        aethernoize: &nz,
+                        keepalive: None,
+                    };
+                    aether::wireguard::verify_endpoint(&probe, wg_budget)
+                        .await
+                        .ok()
+                        .map(|d| (sa.to_string(), d.as_millis().max(1) as u64))
+                }
+            }))
+            .buffer_unordered(10)
+            .filter_map(|x| async move { x })
+            .collect()
+            .await;
 
         if !fw_hits.is_empty() {
             wg_crypto_verified = true;
@@ -2464,17 +2562,16 @@ async fn run_smart_network_observatory(scan_id: u64, deep_mode: bool, files_dir:
     }
 
     // Sweep with tight anti-DPI fragmentation first to discover all reachable TCP edges
-    let tcp_frag_hits: Vec<(String, u64)> = futures::stream::iter(tcp_cands.into_iter().map(|sa| {
-        async move {
+    let tcp_frag_hits: Vec<(String, u64)> =
+        futures::stream::iter(tcp_cands.into_iter().map(|sa| async move {
             probe_tcp_tls_mode(sa, "www.cloudflare.com", 2, 4, per_tcp_ms)
                 .await
                 .map(|rtt| (sa.to_string(), rtt))
-        }
-    }))
-    .buffer_unordered(concurrency)
-    .filter_map(|x| async move { x })
-    .collect()
-    .await;
+        }))
+        .buffer_unordered(concurrency)
+        .filter_map(|x| async move { x })
+        .collect()
+        .await;
 
     // Prefer 162.159.19x.* MASQUE-capable TCP peers first when available
     let masque_tcp_hits: Vec<(String, u64)> = tcp_frag_hits
@@ -2808,7 +2905,11 @@ async fn connect_vless_ech_bridge_async(
     let _ = wire_tcp.set_nodelay(true);
 
     let hs_budget = std::time::Duration::from_millis(timeout_ms.clamp(800, 30_000));
-    match tokio::time::timeout(hs_budget, tokio_boring::connect(tls_cfg, &sni_host, wire_tcp)).await
+    match tokio::time::timeout(
+        hs_budget,
+        tokio_boring::connect(tls_cfg, &sni_host, wire_tcp),
+    )
+    .await
     {
         Ok(Ok(mut tls_stream)) => {
             if !tls_stream.ssl().ech_accepted() {
@@ -2981,6 +3082,14 @@ mod tests {
         // Spoofed wrong CID must be rejected
         let wrong_scid = [0u8; 8];
         assert!(!verify_quic_vn_response(&fake_vn, &wrong_scid));
+        assert!(!verify_quic_vn_response(&fake_vn[..23], &scid));
+        assert!(!verify_quic_vn_response(&fake_vn[..26], &scid));
+        let mut bad_scid = fake_vn.clone();
+        bad_scid[14] = 21;
+        assert!(!verify_quic_vn_response(&bad_scid, &scid));
+        let mut unsupported = fake_vn.clone();
+        unsupported[26] = 0x4a;
+        assert!(!verify_quic_vn_response(&unsupported, &scid));
     }
 
     #[test]
@@ -3023,7 +3132,10 @@ mod tests {
         let declared = u16::from_be_bytes([hello[3], hello[4]]) as usize;
         assert_eq!(declared + 5, hello.len());
         assert_eq!(
-            hello.windows(sni.len()).filter(|w| *w == sni.as_bytes()).count(),
+            hello
+                .windows(sni.len())
+                .filter(|w| *w == sni.as_bytes())
+                .count(),
             1
         );
         // The evasion form must not contain it, or the two probes would measure
@@ -3032,7 +3144,10 @@ mod tests {
         let mut fragmented = record;
         fragmented.extend_from_slice(&rest);
         assert_eq!(
-            fragmented.windows(sni.len()).filter(|w| *w == sni.as_bytes()).count(),
+            fragmented
+                .windows(sni.len())
+                .filter(|w| *w == sni.as_bytes())
+                .count(),
             0
         );
     }
@@ -3043,11 +3158,21 @@ mod tests {
         assert!(is_poisoned_ipv4(std::net::Ipv4Addr::new(127, 0, 0, 1)));
         assert!(is_poisoned_ipv4(std::net::Ipv4Addr::new(0, 0, 0, 0)));
         assert!(!is_poisoned_ipv4(std::net::Ipv4Addr::new(162, 159, 192, 1)));
-        assert!(is_expected_cloudflare_ipv4(std::net::Ipv4Addr::new(162, 159, 192, 1)));
-        assert!(!is_expected_cloudflare_ipv4(std::net::Ipv4Addr::new(2, 188, 21, 130)));
-        assert!(is_expected_telegram_ipv4(std::net::Ipv4Addr::new(149, 154, 167, 99)));
-        assert!(!is_expected_telegram_ipv4(std::net::Ipv4Addr::new(10, 10, 34, 35)));
-        assert!(!is_expected_telegram_ipv4(std::net::Ipv4Addr::new(2, 188, 21, 130)));
+        assert!(is_expected_cloudflare_ipv4(std::net::Ipv4Addr::new(
+            162, 159, 192, 1
+        )));
+        assert!(!is_expected_cloudflare_ipv4(std::net::Ipv4Addr::new(
+            2, 188, 21, 130
+        )));
+        assert!(is_expected_telegram_ipv4(std::net::Ipv4Addr::new(
+            149, 154, 167, 99
+        )));
+        assert!(!is_expected_telegram_ipv4(std::net::Ipv4Addr::new(
+            10, 10, 34, 35
+        )));
+        assert!(!is_expected_telegram_ipv4(std::net::Ipv4Addr::new(
+            2, 188, 21, 130
+        )));
     }
 
     #[test]
@@ -3072,10 +3197,22 @@ mod tests {
 
     #[test]
     fn strategy_classifier_handles_all_censorship_modes() {
-        assert_eq!(classify_recommended_strategy(true, 65, true, 70), "MASQUE_H3");
-        assert_eq!(classify_recommended_strategy(false, 0, true, 85), "MASQUE_H2_FRAGMENT");
-        assert_eq!(classify_recommended_strategy(true, 70, false, 0), "WIREGUARD_NOIZE");
-        assert_eq!(classify_recommended_strategy(false, 0, false, 0), "EMERGENCY_OVERLAY");
+        assert_eq!(
+            classify_recommended_strategy(true, 65, true, 70),
+            "MASQUE_H3"
+        );
+        assert_eq!(
+            classify_recommended_strategy(false, 0, true, 85),
+            "MASQUE_H2_FRAGMENT"
+        );
+        assert_eq!(
+            classify_recommended_strategy(true, 70, false, 0),
+            "WIREGUARD_NOIZE"
+        );
+        assert_eq!(
+            classify_recommended_strategy(false, 0, false, 0),
+            "EMERGENCY_OVERLAY"
+        );
     }
 
     #[test]
@@ -3133,4 +3270,3 @@ mod tests {
         }
     }
 }
-

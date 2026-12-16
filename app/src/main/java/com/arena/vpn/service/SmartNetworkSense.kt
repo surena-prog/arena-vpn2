@@ -86,7 +86,7 @@ object SmartNetworkSense {
         nowMs: Long = System.currentTimeMillis(),
         ttlMs: Long = SENSE_CACHE_TTL_MS
     ): Boolean {
-        if (sense == null || sense.sensedAtEpochMs <= 0L) return false
+        if (sense == null || sense.sensedAtEpochMs <= 0L || sense.ipVerdict == SenseIpVerdict.OFFLINE) return false
         val age = nowMs - sense.sensedAtEpochMs
         return age in 0L..ttlMs
     }
@@ -703,15 +703,15 @@ object SmartNetworkSense {
 
     /**
      * Verifies an RFC 9000 QUIC Version Negotiation packet (`Long Header` + `Version == 0x00000000`
-     * + server's DCID echoes our `scid` or `dcid`).
+     * + server's DCID echoes our `scid` and at least one supported version is present).
      */
     fun isValidQuicVersionNegotiationReply(
         buf: ByteArray,
         len: Int,
-        sentDcid: ByteArray,
+        @Suppress("UNUSED_PARAMETER") sentDcid: ByteArray,
         sentScid: ByteArray
     ): Boolean {
-        if (len < 7) return false
+        if (len < 7 || len > buf.size || sentScid.isEmpty() || sentScid.size > 20) return false
         val first = buf[0].toInt() and 0xFF
         if ((first and 0x80) == 0) return false
         val version = ((buf[1].toInt() and 0xFF) shl 24) or
@@ -720,28 +720,25 @@ object SmartNetworkSense {
             (buf[4].toInt() and 0xFF)
         if (version != 0) return false
         val rxDcidLen = buf[5].toInt() and 0xFF
-        if (6 + rxDcidLen > len) return false
-        if (rxDcidLen == sentScid.size) {
-            var matchScid = true
-            for (i in sentScid.indices) {
-                if (buf[6 + i] != sentScid[i]) {
-                    matchScid = false
-                    break
-                }
-            }
-            if (matchScid) return true
+        val scidOffset = 6 + rxDcidLen
+        if (rxDcidLen > 20 || scidOffset >= len) return false
+        val rxScidLen = buf[scidOffset].toInt() and 0xFF
+        val versionsOffset = scidOffset + 1 + rxScidLen
+        if (rxScidLen > 20 || versionsOffset >= len || (len - versionsOffset) % 4 != 0) return false
+        if (rxDcidLen != sentScid.size) return false
+        for (i in sentScid.indices) {
+            if (buf[6 + i] != sentScid[i]) return false
         }
-        if (rxDcidLen == sentDcid.size) {
-            var matchDcid = true
-            for (i in sentDcid.indices) {
-                if (buf[6 + i] != sentDcid[i]) {
-                    matchDcid = false
-                    break
-                }
-            }
-            if (matchDcid) return true
+        var supported = false
+        var at = versionsOffset
+        while (at < len) {
+            val value = ((buf[at].toInt() and 0xFF) shl 24) or
+                ((buf[at + 1].toInt() and 0xFF) shl 16) or
+                ((buf[at + 2].toInt() and 0xFF) shl 8) or (buf[at + 3].toInt() and 0xFF)
+            if (value == 0x00000001 || value == 0x6b3343cf) supported = true
+            at += 4
         }
-        return false
+        return supported
     }
 
     /**
@@ -774,16 +771,7 @@ object SmartNetworkSense {
                 probeExecutor
             )
         }
-        var best = -1L
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong() + 30L)
-        for (f in futures) {
-            val remMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(5L)
-            val rtt = runCatching { f.get(remMs, TimeUnit.MILLISECONDS) }.getOrDefault(-1L)
-            if (rtt >= 0L && (best < 0L || rtt < best)) {
-                best = rtt
-            }
-        }
-        return best
+        return awaitWireRace(futures, timeoutMs)
     }
 
     /**
@@ -805,7 +793,8 @@ object SmartNetworkSense {
             val connectBudgetMs = (timeoutMs * 2 / 3).coerceAtLeast(180)
             socket.connect(InetSocketAddress(host, port), connectBudgetMs)
 
-            val remMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).toInt().coerceIn(80, timeoutMs)
+            val remMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).toInt()
+            if (remMs <= 0) return -1L
             socket.soTimeout = remMs
             val hello = buildSniLessTlsClientHello()
             val tTls0 = System.nanoTime()
@@ -872,16 +861,42 @@ object SmartNetworkSense {
                 probeExecutor
             )
         }
-        var best = -1L
-        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong() + 30L)
-        for (f in futures) {
-            val remMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(5L)
-            val rtt = runCatching { f.get(remMs, TimeUnit.MILLISECONDS) }.getOrDefault(-1L)
-            if (rtt >= 0L && (best < 0L || rtt < best)) {
-                best = rtt
+        return awaitWireRace(futures, timeoutMs)
+    }
+
+    /**
+     * Parallel targets share a single deadline. A slow first target must not steal the budget of
+     * a later healthy one; select the fastest successful RTT that is available at that deadline.
+     */
+    internal fun awaitWireRace(futures: List<CompletableFuture<Long>>, timeoutMs: Int): Long {
+        if (futures.isEmpty() || timeoutMs <= 0) return -1L
+        val started = System.nanoTime()
+        val budgetNs = TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        val remaining = futures.toMutableList()
+        while (remaining.isNotEmpty()) {
+            val remainingNs = budgetNs - (System.nanoTime() - started)
+            if (remainingNs <= 0L) break
+            if (remaining.none { it.isDone }) {
+                val signalled = runCatching {
+                    CompletableFuture.anyOf(*remaining.toTypedArray()).get(remainingNs, TimeUnit.NANOSECONDS)
+                }
+                if (signalled.isFailure && remaining.none { it.isDone }) break
             }
+            var best = -1L
+            val iterator = remaining.iterator()
+            while (iterator.hasNext()) {
+                val future = iterator.next()
+                if (future.isDone) {
+                    iterator.remove()
+                    val rtt = runCatching { future.getNow(-1L) }.getOrDefault(-1L)
+                    if (rtt >= 0L && (best < 0L || rtt < best)) best = rtt
+                }
+            }
+            if (best >= 0L) return best
         }
-        return best
+        return futures.filter { it.isDone }
+            .map { runCatching { it.getNow(-1L) }.getOrDefault(-1L) }
+            .filter { it >= 0L }.minOrNull() ?: -1L
     }
 
     private fun probeSingleQuicUdp(
@@ -902,9 +917,17 @@ object SmartNetworkSense {
             sock.send(DatagramPacket(payload, payload.size, dest))
             val rxBuf = ByteArray(256)
             val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
-            sock.receive(rxPkt)
-            val rtt = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
-            if (isValidQuicVersionNegotiationReply(rxBuf, rxPkt.length, dcid, scid)) rtt else -1L
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+            while (true) {
+                val remainingMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).toInt()
+                if (remainingMs <= 0) return -1L
+                sock.soTimeout = remainingMs
+                sock.receive(rxPkt)
+                if (rxPkt.address == dest.address && rxPkt.port == dest.port &&
+                    isValidQuicVersionNegotiationReply(rxBuf, rxPkt.length, dcid, scid)) {
+                    return ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                }
+            }
         } catch (_: Throwable) {
             -1L
         } finally {

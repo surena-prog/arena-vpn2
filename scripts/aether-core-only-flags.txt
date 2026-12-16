@@ -71,3 +71,76 @@
 #   --native-lib-dir desktop-only override for the native library directory
 #   --nat64          NAT64 egress selection; not part of the Android profile surface
 #   --opener         QUIC initial-packet opener tuning; internal knob, config-file only
+
+# TGIR0 52e295cb: Android intentionally retains its own controller, native TUN and Kotlin Auto-Pilot.
+# API/doctor/config/logging/TUN knobs are CLI-only; Android does not expose their privileged desktop surfaces.
+# DNS routing, QUIC/fragment modes and scan budget are managed by Kotlin or reserved for core-only use.
+--allow-from
+--api-listen
+--api-token
+--api-token-file
+--auto
+--cleanup
+--config-json
+--data-dir
+--dns-fakeip
+--dns-fakeip-cidr
+--dns-listen
+--dns-no-cache
+--dns-no-stale
+--dns-strategy
+--doctor
+--dpi
+--dump-config
+--egress-iface
+--ephemeral
+--fragment-mode
+--fragment-sni
+--fragment-tcp
+--h2-pool
+--healthcheck
+--ingress-nat64
+--json
+--log-file
+--log-format
+--log-max-files
+--log-max-mb
+--log-redact
+--masque-mtu
+--masque-ports
+--masque-sni-file
+--no-fragment-sni
+--offline-guard
+--oob-h2
+--oob-h2-peer
+--oob-proxy
+--oob-region
+--profile-file
+--proxy-auth
+--proxy-auth-file
+--quic-cc
+--quic-keepalive
+--quic-migrate-secs
+--quic-ooo-init
+--quic-primer
+--route-proxy
+--route-ruleset
+--scan-max-bytes
+--tls-chrome-pq
+--tls-profile
+--tun
+--tun-block-ipv6
+--tun-bypass-private
+--tun-fd
+--tun-ipv4
+--tun-ipv6
+--tun-mtu
+--tun-name
+--tun-no-route
+--udp-idle-secs
+--validate-config
+--wg-mtu
+--wg-ports
+--wintun-dll
+--quic-fake-initial
+--quic-reorder

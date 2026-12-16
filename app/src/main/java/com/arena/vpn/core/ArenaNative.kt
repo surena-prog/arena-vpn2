@@ -7,7 +7,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipFile
 
 /**
- * JNI bridge into rust/arena-jni (libarena_jni.so), which embeds patterniha/Aether v2.5.0.
+ * JNI bridge into rust/arena-jni (libarena_jni.so), which embeds TGIR0/Aether (main, 52e295cb8e7999808fd971a109df711d9fa210b8).
  * Loaded exclusively inside the :vpn process to keep the UI process feather-light.
  *
  * Includes a self-healing 3-stage native loader (ReLinker pattern):
@@ -256,6 +256,7 @@ object ArenaNative {
     }
 
     external fun nativeInit(filesDir: String, cacheDir: String, nativeLibDir: String): String
+    external fun nativeSetProtectCallback(service: android.net.VpnService?): Boolean
     external fun nativeSetLogLevel(level: String)
     external fun nativeStartCore(argsJson: String): String
     external fun nativePollJob(jobId: Long): String

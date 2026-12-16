@@ -1,6 +1,6 @@
 # Arena VPN — Engineering & Maintainer Documentation
 
-This `docs/` directory is the canonical technical reference and step-by-step operational guide for **Arena** (`com.arena.vpn`), an Android 10+ (`minSdk = 29`, `targetSdk = 35`) anti-censorship VPN and proxy client powered by **[`patterniha/Aether`](https://github.com/patterniha/Aether/tree/88393a60b4976f334446ce59f125fa7426fa4ec7)** (`v2.5.0`, commit `88393a60b4976f334446ce59f125fa7426fa4ec7`).
+This `docs/` directory is the canonical technical reference and step-by-step operational guide for **Arena** (`com.arena.vpn`), an Android 10+ (`minSdk = 29`, `targetSdk = 35`) anti-censorship VPN and proxy client powered by **[`TGIR0/Aether`](https://github.com/TGIR0/Aether/tree/52e295cb8e7999808fd971a109df711d9fa210b8)** (`v2.5.0`, commit `52e295cb8e7999808fd971a109df711d9fa210b8`).
 
 It helps contributors understand the main subsystems, locate relevant files, and make changes with the project checks in mind.
 
@@ -161,7 +161,7 @@ Arena-vpn/
 │       │   └── res/                                      # Vazirmatn fonts, vector drawables, widget XML, EN/FA strings (values-fa)
 │       └── test/java/com/arena/vpn/                      # 49 tests: CommandBuilder, AutoPilot, Shroudly, VlessWs, 0-RTT/Obfs & Resilience/Leak
 ├── core/
-│   ├── aether/                    # Vendored patterniha/Aether v2.5.0 crate (88393a60b4976f334446ce59f125fa7426fa4ec7)
+│   ├── aether/                    # Vendored TGIR0/Aether v2.5.0 crate (52e295cb8e7999808fd971a109df711d9fa210b8)
 │   ├── geph5-relay/               # Isolated pure-rustls Geph5 native PIE binary crate (libgeph5.so, GP-02)
 │   ├── shroudly/                  # Portable C11 shroudly-core + JNI bridge (zapret2 SH-03 + ByeByeDPI SH-04)
 │   ├── pt-build.sh                # Builds static CGO_ENABLED=0 lyrebird binary
@@ -174,7 +174,7 @@ Arena-vpn/
 ├── roadmap/                       # Phased anti-censorship roadmap (Persian with technical references) — S1-S37 God Object complete
 ├── rust/arena-jni/                # Rust cdylib crate wrapping core/aether for Android JNI (43 externs ↔ 39 native symbols)
 └── scripts/
-    ├── setup-deps.sh              # Clones pinned core/quiche and native/hev-socks5-tunnel (v2.19.3 --recursive)
+    ├── setup-deps.sh              # Validates registry quiche/BoringSSL and clones native/hev-socks5-tunnel (v2.19.3 --recursive)
     ├── fetch-native.sh            # Downloads prebuilt native .so bundle from arena-native-cache in ~3s
     ├── build-shroudly.sh          # Compiles fresh 16 KB page-aligned C11 libshroudlycore_jni.so in ~2s
     ├── build-geph5.sh             # Cross-compiles 16 KB page-aligned libgeph5.so across 3 ABIs (pure rustls)

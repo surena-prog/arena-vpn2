@@ -95,7 +95,7 @@ jobs:
         with:
           tool: cargo-ndk
 
-      - name: Fetch pinned quiche & hev-socks5-tunnel sources
+      - name: Validate registry quiche/BoringSSL pins & fetch hev-socks5-tunnel
         run: bash ./scripts/setup-deps.sh
 
       - name: Cache Rust cargo artifacts (${{ matrix.abi }})
@@ -104,7 +104,7 @@ jobs:
           workspaces: |
             rust/arena-jni -> target
             core/geph5-relay -> target
-          key: native-${{ matrix.abi }}-api29-boring530-geph050
+          key: native-${{ matrix.abi }}-api29-boring561-geph050
 
       - name: Build & verify native libraries (${{ matrix.abi }})
         env:
@@ -163,7 +163,7 @@ jobs:
           SHORT_SHA="${GITHUB_SHA:0:7}"
           SCOPE="${{ needs.plan.outputs.scope }}"
           NOW_UTC="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          STAMP="boring5.3.0-${SHORT_SHA}"
+          STAMP="boring5.6.1-${SHORT_SHA}"
           # Single source of truth for the source hashes (scripts/native-src-hash.py).
           # The old inline recipe here had ALREADY drifted from android-apk.yml — it
           # omitted Cargo.lock, so a dependency bump looked "fresh" to this workflow and
@@ -195,7 +195,7 @@ jobs:
             --geph5-hash "$GEPH5_SRC_HASH" \
             --shroudly-hash "$SHROUDLY_SRC_HASH"
 
-          NOTES="$(printf 'Prebuilt native core (`libarena_jni.so`, `libshroudlycore_jni.so`, `libhev-socks5-tunnel.so`, `liblyrebird.so`, `libpsiphon.so`, `libgeph5.so`).\n- **Commit**: `%s`\n- **Scope**: `%s`\n- **BoringSSL crate**: `boring = 5.3.0`\n- **Geph5 Relay**: `v0.5.0` (`rustls` + `ring`, 16 KB aligned)\n- **Updated**: `%s`' "$SHORT_SHA" "$SCOPE" "$NOW_UTC")"
+          NOTES="$(printf 'Prebuilt native core (`libarena_jni.so`, `libshroudlycore_jni.so`, `libhev-socks5-tunnel.so`, `liblyrebird.so`, `libpsiphon.so`, `libgeph5.so`).\n- **Commit**: `%s`\n- **Scope**: `%s`\n- **BoringSSL crate**: `boring = 5.6.1`\n- **Geph5 Relay**: `v0.5.0` (`rustls` + `ring`, 16 KB aligned)\n- **Updated**: `%s`' "$SHORT_SHA" "$SCOPE" "$NOW_UTC")"
           gh release edit arena-native-cache --title "Arena Prebuilt Native Core (${STAMP})" --notes "$NOTES" --prerelease
           gh release upload arena-native-cache native-manifest.json --clobber
 

@@ -38,8 +38,8 @@ Each layer can be reasoned about and tested in isolation — see [Architecture](
 
 ## 3. The Four Engines in 30 Seconds
 
-### Aether — `patterniha/Aether v2.5.0`
-Vendored Rust crate (`core/aether`, BoringSSL `=5.3.0`, static `libc++`) exposed via `rust/arena-jni` (`libarena_jni.so`). 8 transports — `MASQUE H3 (QUIC v2)`, `MASQUE H2`, `WireGuard WARP`, `Gool`, `Gool Classic`, `MASQUE-in-MASQUE`, `Tor (Arti+Lyrebird)`, `Psiphon` — plus Cloudflare Zero Trust and `aether://` URI import/export. See [Protocols & Chaining](03-protocols-chaining-and-cli-mapping.md).
+### Aether — `TGIR0/Aether v2.5.0`
+Vendored Rust crate (`core/aether`, BoringSSL `=5.6.1`, static `libc++`) exposed via `rust/arena-jni` (`libarena_jni.so`). 8 transports — `MASQUE H3 (QUIC v2)`, `MASQUE H2`, `WireGuard WARP`, `Gool`, `Gool Classic`, `MASQUE-in-MASQUE`, `Tor (Arti+Lyrebird)`, `Psiphon` — plus Cloudflare Zero Trust and `aether://` URI import/export. See [Protocols & Chaining](03-protocols-chaining-and-cli-mapping.md).
 
 ### Shroudly — `SH-01..04.1`
 Portable C11 core (`core/shroudly`, `libshroudlycore_jni.so`) with *no* root, no `TCP_WINDOW_CLAMP`, no `SO_ATTACH_FILTER`. Ships `zapret2` record reframing (`Multi-TLSRec`, `midsld/sniext`), `ByeByeDPI` userspace fake (`Fake-TTL`, `udplen`, `OOB`), HTTP `rmspace`, `TLSMinor`, `10.10.34.*` block-page detection, 14-route **Multi-Race DoH**, staged **AdBlock**, and **BlockCheck** (5 packs: General/YouTube/Discord/Cloudflare/Social). Can front `WARP / Psiphon / Tor / any profile` via `ShroudlyChainPlanner`. See [Shroudly](07-shroudly-dual-engine.md).

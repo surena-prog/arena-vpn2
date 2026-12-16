@@ -72,7 +72,7 @@ How `tunTargetSocksPort` and `udpOverTcp` resolve across chaining modes:
 | `echMode` / `echDomain` / `echDoh` | `--ech`, `--no-ech`, `--ech-domain <host>`, `--ech-doh <url>` | Encrypted ClientHello via DoH `HTTPS` RR lookup. |
 | `tlsFingerprint` | `--fingerprint chrome\|firefox\|safari\|ios\|android\|okhttp\|edge` | Browser uTLS/BoringSSL ClientHello mimicry. |
 | `alpnOverride` | `--alpn <protos>` | Overrides TLS ALPN list. |
-| Advanced TLS fields (`advancedTlsEnabled`) | `--tls13-ciphers`, `--tls-ciphers`, `--tls-groups`, `--tls-key-shares`, `--tls-sigalgs`, `--tls-cert-compression`, `--tls-alps`, `--tls-trust-anchors`, `--tls-server-padding`, `--disable-grease`, `--enable-grease-sigalgs`, `--enable-ech-grease`, `--disable-ocsp-stapling`, `--disable-sct`, `--disable-session-ticket`, `--disable-extension-permutation` | Full BoringSSL handshake customization. |
+| Advanced TLS fields (`advancedTlsEnabled`) | `--tls13-ciphers`, `--tls-ciphers`, `--tls-groups`, `--tls-key-shares`, `--tls-sigalgs`, `--tls-cert-compression`, `--tls-alps`, `--tls-trust-anchors`, `--tls-server-padding`, `--disable-grease`, `--enable-grease-sigalgs`, `--enable-ech-grease`, `--disable-ocsp-stapling`, `--disable-sct`, `--disable-session-ticket`, `--disable-extension-permutation` | Full BoringSSL handshake customization. BoringSSL 5.6.1 couples signature GREASE to general GREASE; `--enable-grease-sigalgs` remains accepted but cannot override `--disable-grease`. |
 | `tlsVerify` | `--tls-verify` | Enforces strict server certificate verification. |
 
 ### Tab 3: Tor (`liblyrebird.so`) & Psiphon (`libpsiphon.so`)
