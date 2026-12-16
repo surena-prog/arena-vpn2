@@ -975,41 +975,43 @@ wg_peer_public_key = \"AAAA\"
         );
     }
 
-    #[test]
-    fn ephemeral_mode_writes_zero_files_to_disk() {
-        let _ctx = crate::settings::fresh();
-        crate::settings::set("AETHER_EPHEMERAL", "1");
-        let dir = scratch("ephemeral-zero-disk");
-        let _ = std::fs::remove_dir_all(&dir);
-        let cfg_path = dir.join("aether.toml");
-        let lastconn_path = dir.join("aether-lastconn.toml");
-        let strategy_path = dir.join("aether-strategy.toml");
+    #[tokio::test]
+    async fn ephemeral_mode_writes_zero_files_to_disk() {
+        let ctx = crate::settings::RuntimeContext::from_pairs([("AETHER_EPHEMERAL", "1")]);
+        ctx.scope(async {
+            let dir = scratch("ephemeral-zero-disk");
+            let _ = std::fs::remove_dir_all(&dir);
+            let cfg_path = dir.join("aether.toml");
+            let lastconn_path = dir.join("aether-lastconn.toml");
+            let strategy_path = dir.join("aether-strategy.toml");
 
-        let id = crate::account::handshake_identity();
-        save(cfg_path.to_str().unwrap(), &id).expect("ephemeral save");
-        assert!(load(cfg_path.to_str().unwrap()).unwrap().is_none());
-        crate::lastconn::save(
-            lastconn_path.to_str().unwrap(),
-            "162.159.199.2:4443",
-            "off",
-            crate::lastconn::CARRIER_MASQUE_H3,
-        );
-        assert!(crate::lastconn::load(lastconn_path.to_str().unwrap()).is_none());
-        let prof = crate::auto_transport::TransportProfile {
-            ip_family: "v4".into(),
-            transport: "h3".into(),
-            peer: "162.159.199.2:4443".into(),
-            sni: "www.cloudflare.com".into(),
-            frag_mode: "off".into(),
-            noize_profile: "off".into(),
-            rtt_ms: 80,
-        };
-        crate::auto_transport::save_profile(strategy_path.to_str().unwrap(), &prof);
-        assert!(crate::auto_transport::load_profile(strategy_path.to_str().unwrap()).is_none());
-        assert!(
-            !dir.exists(),
-            "ephemeral mode must create zero directories or files on disk"
-        );
+            let id = crate::account::handshake_identity();
+            save(cfg_path.to_str().unwrap(), &id).expect("ephemeral save");
+            assert!(load(cfg_path.to_str().unwrap()).unwrap().is_none());
+            crate::lastconn::save(
+                lastconn_path.to_str().unwrap(),
+                "162.159.199.2:4443",
+                "off",
+                crate::lastconn::CARRIER_MASQUE_H3,
+            );
+            assert!(crate::lastconn::load(lastconn_path.to_str().unwrap()).is_none());
+            let prof = crate::auto_transport::TransportProfile {
+                ip_family: "v4".into(),
+                transport: "h3".into(),
+                peer: "162.159.199.2:4443".into(),
+                sni: "www.cloudflare.com".into(),
+                frag_mode: "off".into(),
+                noize_profile: "off".into(),
+                rtt_ms: 80,
+            };
+            crate::auto_transport::save_profile(strategy_path.to_str().unwrap(), &prof);
+            assert!(crate::auto_transport::load_profile(strategy_path.to_str().unwrap()).is_none());
+            assert!(
+                !dir.exists(),
+                "ephemeral mode must create zero directories or files on disk"
+            );
+        })
+        .await;
     }
 
     #[test]
