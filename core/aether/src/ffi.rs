@@ -1660,6 +1660,7 @@ mod tests {
                         json!({"ok": true}),
                         base + std::time::Duration::from_millis(id),
                     ))),
+                    finished: Arc::new(AtomicBool::new(true)),
                 },
             );
         }
@@ -1669,6 +1670,7 @@ mod tests {
                 Job {
                     cancel: crate::api::Cancel::new(),
                     state: Arc::new(Mutex::new(JobState::Running)),
+                    finished: Arc::new(AtomicBool::new(false)),
                 },
             );
         }

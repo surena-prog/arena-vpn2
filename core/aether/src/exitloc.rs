@@ -661,7 +661,12 @@ mod tests {
         .is_none());
         assert_eq!(fails, 2);
 
-        assert!(watch_step(&policy, Ok("DE".into()), &mut fails).is_none());
+        assert!(watch_step(
+            &policy,
+            Ok(parse_exit("loc=DE\n", Duration::ZERO)),
+            &mut fails
+        )
+        .is_none());
         assert_eq!(fails, 0);
 
         for expected in 1..MAX_CONSECUTIVE_WATCH_FAILS {
@@ -684,7 +689,11 @@ mod tests {
             Some(AetherError::ExitLocation(ExitLocationError::Unreadable))
         ));
 
-        let changed = watch_step(&policy, Ok("IR".into()), &mut fails);
+        let changed = watch_step(
+            &policy,
+            Ok(parse_exit("loc=IR\n", Duration::ZERO)),
+            &mut fails,
+        );
         assert!(matches!(
             changed,
             Some(AetherError::ExitLocation(ExitLocationError::Changed(loc))) if loc == "IR"

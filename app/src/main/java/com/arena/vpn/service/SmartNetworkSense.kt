@@ -920,7 +920,7 @@ object SmartNetworkSense {
             val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
             while (true) {
                 val remainingMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).toInt()
-                if (remainingMs <= 0) return -1L
+                if (remainingMs <= 0) break
                 sock.soTimeout = remainingMs
                 sock.receive(rxPkt)
                 if (rxPkt.address == dest.address && rxPkt.port == dest.port &&
@@ -928,6 +928,7 @@ object SmartNetworkSense {
                     return ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
                 }
             }
+            -1L
         } catch (_: Throwable) {
             -1L
         } finally {

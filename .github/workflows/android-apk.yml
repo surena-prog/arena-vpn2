@@ -610,12 +610,12 @@ jobs:
           # expired — and apksigner's cryptographic verify does NOT check expiry —
           # so this gate checks it explicitly, fail-closed.
           KT="$(LC_ALL=C keytool -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" 2>/dev/null || true)"
-          EXPECTED="$(printf '%s\n' "$KT" | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+          EXPECTED="$(grep -i 'SHA256:' <<< "$KT" | sed -n '1p' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
           if [ -z "$EXPECTED" ]; then
             echo "::error title=KeystoreFingerprintFailed::could not read the signer SHA-256 from the release keystore"
             exit 1
           fi
-          UNTIL="$(printf '%s\n' "$KT" | grep -im1 'until:' | sed -E 's/.*until:[[:space:]]*//' || true)"
+          UNTIL="$(grep -i 'until:' <<< "$KT" | sed -n '1p' | sed -E 's/.*until:[[:space:]]*//' || true)"
           UNTIL_EPOCH=""
           if [ -n "$UNTIL" ]; then
             UNTIL_EPOCH="$(date -d "$UNTIL" +%s 2>/dev/null || true)"
@@ -648,7 +648,7 @@ jobs:
             OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk" 2>&1)"
             echo "$OUT"
             # Fingerprint from the APK's own v1 JAR signature via keytool — label-independent.
-            DIGEST="$( (keytool -printcert -jarfile "$apk" 2>/dev/null || true) | grep -im1 'SHA256:' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
+            DIGEST="$( (keytool -printcert -jarfile "$apk" 2>/dev/null || true) | grep -i 'SHA256:' | sed -n '1p' | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
             if [ -z "$DIGEST" ]; then
               # Fallback: any exact 32-byte colon-hex in apksigner's own output.
               DIGEST="$(printf '%s\n' "$OUT" | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'a-f' 'A-F' || true)"
@@ -662,11 +662,11 @@ jobs:
             AAPT="$(find "$SDK_ROOT/build-tools" -name aapt -type f 2>/dev/null | sort -V | tail -1 || true)"
             if [ -n "$AAPT" ] && [ -x "$AAPT" ]; then
               MANIFEST="$("$AAPT" dump xmltree "$apk" AndroidManifest.xml 2>/dev/null || true)"
-              if printf '%s' "$MANIFEST" | grep -q 'debuggable="true"'; then
+              if grep -q 'debuggable="true"' <<< "$MANIFEST"; then
                 echo "::error title=ReleaseApkDebuggable::$(basename "$apk") has android:debuggable=true — Play Protect flags debuggable sideloads"
                 exit 1
               fi
-              if printf '%s' "$MANIFEST" | grep -qi 'testOnly="true"'; then
+              if grep -qi 'testOnly="true"' <<< "$MANIFEST"; then
                 echo "::error title=ReleaseApkTestOnly::$(basename "$apk") is marked testOnly=true"
                 exit 1
               fi
