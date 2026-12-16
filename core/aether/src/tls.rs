@@ -94,8 +94,10 @@ type CertCompressFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *const u8, 
 type CertDecompressFn =
     unsafe extern "C" fn(*mut c_void, *mut *mut c_void, usize, *const u8, usize) -> c_int;
 
-/// The groups of the fingerprint, in order, unless --tls-groups names others.
-const CHROME_GROUPS: &str = "X25519MLKEM768:X25519:P-256:P-384";
+/// The classical Chrome groups used by the legacy/default fingerprint and explicit chrome-legacy.
+const CHROME_GROUPS: &str = "P-256:X25519:P-384";
+/// Chrome's post-quantum profile, also used by the configured default and QUIC OOO mode.
+const CHROME_PQ_GROUPS: &str = "X25519MLKEM768:X25519:P-256:P-384";
 
 /// The TLS 1.2 cipher suites of the fingerprint unless --tls-ciphers names others: Chrome's
 /// own rule, which BoringSSL orders as it does for Chrome, AES-GCM before ChaCha20 on
@@ -599,7 +601,7 @@ impl Fingerprint {
         Fingerprint {
             ciphers: Some(CHROME_TLS12_CIPHERS.to_string()),
             tls13_ciphers: Some(CHROME_TLS13_CIPHERS.to_string()),
-            groups: "X25519MLKEM768:X25519:P-256:P-384".to_string(),
+            groups: CHROME_PQ_GROUPS.to_string(),
             grease_sigalgs: true,
             sigalgs: Some(CHROME_PQ_SIGALGS.to_string()),
             cert_compression: Some("brotli".to_string()),
@@ -740,7 +742,7 @@ impl Fingerprint {
         let router_safe = on("AETHER_ROUTER_SAFE");
         let key_shares = match listed("AETHER_TLS_KEY_SHARES") {
             Some(ks) => Some(ks),
-            None if custom_groups.is_some() => None,
+            None if custom_groups.is_some() || router_safe => None,
             None => base.key_shares,
         };
         Fingerprint {
@@ -748,7 +750,13 @@ impl Fingerprint {
             tls13_ciphers: listed("AETHER_TLS13_CIPHERS").or(base.tls13_ciphers),
             groups: custom_groups.unwrap_or_else(|| {
                 if router_safe && base.groups == CHROME_GROUPS {
-                    "P-256:X25519:P-384".to_string()
+                    "X25519:P-256:P-384".to_string()
+                } else if router_safe {
+                    base.groups
+                        .split(':')
+                        .filter(|group| *group != "X25519MLKEM768")
+                        .collect::<Vec<_>>()
+                        .join(":")
                 } else {
                     base.groups
                 }
@@ -2774,6 +2782,15 @@ mod tests {
     async fn the_fingerprint_is_chromes_with_what_the_options_change() {
         let _options = hold_options().await;
         assert_eq!(Fingerprint::configured(), Fingerprint::chrome_pq());
+        crate::settings::set("AETHER_ROUTER_SAFE", "1");
+        let router_safe = Fingerprint::configured();
+        assert_eq!(router_safe.groups, "X25519:P-256:P-384");
+        assert!(router_safe.key_shares.is_none());
+        crate::settings::set("AETHER_TLS_PROFILE", "firefox");
+        let firefox_safe = Fingerprint::configured();
+        assert_eq!(firefox_safe.groups, "X25519:P-256:P-384:P-521");
+        assert!(firefox_safe.key_shares.is_none());
+        crate::settings::remove("AETHER_ROUTER_SAFE");
         crate::settings::set("AETHER_TLS_PROFILE", "chrome-legacy");
         assert_eq!(Fingerprint::configured(), Fingerprint::default());
         assert_eq!(

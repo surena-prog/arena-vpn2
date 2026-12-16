@@ -60,12 +60,14 @@ jobs:
           set +e
           : > /tmp/aether-test.log
           rc=0
+          failed_filters=""
           for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::ooo_initial_tests quic::tests quic::masque_sni_tests provision::tests config::tests tls::tests::the_fingerprint_is_chromes tls::tests::the_client_hello_carries_the_fingerprint tls::tests::ln21_seed_ech_config_list; do
             echo "===== cargo test --lib $filter =====" >> /tmp/aether-test.log
             cargo test --lib -- --nocapture "$filter" >> /tmp/aether-test.log 2>&1
             filter_rc=$?
             if [ "$filter_rc" -ne 0 ]; then
               rc="$filter_rc"
+              failed_filters="${failed_filters} ${filter}"
             fi
           done
           set -e
@@ -87,7 +89,7 @@ jobs:
               diagnostics="$(tail -n 25 /tmp/aether-test.log)"
             fi
             encoded="$(printf '%s\n' "$diagnostics" | python3 -c 'import sys; s=sys.stdin.read()[-3200:]; print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
-            echo "::error title=AetherRustTestError::${encoded}"
+            echo "::error title=AetherRustTestError::Failed filters:${failed_filters}%0A${encoded}"
             exit "$rc"
           fi
 
