@@ -2,6 +2,9 @@ name: "4 • Rust Core Tests (core/aether)"
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: never
+
 # `core/aether` is compiled into `libarena_jni.so` on every native build, so its unit tests used to
 # be compiled but never executed (only `core/geph5-relay` had a `cargo test` step). This job closes
 # that gap and stays off the fast Android path: it only runs when Rust sources change.
@@ -60,9 +63,9 @@ jobs:
           for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::ooo_initial_tests quic::tests quic::masque_sni_tests provision::tests config::tests tls::tests::the_fingerprint_is_chromes tls::tests::the_client_hello_carries_the_fingerprint tls::tests::ln21_seed_ech_config_list; do
             echo "===== cargo test --lib $filter =====" >> /tmp/aether-test.log
             cargo test --lib -- --nocapture "$filter" >> /tmp/aether-test.log 2>&1
-            rc=$?
-            if [ "$rc" -ne 0 ]; then
-              break
+            filter_rc=$?
+            if [ "$filter_rc" -ne 0 ]; then
+              rc="$filter_rc"
             fi
           done
           set -e
@@ -78,7 +81,12 @@ jobs:
           fi
 
           if [ "$rc" -ne 0 ]; then
-            encoded="$(tail -n 90 /tmp/aether-test.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            if grep -qE 'FAILED|panicked|error\[|error:|assertion|^failures:|^----|^thread ' /tmp/aether-test.log; then
+              diagnostics="$(grep -E -A 4 -B 1 'FAILED|panicked|error\[|error:|assertion|^failures:|^----|^thread |^=====|^test result:' /tmp/aether-test.log | tail -n 35)"
+            else
+              diagnostics="$(tail -n 25 /tmp/aether-test.log)"
+            fi
+            encoded="$(printf '%s\n' "$diagnostics" | python3 -c 'import sys; s=sys.stdin.read()[-3200:]; print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
             echo "::error title=AetherRustTestError::${encoded}"
             exit "$rc"
           fi
@@ -135,5 +143,14 @@ jobs:
           if [ "$rc" -eq 0 ] && [ "${passed:-0}" -lt 9 ]; then
             echo "::error title=ArenaJniRustTestsDidNotRun::Only ${passed} test(s) ran; expected at least 9 (the JNI bridge unit tests)."
             exit 1
+          fi
+          if [ "$rc" -ne 0 ]; then
+            if grep -qE 'FAILED|panicked|error\[|error:|assertion|^failures:|^----|^thread ' /tmp/arena-jni-test.log; then
+              diagnostics="$(grep -E -A 4 -B 1 'FAILED|panicked|error\[|error:|assertion|^failures:|^----|^thread |^test result:' /tmp/arena-jni-test.log | tail -n 35)"
+            else
+              diagnostics="$(tail -n 25 /tmp/arena-jni-test.log)"
+            fi
+            encoded="$(printf '%s\n' "$diagnostics" | python3 -c 'import sys; s=sys.stdin.read()[-3200:]; print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')"
+            echo "::error title=ArenaJniRustTestError::${encoded}"
           fi
           exit "$rc"

@@ -160,14 +160,17 @@ extern "C" fn android_protect_fd(fd: std::ffi::c_int) -> std::ffi::c_int {
         Ok(env) => env,
         Err(_) => return -1,
     };
-    match env.call_method(service.as_obj(), "protect", "(I)Z", &[JValue::Int(fd)]) {
-        Ok(value) if value.z().unwrap_or(false) => 0,
-        _ => {
-            if env.exception_check().unwrap_or(false) {
-                let _ = env.exception_clear();
-            }
-            -1
+    let protected = match env.call_method(service.as_obj(), "protect", "(I)Z", &[JValue::Int(fd)]) {
+        Ok(value) => value.z().unwrap_or(false),
+        Err(_) => false,
+    };
+    if protected {
+        0
+    } else {
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
         }
+        -1
     }
 }
 
@@ -1247,7 +1250,7 @@ fn build_quic_vn_probe(dcid: [u8; 8], scid: [u8; 8]) -> [u8; 1200] {
     pkt
 }
 
-fn quic_vn_versions(buf: &[u8], expected_scid: &[u8; 8]) -> Option<&[u8]> {
+fn quic_vn_versions<'a>(buf: &'a [u8], expected_scid: &[u8; 8]) -> Option<&'a [u8]> {
     if buf.len() < 7 || buf[0] & 0x80 == 0 || &buf[1..5] != &[0, 0, 0, 0] {
         return None;
     }
