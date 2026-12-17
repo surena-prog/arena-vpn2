@@ -597,6 +597,10 @@ class ArenaVpnService : VpnService() {
                 val explicitProfileId = intent?.getStringExtra(ArenaIpc.EXTRA_PROFILE_ID)
                 val explicitEngineMode = intent?.getStringExtra(ArenaIpc.EXTRA_ENGINE_MODE)
                     ?.let { raw -> runCatching { CoreEngineMode.valueOf(raw) }.getOrNull() }
+                if (canJoinConnectSession(explicitProfileId, explicitEngineMode, keepExistingTun = false)) {
+                    Log.i("ArenaVpnService", "onStartCommand coalesced CONNECT before foreground/telemetry startId=$startId")
+                    return START_STICKY
+                }
                 val summary = when (explicitEngineMode) {
                     CoreEngineMode.SHROUDLY_DIRECT -> "Shroudly Direct"
                     CoreEngineMode.VLESS_ENGINE -> "VLESS + WS"
@@ -1142,6 +1146,19 @@ class ArenaVpnService : VpnService() {
 
 
 
+    private fun canJoinConnectSession(
+        explicitProfileId: String?,
+        explicitEngineMode: CoreEngineMode?,
+        keepExistingTun: Boolean,
+        isWatchdogSoftRebind: Boolean = false
+    ): Boolean = ConnectCoalescingPolicy.canJoin(
+        active = connectOrchestratorJob?.isActive == true,
+        phase = currentTelemetry.phase,
+        inFlightTarget = inFlightConnectTarget,
+        requestedTarget = ConnectCoalescingPolicy.target(explicitProfileId, explicitEngineMode, keepExistingTun),
+        isWatchdogSoftRebind = isWatchdogSoftRebind
+    )
+
     internal fun launchFreshConnectSession(
         explicitProfileId: String?,
         explicitEngineMode: CoreEngineMode? = null,
@@ -1158,16 +1175,8 @@ class ArenaVpnService : VpnService() {
         // widget + tile + boot + watchdog firing together ("connect loops
         // forever, internet looks dead"). While an orchestration is active
         // and still building, an identical target JOINS it instead.
-        val target = Triple(explicitProfileId, explicitEngineMode, keepExistingTun)
-        val buildingPhase = currentTelemetry.phase.let {
-            it != TunnelPhase.CONNECTED && it != TunnelPhase.DISCONNECTED &&
-                it != TunnelPhase.DISCONNECTING && it != TunnelPhase.ERROR
-        }
-        if (!isWatchdogSoftRebind &&
-            connectOrchestratorJob?.isActive == true &&
-            buildingPhase &&
-            target == inFlightConnectTarget
-        ) {
+        val target = ConnectCoalescingPolicy.target(explicitProfileId, explicitEngineMode, keepExistingTun)
+        if (canJoinConnectSession(explicitProfileId, explicitEngineMode, keepExistingTun, isWatchdogSoftRebind)) {
             Log.i(
                 "ArenaVpnService",
                 "launchFreshConnectSession coalesced " +

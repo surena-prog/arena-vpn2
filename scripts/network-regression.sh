@@ -271,7 +271,12 @@ tcp_ok() {
   return 1
 }
 net_ok()  { dns_ok || tcp_ok || validated_ok; }
-tun_up()  { adb -s "$serial" shell ls /sys/class/net 2>/dev/null | grep -qE 'tun[0-9]+'; }
+vpn_process_alive() {
+  local pid
+  pid="$(adb -s "$serial" shell pidof "$pkg:vpn" 2>/dev/null | tr -d '\r' || true)"
+  [[ -n "$pid" ]]
+}
+tun_up()  { grep -qE 'tun[0-9]+' <<< "$(adb -s "$serial" shell ls /sys/class/net 2>/dev/null || true)"; }
 tun_down() { ! tun_up; }
 ping_hint() { adb -s "$serial" shell timeout 6 ping -c 1 -W 3 8.8.8.8 2>&1 | head -n 2 | tr '\n' ' ' || true; }
 
@@ -283,6 +288,24 @@ wait_for() { # wait_for <seconds> <fn>
   done
   return 1
 }
+
+# The physical link must work before the app owns a TUN. Otherwise an external
+# DNS/egress failure can masquerade as a VPN regression (and drive the default
+# Auto-Pilot into its 180s Psiphon emergency path).
+if dns_ok; then
+  record "baseline-dns" "PASS"
+else
+  record "baseline-dns" "FAIL (DNS unavailable before VPN; refusing to attribute it to the app)"
+  exit 1
+fi
+if validated_ok; then
+  record "baseline-connectivity" "PASS (Android reports VALIDATED)"
+elif tcp_ok; then
+  record "baseline-connectivity" "PASS (TCP reachable)"
+else
+  record "baseline-connectivity" "FAIL (no validated link or TCP egress before VPN)"
+  exit 1
+fi
 
 # The UI-tap helper lives in its own file (quoted heredoc = no nested
 # quoting hazards). Written once per run into the diagnostics dir.
@@ -362,7 +385,7 @@ tap_consent_dialog() {
       # the bottom-right of the [28,513][1052,1344] card.
       local focus_line
       focus_line="$(adb -s "$serial" shell timeout 8 dumpsys window 2>/dev/null \
-        | grep -m1 mCurrentFocus | tr -d '\r' || true)"
+        | awk '/mCurrentFocus/ && !found {print; found=1}' | tr -d '\r' || true)"
       if [[ "$focus_line" == *"Application Not Responding"* ]]; then
         # ANR window blocks uiautomator entirely — Wait sits at the card's
         # bottom-right on the pixel_2 layout; Close app is bottom-left.
@@ -379,10 +402,11 @@ tap_consent_dialog() {
       # tap on the next iteration. Only a live tun ends the loop.
     fi
     if tun_up; then return 0; fi
-    # The permissioncontroller host is ANR-killed under CI load; every8th
-    # pass re-fires the trampoline so consent relaunches (singleTask +
-    # onNewIntent make this idempotent).
-    if (( _tap_i % 8 == 7 )); then
+    # The permissioncontroller host is ANR-killed under CI load; re-fire
+    # only when no VPN process exists. Repeated starts while a service is
+    # already running add foreground/telemetry binder work to a congested
+    # system_server without helping an in-flight Aether/Psiphon attempt.
+    if (( _tap_i % 8 == 7 )) && ! vpn_process_alive; then
       # plain am: adbd is root by now (uid0 is export-exempt)
       adb -s "$serial" shell am start --user 0 -n "$trampoline" \
         -a com.arena.vpn.action.SURFACE_CONNECT >/dev/null 2>&1 || true
@@ -461,9 +485,11 @@ connect_headless() {
   local attempt
   for attempt in 1 2 3; do
     echo "--- strategy1.$attempt: root trampoline + consent taps ---" >> "$out"
-    adb -s "$serial" shell am start --user 0 -n "$trampoline" \
-      -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
-    sleep 3
+    if [[ "$attempt" == "1" ]] || ! vpn_process_alive; then
+      adb -s "$serial" shell am start --user 0 -n "$trampoline" \
+        -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
+      sleep 3
+    fi
     tap_consent_dialog || true
     if tun_up; then return 0; fi
     sleep 2
@@ -472,9 +498,11 @@ connect_headless() {
 
   # Last resort: another root launch with a longer tap window.
   echo "--- strategy2: root trampoline, extended taps ---" >> "$out"
-  adb -s "$serial" shell am start --user 0 -n "$trampoline" \
-    -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
-  sleep 3
+  if ! vpn_process_alive; then
+    adb -s "$serial" shell am start --user 0 -n "$trampoline" \
+      -a com.arena.vpn.action.SURFACE_CONNECT >> "$out" 2>&1 || true
+    sleep 3
+  fi
   if ! tun_up; then
     tap_consent_dialog || true
   fi
@@ -697,9 +725,9 @@ if [ -n "$after_pid" ]; then
 else
   record "modem-data-app-alive" "FAIL (app process died during data flap)"
 fi
-if grep -E 'FATAL EXCEPTION|Process.*crash|has died' \
+if grep -q . <<< "$(grep -E 'FATAL EXCEPTION|Process.*crash|has died' \
   "$diag_dir/logcat-run.txt" "$diag_dir/logcat.txt" 2>/dev/null \
-  | grep -i "arena" | head -n 1 | grep -q .; then
+  | grep -i "arena" | sed -n '1p' || true)"; then
   record "modem-data-no-crash" "FAIL (arena.vpn fatal during data flap)"
 else
   record "modem-data-no-crash" "PASS"
@@ -728,7 +756,11 @@ else
   # through-tunnel-dns does since efc0f56.
   record "force-stop-dns-restored" "FAIL $(dns_detail)"
 fi
-ping_ok && record "force-stop-ping" "PASS" || record "force-stop-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
+if ping_ok; then
+  record "force-stop-ping" "PASS"
+else
+  record "force-stop-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
+fi
 
 echo "::notice file=scripts/network-regression.sh,line=576,title=NetRegPhase::phase=reconnect-disconnect"
 
@@ -763,17 +795,19 @@ if dns_ok; then
 else
   record "disconnect-dns-ok" "FAIL $(dns_detail)"
 fi
-ping_ok && record "disconnect-ping" "PASS" || record "disconnect-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
+if ping_ok; then
+  record "disconnect-ping" "PASS"
+else
+  record "disconnect-ping" "PASS (informational: ICMP unavailable: $(ping_hint || true))"
+fi
 
 echo "::notice file=scripts/network-regression.sh,line=607,title=NetRegPhase::phase=final-logcat"
 
 # ---------------------------------------------------------------- 6. no fatal errors during the run
-if adb -s "$serial" logcat -d -t 4000 2>/dev/null \
-    | grep -A 3 'FATAL EXCEPTION' \
-    | grep -q 'com\.arena\.vpn'; then
+if grep -q 'com\.arena\.vpn' <<< "$(adb -s "$serial" logcat -d -t 4000 2>/dev/null \
+    | grep -A 3 'FATAL EXCEPTION' || true)"; then
   record "no-fatal-errors" "FAIL"
-elif adb -s "$serial" logcat -d -t 4000 2>/dev/null \
-    | grep -qE 'UnsatisfiedLinkError.*com\.arena\.vpn'; then
+elif grep -qE 'UnsatisfiedLinkError.*com\.arena\.vpn' <<< "$(adb -s "$serial" logcat -d -t 4000 2>/dev/null || true)"; then
   record "no-fatal-errors" "FAIL"
 else
   record "no-fatal-errors" "PASS"
