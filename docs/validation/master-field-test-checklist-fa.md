@@ -182,7 +182,8 @@
 
 - [ ] APK کامل؛ انتخاب «چرخهٔ فریب کامل VLESS» فقط Direct TLS؛ رفت‌وبرگشت URI؛ خاموش‌کردن بدون تغییر گزینه‌های ذخیره‌شدهٔ Classic/Auto/preset/chain.
 - [ ] cover SNI متناسب با slot، سه recipe UI، TTL خودکار/صریح و `fake(md5)` روی kernel پشتیبان؛ خطای صریح در kernel ناسازگار، بدون fallback پنهان.
-- [ ] روی fd واقعی Android: MSS پیش از SYN، ClientHello چند write، Conscrypt و ECH روشن/خاموش، TLS verification و WS Host/Path/UUID اصلی؛ ترافیک دانلود/آپلود پس از handshake.
-- [ ] لاگ release با لاگ TLS/WS موفق اشتباه نشود؛ گواهی اشتباه و WS/UUID نامعتبر شکست باشند. ClientHello چندرکوردی/نام cover بلند، chain هم‌زمان و پارامتر بازنشستهٔ forwarder صریحاً رد شوند.
+- [ ] روی fd واقعی Android: MSS فقط اگر recipe آن را بخواهد، پیش از SYN؛ ClientHello چند write/چندرکوردی با حفظ framing، Conscrypt و ECH روشن/خاموش، TLS verification و WS Host/Path/UUID اصلی؛ ترافیک دانلود/آپلود پس از handshake.
+- [ ] کاور خودکار با اندازهٔ SNI واقعی (از جمله نام بیرونی ECH)؛ مقدار دستی بلندتر از slot یا برابر با SNI واقعی صریحاً رد شود؛ Chain هم‌زمان و پارامتر بازنشستهٔ forwarder رد شوند.
+- [ ] لاگ release با لاگ TLS/WS موفق اشتباه نشود؛ گواهی اشتباه و WS/UUID نامعتبر شکست باشند؛ خطای native شامل مرحلهٔ رد/ارسال/restore باشد و پس از خطای جزئی replay نشود.
 - [ ] خطا/لغو وسط cover یا drain: بستن همهٔ fdها، بدون replay یا نشت cover به endpoint؛ stop/restart، warm pool، handover و عدم FD/thread leak.
 - [ ] مقایسهٔ deception خاموش/روشن روی یک مقصد ثابت و یک شبکهٔ ثابت؛ ثبت نتیجه/خطا/latency روی Wi-Fi و Mobile. موفقیت host به‌عنوان عبور از DPI اپراتور ثبت نشود.

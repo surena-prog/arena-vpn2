@@ -31,7 +31,8 @@ static void fake_sni_unlock(void) {
 }
 
 static void snapshot_fake_sni(char out[128]) {
-  if (t_fake_active) { memcpy(out, t_fake_sni, 128); return; }
+  if (t_fake_active && t_fake_sni[0]) { memcpy(out, t_fake_sni, 128); return; }
+  if (t_fake_active) { strcpy(out, "www.wikipedia.org"); return; }
   fake_sni_lock();
   memcpy(out, g_fake_sni, sizeof(g_fake_sni));
   fake_sni_unlock();
@@ -63,7 +64,8 @@ static void clean_fake_sni(char clean[128], const char *sni) {
 }
 
 void fake_thread_override_begin(const char *sni, int default_ttl) {
-  clean_fake_sni(t_fake_sni, sni);
+  if (sni && !*sni) t_fake_sni[0] = 0; /* independent deception Auto sentinel */
+  else clean_fake_sni(t_fake_sni, sni);
   t_fake_default_ttl = default_ttl >= 2 && default_ttl <= 12 ? default_ttl : 0;
   t_fake_active = 1;
 }
@@ -666,19 +668,56 @@ int fake_build_decoy_preview(uint8_t *dst, const uint8_t *real, int n,
   return 1;
 }
 
+static int deception_cover_for_size(char cover[256], const char *snapshot, const proto_info *pi) {
+  size_t size = strlen(snapshot);
+  if ((int)size > pi->host_len) return 0;
+  int gap = pi->host_len - (int)size;
+  if (gap == 1) {
+    memcpy(cover, snapshot, size);
+    cover[size] = '.'; cover[size + 1] = 0; /* DNS root dot, not a different cover */
+  } else if (gap >= 2) {
+    /* Keep the COMPLETE configured cover as a suffix; never silently replace its TLD.
+     * The prefix is valid DNS and keeps labels <= 32 bytes even for very long real SNI. */
+    int prefix = gap - 1;
+    for (int i = 0; i < prefix; ++i) cover[i] = (i > 0 && i % 32 == 31 && i < prefix - 1) ? '.' : 'x';
+    cover[prefix] = '.';
+    memcpy(cover + gap, snapshot, size + 1);
+  } else {
+    memcpy(cover, snapshot, size + 1);
+  }
+  int same = 1;
+  for (int i = 0; i < pi->host_len; ++i) {
+    if (tolower((unsigned char)cover[i]) != tolower((unsigned char)pi->host[i])) { same = 0; break; }
+  }
+  return !same;
+}
+
 /* A complete cover record is built before any send. Unlike the legacy partial
  * fake, never truncate a configured cover domain into a different random TLD. */
 int fake_build_deception_preview(uint8_t *dst, const uint8_t *real, int n, const proto_info *pi) {
-  if (!dst || !real || !pi || pi->host_len < 3) return 0;
+  if (!dst || !real || !pi || pi->host_len < 3 || pi->host_len > 251) return 0;
   char snapshot[128], cover[256];
+  if (t_fake_active && !t_fake_sni[0]) {
+    static const char *const covers[] = { "www.wikipedia.org", "wikipedia.org", "wiki.org", "w.org", "a.io", "a.b", "x.y" };
+    for (size_t i = 0; i < sizeof(covers) / sizeof(covers[0]); ++i) {
+      if (deception_cover_for_size(cover, covers[i], pi)) {
+        return fake_build_decoy_preview(dst, real, n, pi, cover);
+      }
+    }
+    return 0;
+  }
   snapshot_fake_sni(snapshot);
-  size_t size = strlen(snapshot);
-  if ((int)size > pi->host_len) return 0;
-  memcpy(cover, snapshot, size + 1);
-  /* A one-byte gap cannot fit the formatter's "x." prefix. A trailing DNS
-   * root dot preserves the cover domain instead of silently randomizing it. */
-  if ((int)size + 1 == pi->host_len) { cover[size] = '.'; cover[size + 1] = 0; }
-  return fake_build_decoy_preview(dst, real, n, pi, cover);
+  if (!deception_cover_for_size(cover, snapshot, pi)) return 0;
+  if (!fake_build_decoy_preview(dst, real, n, pi, cover)) return 0;
+  /* Wildcard/manual patterns are expanded by the legacy formatter. Verify the final
+   * result too, so an explicit pattern cannot accidentally become the real wire SNI. */
+  proto_info built;
+  proto_inspect(dst, (size_t)n, &built);
+  if (built.host_len != pi->host_len) return 0;
+  for (int i = 0; i < pi->host_len; ++i) {
+    if (tolower((unsigned char)built.host[i]) != tolower((unsigned char)pi->host[i])) return 1;
+  }
+  return 0;
 }
 
 #if defined(__linux__) && defined(SHROUDLY_HAS_FAKE)
@@ -840,40 +879,72 @@ int fake_send_prepared(sock_t s, int family, const uint8_t *decoy, const uint8_t
   if (effective <= 0) return -1;
   long page_size = sysconf(_SC_PAGESIZE);
   if (page_size <= 0) page_size = 4096;
-  size_t alloc = ((size_t)n + (size_t)page_size - 1) & ~((size_t)page_size - 1);
+  /* GIFT requires page-aligned memory AND length. One page per TCP chunk makes both
+   * guarantees true even when semantic cuts or MSS divide a ClientHello at odd offsets.
+   * Only the chunk is spliced to TCP; the unused tail is discarded from the pipe. */
+  /* 65536 / minimum MSS 64, plus at most 16 semantic/record boundaries. */
+  int chunks[1056], nchunks = 0, planned = 0;
+  for (int i = 0; i <= ncuts; ++i) {
+    int end = i < ncuts ? cuts[i] : n;
+    while (planned < end) {
+      int chunk = end - planned;
+      int cap = segment_cap > 0 && segment_cap < page_size ? segment_cap : (int)page_size;
+      if (chunk > cap) chunk = cap;
+      if (nchunks >= (int)(sizeof(chunks) / sizeof(chunks[0]))) return -2;
+      chunks[nchunks++] = chunk; planned += chunk;
+    }
+  }
+  size_t alloc = (size_t)page_size * (size_t)nchunks;
   void *pages = mmap(NULL, alloc, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (pages == MAP_FAILED) return -1;
-  memcpy(pages, decoy, (size_t)n);
+  int offset = 0;
+  for (int i = 0; i < nchunks; ++i) {
+    memcpy((uint8_t *)pages + (size_t)i * (size_t)page_size, decoy + offset, (size_t)chunks[i]);
+    offset += chunks[i];
+  }
   int pipefd[2];
   if (pipe(pipefd)) { munmap(pages, alloc); return -1; }
   int saved = sock_get_ttl(s, family);
   if (saved <= 0) { close(pipefd[0]); close(pipefd[1]); munmap(pages, alloc); return -1; }
   int md5 = use_md5 && set_md5(s, 5) == 0;
   /* An explicit MD5 recipe may not silently become a different TTL recipe. */
-  int ttl_set = 0, sent = 0, failed = 0;
+  int ttl_set = 0, sent = 0, failed = 0, queued = 0;
   if ((use_md5 && !md5) || (!md5 && peer_is_local_or_private(s))) goto declined;
   ttl_set = sock_set_ttl(s, family, effective) == 0;
   if (!ttl_set) goto declined;
   sock_set_nodelay(s, 1);
-  for (int i = 0; i <= ncuts && !failed; ++i) {
-    int end = i < ncuts ? cuts[i] : n;
-    while (sent < end && !failed) {
-      int chunk = end - sent;
-      if (segment_cap && chunk > segment_cap) chunk = segment_cap;
-      struct iovec vec = { (uint8_t *)pages + sent, (size_t)chunk };
-      ssize_t gifted = vmsplice(pipefd[1], &vec, 1, SPLICE_F_GIFT);
-      if (gifted <= 0) { failed = 1; break; }
-      ssize_t remaining = gifted;
-      while (remaining > 0) {
-        ssize_t moved = splice(pipefd[0], NULL, s, NULL, (size_t)remaining, 0);
-        if (moved <= 0) { failed = 1; break; }
-        sent += (int)moved;
-        remaining -= moved;
-      }
-      if (!failed && sent < n) sock_wait_sent(s, 8);
+  for (int i = 0; i < nchunks && !failed; ++i) {
+    int chunk = chunks[i];
+    struct iovec vec = { (uint8_t *)pages + (size_t)i * (size_t)page_size, (size_t)page_size };
+    ssize_t gifted = vmsplice(pipefd[1], &vec, 1, SPLICE_F_GIFT);
+    if (gifted != (ssize_t)page_size) { failed = 1; break; }
+    queued = 1;
+    ssize_t remaining = chunk;
+    while (remaining > 0) {
+      ssize_t moved = splice(pipefd[0], NULL, s, NULL, (size_t)remaining, 0);
+      if (moved <= 0) { failed = 1; break; }
+      sent += (int)moved;
+      remaining -= moved;
     }
+    if (failed) break;
+    size_t discard = (size_t)page_size - (size_t)chunk;
+    uint8_t sink[4096];
+    while (discard > 0) {
+      size_t take = discard < sizeof(sink) ? discard : sizeof(sink);
+      ssize_t got = read(pipefd[0], sink, take);
+      if (got < 0 && errno == EINTR) continue;
+      if (got <= 0) { failed = 1; break; }
+      discard -= (size_t)got;
+    }
+    if (!failed && sent < n) sock_wait_sent(s, 8);
   }
   close(pipefd[0]); close(pipefd[1]);
+  if (failed && !queued) {
+    int restore_failed = md5 && set_md5(s, 0) != 0;
+    if (sock_set_ttl(s, family, saved) != 0) restore_failed = 1;
+    munmap(pages, alloc);
+    return restore_failed ? -3 : -1; /* no pipe page queued unless restore itself failed */
+  }
   if (failed || sent != n || generation != fake_ttl_generation() ||
       (!sock_wait_sent_drained(s, 35) && !sock_wait_sent_drained(s, 85))) {
     /* shutdown alone does NOT purge TCP's retransmit queue. Keep both the cover
@@ -886,7 +957,11 @@ int fake_send_prepared(sock_t s, int family, const uint8_t *decoy, const uint8_t
     return -3;
   }
   sleep_ms(1);
-  memcpy(pages, real, (size_t)n);
+  offset = 0;
+  for (int i = 0; i < nchunks; ++i) {
+    memcpy((uint8_t *)pages + (size_t)i * (size_t)page_size, real + offset, (size_t)chunks[i]);
+    offset += chunks[i];
+  }
   __atomic_thread_fence(__ATOMIC_SEQ_CST);
   if (md5 && set_md5(s, 0) != 0) failed = 1;
   if (sock_set_ttl(s, family, saved) != 0) failed = 1;

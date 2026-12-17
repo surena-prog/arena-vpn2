@@ -226,7 +226,7 @@ internal object VlessDesyncAutoMemory {
             config.websocketRequestPath(sendEarlyData = false),
             if (config.useTls) "tls" else "plain",
             config.echMode.name,
-            config.desyncFakeSni,
+            if (config.usesDeception) config.deceptionCoverSni() else config.desyncFakeSni,
             config.desyncFakeTtl.toString()
         ).joinToString("|").let { target ->
             if (config.usesDeception) "$target|deception=${config.deceptionDsl}" else target

@@ -187,7 +187,7 @@ internal suspend fun ArenaVpnService.startTunnelOrchestratorInternal(
 
         // Reuse fresh diagnosis (<= 10 min) — 3m was too short, caused sequential re-probing
         var diagnosis: NetworkDiagnosisResult? = cachedSlot?.lastDiagnosis?.takeIf {
-            (System.currentTimeMillis() - it.diagnosedAtEpochMs) < 600_000L
+            AutoPilotSupervisor.isDiagnosisFresh(it)
         }
         // BUG-2026-193: "known" must mean *proven on this network, recently*.
         //

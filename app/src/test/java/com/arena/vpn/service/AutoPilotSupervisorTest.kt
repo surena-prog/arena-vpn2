@@ -139,6 +139,36 @@ class AutoPilotSupervisorTest {
     }
 
     @Test
+    fun `diagnosis refuses missing booleans and stale or future cache but preserves explicit blackout`() {
+        assertNull(AutoPilotSupervisor.parseDiagnosisJson("""{"ok":true,"udp_quic_reachable":false}""", nowMs = 100L))
+        assertNull(AutoPilotSupervisor.parseDiagnosisJson("""{"ok":true,"udp_quic_reachable":"false","tcp_tls_fragment_reachable":false}""", nowMs = 100L))
+        val legacy = requireNotNull(AutoPilotSupervisor.parseDiagnosisJson(
+            """{"ok":true,"udp_quic_reachable":false,"tcp_tls_fragment_reachable":false}""", nowMs = 100L))
+        assertTrue(legacy.cloudflareEdgeReachable) // absent aggregate is not a blackout measurement
+        val explicit = requireNotNull(AutoPilotSupervisor.parseDiagnosisJson(
+            """{"ok":true,"udp_quic_reachable":false,"tcp_tls_fragment_reachable":false,"cloudflare_edge_reachable":false}""", nowMs = 100L))
+        assertFalse(explicit.cloudflareEdgeReachable)
+        assertFalse(AutoPilotSupervisor.isDiagnosisFresh(null, 100L))
+        assertFalse(AutoPilotSupervisor.isDiagnosisFresh(explicit.copy(diagnosedAtEpochMs = 0L), 100L))
+        assertFalse(AutoPilotSupervisor.isDiagnosisFresh(explicit, 99L))
+        assertTrue(AutoPilotSupervisor.isDiagnosisFresh(explicit, 100L))
+        assertTrue(AutoPilotSupervisor.isDiagnosisFresh(explicit, 599_999L))
+        assertFalse(AutoPilotSupervisor.isDiagnosisFresh(explicit, 600_100L))
+    }
+
+    @Test
+    fun `standalone overlays preserve selected protocol and never fall through to unbridged WARP`() {
+        val settings = GlobalSettings(autoPilotEnabled = true)
+        for (protocol in listOf(AetherProtocol.PSIPHON_ONLY, AetherProtocol.GEPH_ONLY)) {
+            val profile = ArenaProfile(name = protocol.name, protocol = protocol)
+            val steps = AutoPilotSupervisor.buildCascadeSteps(profile, settings, null, null)
+            assertEquals(protocol, steps.first().candidateProfile.protocol)
+            assertTrue(steps.all { it.candidateProfile.protocol.usesStandaloneOverlay })
+            assertTrue(steps.size >= 3)
+        }
+    }
+
+    @Test
     fun `diagnosis parser reports where the filter acts and whether uploads survive`() {
         fun diagnose(dpi: String, volume: String): NetworkDiagnosisResult {
             val raw = """

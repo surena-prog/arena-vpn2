@@ -34,6 +34,86 @@ class VlessDeceptionTest {
         assertArrayEquals(byteArrayOf(20, 3, 3, 0, 1, 1), peer.received.toByteArray())
     }
 
+    @Test fun fragmentedProviderClientHelloIsCollectedWithoutChangingWireFraming() {
+        val peer = Peer()
+        val calls = mutableListOf<ByteArray>()
+        val socket = VlessDeceptionSocket(peer) { calls += it }
+        val fragmented = byteArrayOf(22, 3, 1, 0, 2, 1, 0, 22, 3, 1, 0, 6, 0, 4, 11, 12, 13, 14)
+        fragmented.dropLast(1).forEach { socket.getOutputStream().write(it.toInt()) }
+        assertTrue(calls.isEmpty())
+        socket.getOutputStream().write(fragmented.last().toInt())
+        socket.requireReleased()
+        assertEquals(1, calls.size)
+        assertArrayEquals(fragmented, calls.single())
+        assertEquals(0, peer.received.size())
+    }
+
+    @Test fun rejectsCoalescedTrailingHandshakeInsteadOfLeakingIt() {
+        val peer = Peer()
+        val socket = VlessDeceptionSocket(peer) { fail("A coalesced trailing message must not be sent") }
+        val coalesced = byteArrayOf(22, 3, 1, 0, 9, 1, 0, 0, 4, 11, 12, 13, 14, 99)
+        try { socket.getOutputStream().write(coalesced); fail("Trailing handshake was accepted") } catch (_: IllegalArgumentException) { }
+        assertTrue(peer.closedByOwner)
+        assertEquals(0, peer.received.size())
+    }
+
+    @Test fun autoCoverUsesWireSizedSentinelAndExplicitDefaultRemainsPinned() {
+        val implicit = VlessWsConfig.parse("$base&deception=on").getOrThrow()
+        assertFalse(implicit.desyncFakeSniExplicit)
+        assertEquals("", implicit.deceptionCoverSni())
+        val explicit = VlessWsConfig.parse("$base&deception=on&desync_sni=www.wikipedia.org").getOrThrow()
+        assertTrue(explicit.desyncFakeSniExplicit)
+        assertEquals(VlessWsConfig.DEFAULT_DECOY_SNI, explicit.deceptionCoverSni())
+        val edited = VlessWsConfig.parse(VlessWsConfig.rebuildUri(explicit.rawUri).getOrThrow()).getOrThrow()
+        assertTrue(edited.desyncFakeSniExplicit)
+        assertEquals(VlessWsConfig.DEFAULT_DECOY_SNI, edited.deceptionCoverSni())
+        assertEquals("", VlessWsConfig.parse(VlessWsConfig.rebuildUri(implicit.rawUri).getOrThrow()).getOrThrow().deceptionCoverSni())
+    }
+
+    private fun hello(host: String): ByteArray {
+        fun u16(out: ByteArrayOutputStream, value: Int) { out.write(value ushr 8); out.write(value and 255) }
+        val name = host.toByteArray(Charsets.US_ASCII)
+        val ext = ByteArrayOutputStream().apply {
+            u16(this, 0); u16(this, 5 + name.size); u16(this, 3 + name.size)
+            write(0); u16(this, name.size); write(name)
+        }.toByteArray()
+        val body = ByteArrayOutputStream().apply {
+            write(byteArrayOf(3, 3)); write(ByteArray(32) { 1 }); write(0)
+            u16(this, 2); u16(this, 0x1301); write(1); write(0); u16(this, ext.size); write(ext)
+        }.toByteArray()
+        return ByteArrayOutputStream().apply {
+            write(byteArrayOf(22, 3, 1)); u16(this, 4 + body.size); write(1)
+            write(0); u16(this, body.size); write(body)
+        }.toByteArray()
+    }
+
+    @Test fun parsesRealWireSniAcrossRecordBoundariesAndRejectsOnlyExplicitMismatches() {
+        val wire = hello("origin.example.org")
+        assertEquals("origin.example.org", VlessDeceptionSocket.clientHelloSni(wire))
+        assertEquals(18, requireNotNull(VlessDeceptionSocket.clientHelloSniLength(wire)))
+        val split = wire.size - 8
+        val fragmented = wire.copyOfRange(0, split) + byteArrayOf(22, 3, 1,
+            ((wire.size - split) ushr 8).toByte(), (wire.size - split).toByte()) + wire.copyOfRange(split, wire.size)
+        fragmented[3] = ((split - 5) ushr 8).toByte(); fragmented[4] = (split - 5).toByte()
+        assertEquals("origin.example.org", VlessDeceptionSocket.clientHelloSni(fragmented))
+        VlessDeceptionSocket.validateCoverSni(fragmented, "")
+        VlessDeceptionSocket.validateCoverSni(fragmented, "cover.example.org")
+        try { VlessDeceptionSocket.validateCoverSni(fragmented, "origin.example.org"); fail("same cover accepted") } catch (e: java.net.SocketException) { assertTrue(e.message!!.contains("equals")) }
+        try { VlessDeceptionSocket.validateCoverSni(fragmented, "this-cover-is-too-long.example.org"); fail("long cover accepted") } catch (e: java.net.SocketException) { assertTrue(e.message!!.contains("too long")) }
+    }
+
+    @Test fun onlyTopLevelMssRequiresNativeBeforeSynAndStatusesRemainDistinct() {
+        assertFalse(VlessDesyncEngine.deceptionNeedsMss("fake,split(midsld)"))
+        assertFalse(VlessDesyncEngine.deceptionNeedsMss("fake(ttl=5,mss(88)),split(sni)"))
+        assertTrue(VlessDesyncEngine.deceptionNeedsMss("fake,split(sni),mss(512)"))
+        assertTrue(VlessDesyncEngine.deceptionNeedsMss("MSS (88),fake"))
+        val native = com.arena.vpn.shroudly.ShroudlyNative
+        assertTrue(native.deceptionFailureMessage(-2, "fake").contains("unsupported recipe"))
+        assertTrue(native.deceptionFailureMessage(-1, "fake", true).contains("private/loopback"))
+        assertTrue(native.deceptionFailureMessage(-1, "fake(md5)").contains("TCP_MD5SIG"))
+        assertTrue(native.deceptionFailureMessage(-3, "fake").contains("never replayed"))
+    }
+
     @Test fun providerCannotSilentlyBypassTheTransaction() {
         val peer = Peer()
         val socket = VlessDeceptionSocket(peer) { fail("No write was requested") }
@@ -156,11 +236,12 @@ class VlessDeceptionTest {
     }
 
     @Test fun conflictsAreRefusedInsteadOfSilentlyChainingOrFallingBack() {
-        listOf("&desync=auto", "&desync=7", "&sni_forwarder=18443", "&security=none").forEach { conflict ->
+        listOf("&desync=auto", "&desync=7", "&tlssplit=engine", "&sni_forwarder=18443", "&security=none").forEach { conflict ->
             assertTrue(conflict, VlessWsConfig.parse("$base&deception=on$conflict").isFailure)
         }
         val selected = VlessWsConfig.parse("$base&deception=on").getOrThrow()
         assertTrue(VlessWsConfig.rebuildUri(selected.rawUri, desyncOverride = "auto").isFailure)
+        assertTrue(VlessWsConfig.rebuildUri(selected.rawUri, tlsRecordSplitOverride = TlsRecordSplitMode.ENGINE).isFailure)
         try {
             VlessWsEngineSession(selected, shroudlyFrontPort = 19090)
             fail("Independent transaction silently became a SOCKS chain")

@@ -24,6 +24,13 @@ object AutoPilotSupervisor {
 
     /** Rust Turbo scans can run for 45s; reserve 15s for connection/data-plane promotion. */
     private const val TURBO_STEP_BUDGET_MS = 60_000L
+    private const val DIAGNOSIS_TTL_MS = 600_000L
+
+    internal fun isDiagnosisFresh(diagnosis: NetworkDiagnosisResult?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (diagnosis == null || diagnosis.diagnosedAtEpochMs <= 0L) return false
+        val age = nowMs - diagnosis.diagnosedAtEpochMs
+        return age in 0L until DIAGNOSIS_TTL_MS
+    }
 
     data class CascadeStep(
         val id: String,
@@ -58,15 +65,20 @@ object AutoPilotSupervisor {
         val ok = obj["ok"]?.jsonPrimitive?.booleanOrNull ?: false
         if (!ok) return null
 
-        val udpOk = obj["udp_quic_reachable"]?.jsonPrimitive?.booleanOrNull ?: false
+        // `ok` means the native job answered, not that both reachability fields were measured.
+        // Missing/invalid booleans must never turn into `false` and enter the blackout ladder.
+        val udpOk = obj["udp_quic_reachable"]?.jsonPrimitive?.booleanOrNull ?: return null
         val udpRtt = obj["udp_rtt_ms"]?.jsonPrimitive?.longOrNull ?: 0L
         val udpPeer = obj["best_udp_peer"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-        val tcpOk = obj["tcp_tls_fragment_reachable"]?.jsonPrimitive?.booleanOrNull ?: false
+        val tcpOk = obj["tcp_tls_fragment_reachable"]?.jsonPrimitive?.booleanOrNull ?: return null
         val tcpRtt = obj["tcp_rtt_ms"]?.jsonPrimitive?.longOrNull ?: 0L
         val tcpPeer = obj["best_tcp_peer"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-        val cfOk = obj["cloudflare_edge_reachable"]?.jsonPrimitive?.booleanOrNull ?: (udpOk || tcpOk)
+        // Older payloads may omit this aggregate field. UDP/TCP are independent probes, not
+        // proof of a Cloudflare blackout when that aggregate was never measured. Keep the
+        // ladder conservative; an explicit false still triggers the normal rescue path.
+        val cfOk = obj["cloudflare_edge_reachable"]?.jsonPrimitive?.booleanOrNull ?: true
         val dnsPoisoned = obj["dns_poisoned"]?.jsonPrimitive?.booleanOrNull ?: false
         val elapsed = obj["elapsed_ms"]?.jsonPrimitive?.longOrNull ?: 0L
 
@@ -567,6 +579,11 @@ object AutoPilotSupervisor {
                     steps.add(buildPsiphonEmergencyStep(baseProfile))
                     steps.add(buildGephLifelineEmergencyStep(baseProfile, forceGephTcp))
                 }
+                AetherProtocol.PSIPHON_ONLY -> {
+                    steps.add(buildPsiphonEmergencyStep(baseProfile))
+                    steps.add(buildGephLifelineEmergencyStep(baseProfile, forceGephTcp))
+                    steps.add(buildTorEmergencyStep(baseProfile))
+                }
                 else -> {
                     steps.add(buildPsiphonEmergencyStep(baseProfile))
                     steps.add(buildTorEmergencyStep(baseProfile))
@@ -773,6 +790,23 @@ object AutoPilotSupervisor {
             if (!isZeroTrust) {
                 steps.add(buildGephLifelineEmergencyStep(baseProfile, forceGephTcp))
                 steps.add(buildPsiphonEmergencyStep(baseProfile))
+            }
+            return steps
+        }
+
+        // An explicitly selected standalone overlay must not fall through to unbridged
+        // single-hop WARP when its own path fails. Other standalone overlays remain fallbacks.
+        if (baseProfile.protocol == AetherProtocol.PSIPHON_ONLY && !hasOverlayChain) {
+            if (!isZeroTrust) {
+                steps.add(buildGephLifelineEmergencyStep(baseProfile, forceGephTcp))
+                steps.add(buildTorEmergencyStep(baseProfile))
+            }
+            return steps
+        }
+        if (baseProfile.protocol == AetherProtocol.GEPH_ONLY && !hasOverlayChain) {
+            if (!isZeroTrust) {
+                steps.add(buildPsiphonEmergencyStep(baseProfile))
+                steps.add(buildTorEmergencyStep(baseProfile))
             }
             return steps
         }

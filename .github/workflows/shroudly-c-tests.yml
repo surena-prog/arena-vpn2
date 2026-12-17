@@ -45,6 +45,9 @@ jobs:
             rc=${PIPESTATUS[0]}; if [ $rc -ne 0 ]; then echo "::error title=AnalyzerFailure::$opt failed"; exit $rc; fi
           done
 
+      - name: Verify LN-31 with real TLS, WebSocket and VLESS (loopback)
+        run: python3 scripts/test-vless-deception.py
+
       # The C suite above tests what the JNI bridge calls. This runs the bridge
       # itself, so its argument and range guards are executed rather than read.
       - name: Run the JNI bridge against a fake JNIEnv

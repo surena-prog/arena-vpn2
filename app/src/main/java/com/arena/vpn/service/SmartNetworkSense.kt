@@ -43,13 +43,23 @@ object SmartNetworkSense {
         "151.101.1.69" to 443,
         "9.9.9.9" to 443,
     )
-    private val IPV6_TLS_TARGETS = listOf("2606:4700:4700::1111" to 443, "2001:4860:4860::8888" to 443)
-    // Same BUG-2026-263 rationale as IPV4_TLS_TARGETS: resolver-only QUIC
-    // probes turn resolver-IP censorship into a false `QUIC_BLOCKED_STEER_TCP`.
-    private val QUIC_UDP_TARGETS = listOf(
+    internal val IPV6_TLS_TARGETS = listOf(
+        "2606:4700:4700::1111" to 443,
+        "2001:4860:4860::8888" to 443,
+        "2606:4700:4700::1001" to 443,
+        "2620:fe::fe" to 443,
+        "2620:fe::9" to 443,
+    )
+    // Resolver-only QUIC probes can misclassify a filtered resolver path. Include an
+    // independent provider and IPv6 in the same race; every target has its own timeout.
+    internal val QUIC_UDP_TARGETS = listOf(
         "1.1.1.1" to 443,
         "8.8.8.8" to 443,
         "104.16.132.229" to 443,
+        "9.9.9.9" to 443,
+        "2606:4700:4700::1111" to 443,
+        "2001:4860:4860::8888" to 443,
+        "2620:fe::fe" to 443,
     )
 
     private val COMMON_CPE_SUBNET_OCTETS = setOf(
@@ -291,6 +301,7 @@ object SmartNetworkSense {
             physicalLinkMtu = physicalLinkMtu,
             recommendedTunMtu = recMtu,
             gatewayRttMs = gatewayRttMs,
+            gatewayIpv4 = gatewayIpv4,
             ipVerdict = ipVerdict,
             quicVerdict = quicVerdict,
             routerVerdict = routerVerdict,
@@ -752,11 +763,15 @@ object SmartNetworkSense {
             sense.runtimeDowngradedIpv6 -> "downgraded"
             else -> "off"
         }
-        val quicPol = if (sense.quicVerdict == SenseQuicVerdict.QUIC_OPEN) "OPEN" else "STEER_TCP"
+        val quicPol = when {
+            sense.quicVerdict == SenseQuicVerdict.QUIC_OPEN -> "OPEN"
+            sense.carrierVerdict == SenseCarrierVerdict.UNKNOWN -> "UNKNOWN"
+            else -> "STEER_TCP"
+        }
         return "[SENSE] link=${if (sense.isWifi) (if (sense.isHotspotLikely) "hotspot" else "wifi_cpe") else "cell"} " +
             "v4=${if (sense.ipv4Reachable) "${sense.ipv4RttMs}ms" else "down"} v6=$v6 " +
-            "quic=${if (sense.quicUdp443Open) "${sense.quicRttMs}ms" else "blocked"} " +
-            "ip=${if (sense.ipVerdict == SenseIpVerdict.OFFLINE) "PROBES_FAILED" else sense.ipVerdict.name} quicPol=$quicPol recommended_mtu=${sense.recommendedTunMtu} " +
+            "quic=${if (sense.quicUdp443Open) "${sense.quicRttMs}ms" else if (sense.carrierVerdict == SenseCarrierVerdict.UNKNOWN) "unknown" else "blocked"} " +
+            "ip=${if (sense.ipVerdict == SenseIpVerdict.OFFLINE) (if (sense.quicUdp443Open) "TLS_PROBES_FAILED" else "PROBES_FAILED") else sense.ipVerdict.name} quicPol=$quicPol recommended_mtu=${sense.recommendedTunMtu} " +
             "guard=${sense.routerVerdict == SenseRouterVerdict.CPE_GUARD_ON} (${sense.elapsedMs}ms)"
     }
 
@@ -905,14 +920,19 @@ object SmartNetworkSense {
         timeoutMs: Int,
         protectUdp: ((DatagramSocket) -> Unit)?
     ): Long {
-        val sock = runCatching { DatagramSocket() }.getOrNull() ?: return -1L
+        val dest = InetSocketAddress(host, port)
+        val sock = runCatching {
+            // `DatagramSocket()` can be IPv4-only on JVM/OEM defaults. Bind an IPv6
+            // wildcard explicitly for IPv6 targets without affecting IPv4 sockets.
+            if (dest.address is java.net.Inet6Address) DatagramSocket(InetSocketAddress("::", 0))
+            else DatagramSocket()
+        }.getOrNull() ?: return -1L
         return try {
             protectUdp?.invoke(sock)
             sock.soTimeout = timeoutMs
             val dcid = ByteArray(8)
             val scid = ByteArray(8)
             val payload = buildQuicGreaseProbePacket(dcid, scid)
-            val dest = InetSocketAddress(host, port)
             val t0 = System.nanoTime()
             sock.send(DatagramPacket(payload, payload.size, dest))
             val rxBuf = ByteArray(256)

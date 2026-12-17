@@ -625,6 +625,7 @@ internal object VlessTlsSupport {
         wireServer.soTimeout = 3_500
         val bridgeAlive = AtomicBoolean(true)
         val acceptedWireSocket = AtomicReference<Socket?>(null)
+        val wireFailure = AtomicReference<Throwable?>(null)
 
         val acceptPumpThread = Thread({
             try {
@@ -652,7 +653,8 @@ internal object VlessTlsSupport {
                                 localOut.flush()
                             }
                         }
-                    } catch (_: Throwable) {
+                    } catch (error: Throwable) {
+                        if (bridgeAlive.get()) wireFailure.compareAndSet(null, error)
                     } finally {
                         runCatching { localWire.shutdownOutput() }
                     }
@@ -677,12 +679,14 @@ internal object VlessTlsSupport {
                             remoteOut.flush()
                         }
                     }
-                } catch (_: Throwable) {
+                } catch (error: Throwable) {
+                    if (bridgeAlive.get()) wireFailure.compareAndSet(null, error)
                 } finally {
                     runCatching { socketForTls.shutdownOutput() }
                     runCatching { downThread.join(300L) }
                 }
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                if (bridgeAlive.get()) wireFailure.compareAndSet(null, error)
             } finally {
                 runCatching { wireServer.close() }
             }
@@ -786,6 +790,10 @@ internal object VlessTlsSupport {
             }
         }
 
+        val wireError = wireFailure.get()
+        if (wireError != null) {
+            throw SSLHandshakeException("$errMsg (wire bridge: ${wireError.message ?: wireError.javaClass.simpleName})").apply { initCause(wireError) }
+        }
         throw SSLHandshakeException(errMsg)
     }
 

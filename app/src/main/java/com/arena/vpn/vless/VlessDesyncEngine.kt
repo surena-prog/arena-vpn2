@@ -39,9 +39,15 @@ internal object VlessDesyncEngine {
             hostStr.startsWith("127.") ||
             hostStr == "::1"
         if (usesDeception) {
-            val clamp = ShroudlyNative.applyDesyncMssBeforeConnect(sock, -1, deceptionDsl)
-            if (clamp < 0) {
-                throw SocketException("VLESS deception strategy/backend unavailable before SYN")
+            // The independent transaction does not need a native descriptor before SYN unless
+            // the recipe explicitly asks for TCP_MAXSEG. Calling the JNI no-op for `fake`
+            // used to abort valid Direct connections on API/backend/descriptor failures here.
+            if (deceptionNeedsMss(deceptionDsl)) {
+                val clamp = ShroudlyNative.applyDesyncMssBeforeConnect(sock, -1, deceptionDsl)
+                if (clamp < 0) {
+                    val reason = if (clamp == -2) "invalid strategy" else "native TCP_MAXSEG unavailable on this socket"
+                    throw SocketException("VLESS deception MSS before SYN failed ($clamp): $reason; no fallback was sent")
+                }
             }
         } else if (desyncPreset >= 0 || desyncDsl.isNotBlank()) {
             ShroudlyNative.applyDesyncMssBeforeConnect(sock, desyncPreset, desyncDsl)
@@ -61,6 +67,26 @@ internal object VlessDesyncEngine {
             sock.connect(targetAddr, remTimeoutMs)
         }
     }
+
+    /** Only top-level `mss(...)` needs a native descriptor before SYN. Nested fake arguments are not operations. */
+    internal fun deceptionNeedsMss(dsl: String): Boolean {
+        var depth = 0
+        var start = 0
+        for (i in dsl.indices) {
+            when (dsl[i]) {
+                '(' -> depth++
+                ')' -> if (depth > 0) depth--
+                ',' -> if (depth == 0) {
+                    if (isMssOperation(dsl.substring(start, i))) return true
+                    start = i + 1
+                }
+            }
+        }
+        return isMssOperation(dsl.substring(start))
+    }
+
+    private fun isMssOperation(token: String): Boolean =
+        token.substringBefore('(').trim().equals("mss", ignoreCase = true) && token.contains('(')
 
     fun shouldRecordTlsFlavor(usesEmbeddedDesync: Boolean): Boolean = !usesEmbeddedDesync
 

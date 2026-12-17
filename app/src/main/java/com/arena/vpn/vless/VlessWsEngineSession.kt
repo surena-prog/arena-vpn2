@@ -169,7 +169,9 @@ class VlessWsEngineSession(
 ) {
     init {
         require(!config.usesDeception || (config.useTls && !config.desyncAuto && config.desyncPreset < 0 &&
-            config.desyncDsl.isBlank())) { "Conflicting VLESS deception configuration" }
+            config.desyncDsl.isBlank() && config.tlsRecordSplitMode != TlsRecordSplitMode.ENGINE)) {
+            "Conflicting VLESS deception configuration: disable legacy embedded desync (including tlssplit=engine)"
+        }
         require(!config.usesDeception || shroudlyFrontPort <= 0) {
             "Independent VLESS deception requires Direct mode, not a SOCKS chain"
         }
@@ -2166,7 +2168,7 @@ class VlessWsEngineSession(
         abortSocketOut: AtomicReference<Socket?>? = null,
         transportSocketOut: AtomicReference<Socket?>? = null
     ): VlessWebSocketConnection {
-        val embeddedAuto = config.desyncAuto || config.tlsRecordSplitMode == TlsRecordSplitMode.ENGINE
+        val embeddedAuto = !config.usesDeception && (config.desyncAuto || config.tlsRecordSplitMode == TlsRecordSplitMode.ENGINE)
         if (!embeddedAuto || shroudlyFrontPort > 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return dialSingleWebSocketOnce(
                 cand = cand,
@@ -2583,6 +2585,7 @@ class VlessWsEngineSession(
         } catch (hsErr: SSLHandshakeException) {
             val isNonCertEchUnsupported = config.echMode == VlessEchMode.AUTO &&
                 !isCertificateVerificationFailure(hsErr) &&
+                !isDeceptionFailure(hsErr) &&
                 hsErr.message.orEmpty().contains("ECH", ignoreCase = true)
             if (!isNonCertEchUnsupported) {
                 throw hsErr
@@ -2603,6 +2606,15 @@ class VlessWsEngineSession(
             )
             return currentRaw to fallbackSock
         }
+    }
+
+    private fun isDeceptionFailure(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur.message.orEmpty().contains("VLESS deception", ignoreCase = true)) return true
+            cur = cur.cause
+        }
+        return false
     }
 
     private fun isCertificateVerificationFailure(t: Throwable): Boolean {
@@ -2647,7 +2659,9 @@ class VlessWsEngineSession(
         }
         val socketForTls: Socket = if (config.usesDeception) {
             VlessDeceptionSocket(underlying) { hello ->
-                ShroudlyNative.sendVlessDeception(underlying, hello, config.deceptionDsl, config.desyncFakeSni, config.desyncFakeTtl)
+                val cover = config.deceptionCoverSni()
+                VlessDeceptionSocket.validateCoverSni(hello, cover)
+                ShroudlyNative.sendVlessDeception(underlying, hello, config.deceptionDsl, cover, config.desyncFakeTtl)
                 LogBuffer.append("INFO", "[VLESS-DECEPTION] event=cover-queued-real-released bytes=${hello.size}")
             }
         } else if (shroudlyFrontPort > 0) {
@@ -2693,14 +2707,21 @@ class VlessWsEngineSession(
                 protectSocket = protectSocket
             )
             if (echConfigB64 != null) {
-                return requireTransaction(VlessTlsSupport.connectBoringEchOverSocket(
-                    socketForTls = socketForTls,
-                    cleanSni = cleanSni,
-                    verificationHost = verificationHost,
-                    echConfigBase64 = echConfigB64,
-                    verifyPeer = verifyPeer,
-                    timeoutMs = timeoutMs
-                ))
+                val transport = try {
+                    VlessTlsSupport.connectBoringEchOverSocket(
+                        socketForTls = socketForTls,
+                        cleanSni = cleanSni,
+                        verificationHost = verificationHost,
+                        echConfigBase64 = echConfigB64,
+                        verifyPeer = verifyPeer,
+                        timeoutMs = timeoutMs
+                    )
+                } catch (error: Throwable) {
+                    // The bridge has separate reader/writer pumps. The first generic socket-close
+                    // can race the actual native failure; never mask it or retry it as ECH fallback.
+                    throw ((socketForTls as? VlessDeceptionSocket)?.failure() ?: error)
+                }
+                return requireTransaction(transport)
             }
             if (config.echMode == VlessEchMode.ENABLED) {
                 throw SSLHandshakeException(

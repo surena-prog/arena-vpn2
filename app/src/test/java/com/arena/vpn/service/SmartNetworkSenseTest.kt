@@ -105,6 +105,26 @@ class SmartNetworkSenseTest {
     }
 
     @Test
+    fun `network probes diversify providers and preserve gateway and unknown QUIC verdict`() {
+        assertTrue(SmartNetworkSense.IPV6_TLS_TARGETS.any { it.first.startsWith("2620:fe:") })
+        assertTrue(SmartNetworkSense.QUIC_UDP_TARGETS.any { it.first == "9.9.9.9" })
+        assertTrue(SmartNetworkSense.QUIC_UDP_TARGETS.any { it.first.contains(':') })
+        val sense = SmartNetworkSense.evaluatePure(
+            networkHash = "network", networkLabel = "Wi-Fi", isWifi = true,
+            gatewayIpv4 = "192.168.1.1", hasIpv6KernelRoute = false,
+            ipv4RttMs = -1, ipv6RttMs = -1, quicRttMs = -1
+        )
+        assertEquals("192.168.1.1", sense.gatewayIpv4)
+        assertTrue(sense.shortBadge(AppLanguage.ENGLISH).contains("QUIC?"))
+        assertTrue(sense.detailedSummary(AppLanguage.ENGLISH).contains("QUIC unknown"))
+        assertTrue(SmartNetworkSense.formatCompactLogSummary(sense).contains("quicPol=UNKNOWN"))
+        val quicOnly = sense.copy(quicUdp443Open = true, quicVerdict = SenseQuicVerdict.QUIC_OPEN)
+        assertTrue(quicOnly.shortBadge(AppLanguage.ENGLISH).contains("TLS probes failed"))
+        assertTrue(quicOnly.detailedSummary(AppLanguage.ENGLISH).contains("QUIC responded"))
+        assertTrue(SmartNetworkSense.formatCompactLogSummary(quicOnly).contains("TLS_PROBES_FAILED"))
+    }
+
+    @Test
     fun `IPv6 wire probe is not suppressed when Android supplies no route hint`() {
         assertTrue(SmartNetworkSense.shouldProbeIpv6(hasIpv6RouteHint = false))
         assertTrue(SmartNetworkSense.shouldProbeIpv6(hasIpv6RouteHint = true))

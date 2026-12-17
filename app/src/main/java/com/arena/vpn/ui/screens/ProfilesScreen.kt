@@ -1260,8 +1260,8 @@ private fun VlessProfileEditorDialog(
                                 Text(if (isFa) "فریب کامل ← آزادسازی اصل TLS؛ داخل برنامه، بدون Chain" else "Full cover → original TLS release; internal, no chain",
                                     style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(if (isFa) "فقط Direct و TLS؛ برای فعال‌سازی، Embedded قدیمی را خاموش کنید. SNI فریب و TTL پایین همین صفحه‌اند. نام فریب باید در فضای SNI واقعی جا شود. این روش تضمین عبور از DPI نیست؛ در نبود پشتیبانی خطا می‌دهد و به روش دیگری برنمی‌گردد."
-                                else "Direct TLS only; turn legacy Embedded off first. Decoy SNI/TTL are below. The cover name must fit the real SNI slot. No DPI-bypass guarantee; unavailable support fails explicitly, not a fallback.",
+                            Text(if (isFa) "فقط Direct و TLS؛ Embedded قدیمی و tlssplit=engine را خاموش کنید. کاور خودکار با اندازهٔ SNI واقعی (از جمله نام بیرونی ECH) انتخاب می‌شود؛ مقدار دستی باید جا شود. این روش تضمین عبور از DPI نیست و در نبود پشتیبانی به روش دیگری برنمی‌گردد."
+                                else "Direct TLS only; turn legacy Embedded and tlssplit=engine off. Auto cover fits the real wire SNI (including ECH outer name); manual cover must fit. No DPI-bypass guarantee or fallback if unavailable.",
                                 style = MaterialTheme.typography.bodySmall)
                             if (cfg.usesDeception) {
                                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1458,17 +1458,21 @@ private fun VlessProfileEditorDialog(
                             }
 
                             if (cfg.usesEmbeddedDesync) {
-                                var fakeDraft by remember(cfg.desyncFakeSni) { mutableStateOf(cfg.desyncFakeSni) }
-                                val fakeValid = Regex("[a-z0-9.*?#-]{3,127}").matches(fakeDraft.trim().lowercase())
+                                var fakeDraft by remember(cfg.desyncFakeSni, cfg.desyncFakeSniExplicit, cfg.usesDeception) {
+                                    mutableStateOf(if (cfg.usesDeception && !cfg.desyncFakeSniExplicit) "" else cfg.desyncFakeSni)
+                                }
+                                val fakeValid = (cfg.usesDeception && fakeDraft.isBlank()) ||
+                                    Regex("[a-z0-9.*?#-]{3,127}").matches(fakeDraft.trim().lowercase())
                                 OutlinedTextField(
                                     value = fakeDraft, onValueChange = { fakeDraft = it },
                                     label = { Text(if (isFa) "SNI فریب (نه SNI واقعی TLS)" else "Decoy SNI (not real TLS SNI)") },
+                                    placeholder = { if (cfg.usesDeception) Text(if (isFa) "خودکار: متناسب با SNI واقعی" else "Auto: fits the real wire SNI") },
                                     isError = !fakeValid, singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
                                 TextButton(enabled = fakeValid, onClick = {
                                     VlessWsConfig.rebuildUri(uriDraft, desyncFakeSniOverride = fakeDraft)
                                         .onSuccess { uriDraft = it }
-                                }) { Text(if (isFa) "اعمال SNI فریب" else "Apply decoy SNI") }
+                                }) { Text(if (cfg.usesDeception && fakeDraft.isBlank()) (if (isFa) "استفاده از Auto" else "Use Auto") else (if (isFa) "اعمال SNI فریب" else "Apply decoy SNI")) }
                                 val strategySpec = if (cfg.usesDeception) cfg.deceptionDsl else ShroudlyNativePresets.entries.getOrNull(cfg.desyncPreset)?.spec ?: cfg.desyncDsl
                                 val fixedTtl = Regex("ttl=([0-9]+)").find(strategySpec)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(2, 12)
                                 if (fixedTtl != null) {

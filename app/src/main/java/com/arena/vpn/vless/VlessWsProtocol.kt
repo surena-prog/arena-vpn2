@@ -144,12 +144,17 @@ data class VlessWsConfig(
     val desyncDsl: String = "",
     /** Selects Shroudly's native preset ladder and learns a verified winner for this network. */
     val desyncAuto: Boolean = false,
-    val desyncFakeSni: String = "www.wikipedia.org",
+    val desyncFakeSni: String = VlessWsConfig.DEFAULT_DECOY_SNI,
     /** 0 = Auto; an explicit DSL ttl remains authoritative. */
     val desyncFakeTtl: Int = 0,
     /** Independent full-cover transaction. Empty keeps every existing path unchanged. */
-    val deceptionDsl: String = ""
+    val deceptionDsl: String = "",
+    /** Distinguishes an explicit default-value pin from the automatic, wire-sized cover. */
+    val desyncFakeSniExplicit: Boolean = false
 ) {
+    /** Empty is the native Auto sentinel: choose a cover that fits the actual wire SNI (including ECH public_name). */
+    fun deceptionCoverSni(): String = if (!desyncFakeSniExplicit && desyncFakeSni == DEFAULT_DECOY_SNI) "" else desyncFakeSni
+
     /** True when LN-31 owns the first flight for this config. */
     val usesEmbeddedDesync: Boolean
         get() = usesDeception || desyncAuto || desyncPreset >= 0 || desyncDsl.isNotBlank() ||
@@ -256,6 +261,12 @@ data class VlessWsConfig(
             isJvless == other.isJvless &&
             echMode == other.echMode &&
             echConfigListBase64 == other.echConfigListBase64 &&
+            desyncPreset == other.desyncPreset &&
+            desyncDsl == other.desyncDsl &&
+            desyncAuto == other.desyncAuto &&
+            desyncFakeSni == other.desyncFakeSni &&
+            desyncFakeTtl == other.desyncFakeTtl &&
+            desyncFakeSniExplicit == other.desyncFakeSniExplicit &&
             deceptionDsl == other.deceptionDsl
     }
 
@@ -263,6 +274,7 @@ data class VlessWsConfig(
 
     companion object {
         private val HEX_UUID_RE = Regex("^[0-9a-f]{32}$")
+        const val DEFAULT_DECOY_SNI = "www.wikipedia.org"
 
         fun isVlessUri(raw: String): Boolean {
             val s = raw.trim()
@@ -378,7 +390,8 @@ data class VlessWsConfig(
                 else -> params["desync"]!!.trim()          // free-text strategy
             }
 
-            val fakeSni = params["desync_sni"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "www.wikipedia.org"
+            val explicitFakeSni = params["desync_sni"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val fakeSni = explicitFakeSni ?: DEFAULT_DECOY_SNI
             require(Regex("[a-z0-9.*?#-]{3,127}").matches(fakeSni)) { "Invalid decoy SNI" }
             val fakeTtl = params["desync_ttl"]?.let { it.toIntOrNull() ?: error("Invalid decoy TTL") } ?: 0
             require(fakeTtl == 0 || fakeTtl in 2..12) { "Decoy TTL must be Auto (0) or 2..12" }
@@ -391,8 +404,9 @@ data class VlessWsConfig(
                 when (it.lowercase()) { "", "off" -> ""; "on" -> "fake,split(midsld)"; else -> it }
             }
             require(deception.isEmpty() || useTls) { "VLESS deception currently requires TLS" }
-            require(deception.isEmpty() || (!desyncAuto && desyncPreset < 0 && desyncDsl.isEmpty())) {
-                "Choose independent deception OR legacy embedded desync, not both"
+            require(deception.isEmpty() || (!desyncAuto && desyncPreset < 0 && desyncDsl.isEmpty() &&
+                splitMode != TlsRecordSplitMode.ENGINE)) {
+                "Choose independent deception OR legacy embedded desync (including tlssplit=engine), not both"
             }
 
             VlessWsConfig(
@@ -418,7 +432,8 @@ data class VlessWsConfig(
                 desyncAuto = desyncAuto,
                 desyncFakeSni = fakeSni,
                 desyncFakeTtl = fakeTtl,
-                deceptionDsl = deception
+                deceptionDsl = deception,
+                desyncFakeSniExplicit = explicitFakeSni != null
             )
         }
 

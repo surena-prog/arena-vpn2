@@ -31,11 +31,14 @@ object ShroudlyNative {
      */
     fun ensureOobReady(): Boolean {
         if (loaded) return true
-        if (!autoLoadAttempted) {
-            autoLoadAttempted = true
-            runCatching { ensureLoaded() }
+        synchronized(this) {
+            if (loaded) return true
+            if (!autoLoadAttempted) {
+                autoLoadAttempted = true
+                runCatching { ensureLoaded() }
+            }
+            return loaded
         }
-        return loaded
     }
 
     fun ensureLoaded(context: Context? = null): Result<Unit> = runCatching {
@@ -215,16 +218,52 @@ object ShroudlyNative {
 
     fun sendVlessDeception(socket: java.net.Socket, hello: ByteArray, dsl: String, fakeSni: String, fakeTtl: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !ensureOobReady()) {
+            runCatching { socket.close() }
             throw java.net.SocketException("VLESS deception requires API 29+ and its native backend; no fallback was sent")
         }
-        val pfd = android.os.ParcelFileDescriptor.fromSocket(socket)
-            ?: throw java.net.SocketException("VLESS deception descriptor unavailable")
+        val pfd = try {
+            android.os.ParcelFileDescriptor.fromSocket(socket)
+                ?: throw java.net.SocketException("VLESS deception descriptor unavailable; no fallback was sent")
+        } catch (error: Throwable) {
+            runCatching { socket.close() }
+            if (error is java.net.SocketException) throw error
+            throw java.net.SocketException("VLESS deception descriptor unavailable: ${error.message}; no fallback was sent").apply { initCause(error) }
+        }
+        val localPeer = isPrivateDeceptionPeer(socket)
         val result = try {
             nativeVlessDeception(pfd.fd, hello, dsl, fakeSni, fakeTtl)
+        } catch (error: Throwable) {
+            runCatching { socket.close() }
+            throw java.net.SocketException("VLESS deception native call unavailable: ${error.message}; no fallback was sent").apply { initCause(error) }
         } finally { runCatching { pfd.close() } }
-        if (result != hello.size) throw java.net.SocketException(
-            "VLESS deception failed ($result): unsupported recipe/cover, unavailable backend or send error; connection closed"
-        )
+        if (result != hello.size) {
+            runCatching { socket.close() }
+            throw java.net.SocketException(deceptionFailureMessage(result, dsl, localPeer))
+        }
+    }
+
+    private fun isPrivateDeceptionPeer(socket: java.net.Socket): Boolean {
+        val address = runCatching { socket.inetAddress }.getOrNull() ?: return false
+        if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress || address.isAnyLocalAddress) return true
+        val b = address.address
+        if (b.size == 16 && (b[0].toInt() and 0xfe) == 0xfc) return true // IPv6 ULA
+        return b.size == 16 && b.take(10).all { it == 0.toByte() } && b[10] == 0xff.toByte() && b[11] == 0xff.toByte() &&
+            ((b[12].toInt() and 255) in setOf(0, 10, 127) || ((b[12].toInt() and 255) == 192 && (b[13].toInt() and 255) == 168) ||
+                ((b[12].toInt() and 255) == 172 && (b[13].toInt() and 255) in 16..31) ||
+                ((b[12].toInt() and 255) == 169 && (b[13].toInt() and 255) == 254))
+    }
+
+    internal fun deceptionFailureMessage(result: Int, dsl: String, localPeer: Boolean = false): String = when (result) {
+        -2 -> "VLESS deception failed (-2): unsupported recipe (only fake/split/mss), invalid/incomplete TLS ClientHello/SNI, or cover colliding with wire SNI; no fallback was sent"
+        -1 -> when {
+            localPeer && !Regex("(?i)fake\\s*\\([^)]*\\bmd5\\b").containsMatchIn(dsl) ->
+                "VLESS deception backend refused (-1): TTL-only cover is unsafe on a private/loopback peer; no fallback was sent"
+            Regex("(?i)fake\\s*\\([^)]*\\bmd5\\b").containsMatchIn(dsl) ->
+                "VLESS deception backend refused (-1): TCP_MD5SIG or pipe/vmsplice unavailable; no fallback was sent"
+            else -> "VLESS deception backend refused (-1): pipe/vmsplice or socket option unavailable; no fallback was sent"
+        }
+        -3 -> "VLESS deception failed (-3): native send/drain/restore failed after queueing (possibly partial); connection closed, never replayed"
+        else -> "VLESS deception returned unexpected native result ($result); connection closed, never replayed"
     }
 
     /** Per-send decoy settings; never mutates the independent Shroudly engine configuration. */

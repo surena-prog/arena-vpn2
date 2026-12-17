@@ -34,6 +34,7 @@ run_gate "Shroudly C11 test suites" bash scripts/test-shroudly-c.sh
 # what the bridge calls; this tests the bridge, which is where the "an unknown
 # preset must be refused, not clamped to preset 0" guard lives.
 run_gate "Shroudly JNI bridge" bash scripts/test-shroudly-jni.sh
+run_gate "LN-31 real TLS/WebSocket/VLESS loopback" python3 scripts/test-vless-deception.py
 
 # Sub-second, no toolchain needed. A flag the host emits but the core does not parse, or a JNI
 # method with no export, fails here instead of on a device.

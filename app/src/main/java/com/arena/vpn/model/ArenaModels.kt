@@ -189,7 +189,9 @@ data class NetworkSenseSnapshot(
             ""
         }
         val ipPart = when {
-            ipVerdict == SenseIpVerdict.OFFLINE -> if (isFa) "آزمون شبکه ناموفق" else "Probes failed"
+            ipVerdict == SenseIpVerdict.OFFLINE -> if (quicUdp443Open) {
+                if (isFa) "آزمون TLS ناموفق" else "TLS probes failed"
+            } else if (isFa) "آزمون شبکه ناموفق" else "Probes failed"
             ipv6PhantomDetected -> if (isFa) "IPv4 (ضد IPv6 شبحی)" else "IPv4 (Phantom-V6 Guard)"
             runtimeDowngradedIpv6 -> "IPv4-Fallback"
             ipVerdict == SenseIpVerdict.IPV6_ONLY -> "IPv6-Only ✓"
@@ -197,7 +199,11 @@ data class NetworkSenseSnapshot(
             ipv6WireReachable && ipv4Reachable -> "Dual (V4⚡)"
             else -> "IPv4"
         }
-        val quicPart = if (quicUdp443Open) "QUIC" else "TCP"
+        val quicPart = when {
+            quicUdp443Open -> "QUIC"
+            ipVerdict == SenseIpVerdict.OFFLINE -> if (isFa) "QUIC نامشخص" else "QUIC?"
+            else -> "TCP"
+        }
         return "$linkPrefix$ipPart • $quicPart • MTU $recommendedTunMtu"
     }
 
@@ -210,7 +216,9 @@ data class NetworkSenseSnapshot(
         }
         val ipDesc = when {
             ipVerdict == SenseIpVerdict.OFFLINE ->
-                if (isFa) "هدف‌های آزمون شبکه پاسخ ندادند؛ وضعیت اینترنت قطعی نیست" else "Network probe targets did not respond; overall connectivity is unknown"
+                if (quicUdp443Open) {
+                    if (isFa) "هدف‌های TLS پاسخ ندادند؛ QUIC پاسخ داد" else "TLS probe targets did not respond; QUIC responded"
+                } else if (isFa) "هدف‌های آزمون شبکه پاسخ ندادند؛ وضعیت اینترنت قطعی نیست" else "Network probe targets did not respond; overall connectivity is unknown"
             ipv6PhantomDetected ->
                 if (isFa) "فقط IPv4 (سیاه‌چاله IPv6 مودم مهار شد)" else "IPv4-Only (Phantom Router IPv6 blocked)"
             runtimeDowngradedIpv6 ->
@@ -224,10 +232,10 @@ data class NetworkSenseSnapshot(
             else ->
                 if (isFa) "خط استاندارد IPv4 (${ipv4RttMs}ms)" else "IPv4 Wire (${ipv4RttMs}ms)"
         }
-        val quicDesc = if (quicUdp443Open) {
-            if (isFa) "QUIC باز" else "QUIC Open"
-        } else {
-            if (isFa) "هدایت به TCP" else "Steer TCP"
+        val quicDesc = when {
+            quicUdp443Open -> if (isFa) "QUIC باز" else "QUIC Open"
+            ipVerdict == SenseIpVerdict.OFFLINE -> if (isFa) "وضعیت QUIC نامشخص" else "QUIC unknown"
+            else -> if (isFa) "هدایت به TCP" else "Steer TCP"
         }
         return "$linkTag$ipDesc • $quicDesc • MTU $recommendedTunMtu"
     }

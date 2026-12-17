@@ -70,22 +70,32 @@ static int build_client_hello(uint8_t *buf, int cap, const char *host,
 
 
 
-static int capture, drain_fail, splice_fail, splice_calls, splice_fail_after, pieces;
+static int capture, drain_fail, splice_fail, splice_calls, splice_fail_after, pieces, vmsplice_fail;
 static uint8_t wire[65536];
 static int wire_len;
+static const uint8_t *pending_page;
+static size_t pending_offset;
 ssize_t __real_vmsplice(int fd, const struct iovec *vec, size_t count, unsigned flags);
 ssize_t __wrap_vmsplice(int fd, const struct iovec *vec, size_t count, unsigned flags) {
+  if (vmsplice_fail) { errno = EPERM; return -1; }
   if (capture) {
-    assert(count == 1 && wire_len + vec[0].iov_len <= sizeof(wire));
-    memcpy(wire + wire_len, vec[0].iov_base, vec[0].iov_len);
-    wire_len += (int)vec[0].iov_len; ++pieces;
+    long page = sysconf(_SC_PAGESIZE);
+    assert(count == 1 && page > 0 && vec[0].iov_len == (size_t)page);
+    assert(((uintptr_t)vec[0].iov_base & ((size_t)page - 1)) == 0);
+    pending_page = vec[0].iov_base; pending_offset = 0;
   }
   return __real_vmsplice(fd, vec, count, flags);
 }
 ssize_t __real_splice(int fdin, off_t *in, int fdout, off_t *out, size_t n, unsigned flags);
 ssize_t __wrap_splice(int fdin, off_t *in, int fdout, off_t *out, size_t n, unsigned flags) {
   if (splice_fail || (splice_fail_after && splice_calls++ >= splice_fail_after)) { errno = EIO; return -1; }
-  return __real_splice(fdin, in, fdout, out, n, flags);
+  ssize_t moved = __real_splice(fdin, in, fdout, out, n, flags);
+  if (capture && moved > 0) {
+    assert(pending_page && wire_len + moved <= (ssize_t)sizeof(wire));
+    memcpy(wire + wire_len, pending_page + pending_offset, (size_t)moved);
+    wire_len += (int)moved; pending_offset += (size_t)moved; ++pieces;
+  }
+  return moved;
 }
 int __real_sock_wait_sent_drained(sock_t s, int timeout);
 int __wrap_sock_wait_sent_drained(sock_t s, int timeout) {
@@ -143,6 +153,21 @@ static void tests(void) {
   fake_thread_override_end(); fake_thread_override_begin("a-cover-host-that-does-not-fit.example.org", 4);
   assert(deception_send_tls(-1, AF_INET, real, n, &st, fake_ttl_generation()) == -2);
   fake_thread_override_end(); fake_thread_override_begin("cover.example.org", 4);
+  /* Auto never exposes the real SNI, including when it matches a candidate or padded cover. */
+  const char *hosts[] = { "a.b", "x.wikipedia.org", "www.wikipedia.org", "origin.example.org" };
+  for (unsigned i = 0; i < sizeof(hosts)/sizeof(*hosts); ++i) {
+    int len = build_client_hello(real, sizeof(real), hosts[i], 32, 0);
+    proto_info real_info, auto_info;
+    proto_inspect(real, (size_t)len, &real_info);
+    fake_thread_override_end(); fake_thread_override_begin("", 4);
+    assert(fake_build_deception_preview(got, real, len, &real_info));
+    proto_inspect(got, (size_t)len, &auto_info);
+    assert(auto_info.host_len == real_info.host_len && strcmp(auto_info.host, hosts[i]) != 0);
+  }
+  n = build_client_hello(real, sizeof(real), "origin.example.org", 32, 1);
+  fake_thread_override_end(); fake_thread_override_begin("origin.example.org", 4);
+  assert(deception_send_tls(-1, AF_INET, real, n, &st, fake_ttl_generation()) == -2);
+  fake_thread_override_end(); fake_thread_override_begin("cover.example.org", 4);
   /* A queued but undrained cover is terminal. No real release / ordinary fallback. */
   pair(&c, &s); drain_fail = 1;
   assert(deception_send_tls(c, AF_INET, real, n, &st, fake_ttl_generation()) == -3);
@@ -156,6 +181,24 @@ static void tests(void) {
   assert(deception_send_tls(c, AF_INET, real, n, &st, fake_ttl_generation()) == -3);
   assert(splice_calls >= 2); splice_fail_after = 0; close(c);
   assert(recv(s, got, sizeof(got), 0) <= 0); close(s);
+  pair(&c, &s); vmsplice_fail = 1;
+  assert(deception_send_tls(c, AF_INET, real, n, &st, fake_ttl_generation()) == -1);
+  vmsplice_fail = 0; assert(sock_get_ttl(c, AF_INET) == saved); close(c);
+  assert(recv(s, got, sizeof(got), 0) == 0); close(s);
+  /* A fragmented ClientHello is buffered and released with exact provider record framing. */
+  assert(strategy_parse("fake(md5),split(midsld),split(sni)", &st) == 0);
+  uint8_t fragmented[1100], flat[1100]; int cut = 18;
+  memcpy(fragmented, real, (size_t)cut); put16(fragmented + 3, cut - 5);
+  fragmented[cut] = 22; fragmented[cut+1] = 3; fragmented[cut+2] = 1; put16(fragmented + cut + 3, n - cut);
+  memcpy(fragmented + cut + 5, real + cut, (size_t)(n - cut));
+  pair(&c, &s); capture = 1; wire_len = 0; pieces = 0;
+  assert(deception_send_tls(c, AF_INET, fragmented, n + 5, &st, fake_ttl_generation()) == n + 5);
+  capture = 0; assert(wire_len == n + 5 && pieces >= 3);
+  assert(read_full(s, got, n + 5) == n + 5 && memcmp(got, fragmented, (size_t)(n + 5)) == 0);
+  assert(memcmp(wire, fragmented, (size_t)(n + 5)) != 0 && memcmp(wire, fragmented, 5) == 0);
+  memcpy(flat, wire, (size_t)cut); memcpy(flat + cut, wire + cut + 5, (size_t)(n - cut)); put16(flat + 3, n - 5);
+  proto_inspect(flat, (size_t)n, &pi); assert(pi.host_len == 18 && memmem(flat + pi.host_off, (size_t)pi.host_len, "cover.example.org", 17));
+  close(c); close(s);
   /* TTL-only deception cannot safely expire on a private/loopback path. */
   assert(strategy_parse("fake,split(midsld)", &st) == 0);
   pair(&c, &s);
