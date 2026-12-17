@@ -1732,6 +1732,17 @@ fn spawn_reader(
     })
 }
 
+fn tracked_probe(
+    sid: u64,
+    local: Ipv4Addr,
+    tracker: &mut masque::DnsProbeTracker,
+) -> Result<Vec<u8>> {
+    let packet = masque::build_dns_probe_packet(local);
+    let encoded = masque::encode_ip_datagram(sid, &packet)?;
+    tracker.remember(&packet);
+    Ok(encoded)
+}
+
 fn encode_ip_datagram_into(stream_id: u64, ip_packet: &[u8], out: &mut Vec<u8>) -> Result<()> {
     let qsid = masque::quarter_stream_id(stream_id);
     let ctx = consts::CONNECT_IP_CONTEXT_ID;
@@ -2159,6 +2170,7 @@ pub async fn run(
     let mut ready_fired = false;
     let mut validate_deadline: Option<Instant> = None;
     let mut validate_successes: u32 = 0;
+    let mut tracker = masque::DnsProbeTracker::default();
     let primer = if cfg.opener != Opener::NONE {
         configured_primer()
     } else {
@@ -2471,6 +2483,7 @@ pub async fn run(
                 if let Some(sid) = req_stream {
                     let probe = masque::build_dns_probe_packet(cfg.local_ipv4);
                     if encode_ip_datagram_into(sid, &probe, &mut enc_buf).is_ok() {
+                        tracker.remember(&probe);
                         if let Err(e) = conn.dgram_send(&enc_buf) {
                             log::trace!("data-plane probe send: {e}");
                         }
@@ -2673,6 +2686,7 @@ pub async fn run(
             if connect_ip_ready && data_check && !ready_fired {
                 let probe = masque::build_dns_probe_packet(cfg.local_ipv4);
                 if encode_ip_datagram_into(sid, &probe, &mut enc_buf).is_ok() {
+                    tracker.remember(&probe);
                     let _ = conn.dgram_send(&enc_buf);
                 }
             }
@@ -2692,10 +2706,11 @@ pub async fn run(
             req_stream,
             &internals.inbound_tx,
             &mut pending_inbound,
+            &mut tracker,
         );
 
-        if got_data && !ready_fired {
-            validate_successes += 1;
+        if got_data > 0 && !ready_fired {
+            validate_successes += got_data;
             log::debug!(
                 "[*] masque data-plane round-trip {}/{} confirmed",
                 validate_successes,
@@ -2720,9 +2735,10 @@ pub async fn run(
                         .to_string(),
                 );
             } else if let Some(sid) = req_stream {
-                // Chain a fresh probe immediately upon reply so edge/1.1.1.1 never deduplicates it.
+                // Chain a fresh probe immediately upon reply so an edge cannot deduplicate it.
                 let probe = masque::build_dns_probe_packet(cfg.local_ipv4);
                 if encode_ip_datagram_into(sid, &probe, &mut enc_buf).is_ok() {
+                    tracker.remember(&probe);
                     let _ = conn.dgram_send(&enc_buf);
                 }
             }
@@ -2933,20 +2949,23 @@ fn drain_datagrams(
     req_stream: Option<u64>,
     inbound_tx: &mpsc::Sender<Vec<u8>>,
     pending_inbound: &mut VecDeque<Vec<u8>>,
-) -> bool {
+    tracker: &mut masque::DnsProbeTracker,
+) -> u32 {
     let sid = match req_stream {
         Some(s) => s,
-        None => return false,
+        None => return 0,
     };
 
-    let mut delivered = false;
+    let mut delivered = 0;
     let mut backpressured = drain_pending_inbound(pending_inbound, inbound_tx);
 
     while pending_inbound.len() < MAX_PENDING_INBOUND {
         match conn.dgram_recv_buf() {
             Ok(raw) => match masque::decode_ip_datagram_owned(raw, sid) {
                 Ok(Some(ip_packet)) => {
-                    delivered = true;
+                    if tracker.accept(&ip_packet).is_some() {
+                        delivered += 1;
+                    }
                     if backpressured {
                         pending_inbound.push_back(ip_packet);
                         continue;
@@ -3538,12 +3557,12 @@ pub async fn verify_masque(p: &VerifyParams) -> Result<Duration> {
     let mut req_stream: Option<u64> = None;
 
     let data_check = masque::data_check_enabled();
-    let probe =
-        |sid| masque::encode_ip_datagram(sid, &masque::build_dns_probe_packet(p.local_ipv4));
+    let mut tracker = masque::DnsProbeTracker::default();
     let mut connect_ip_ok = false;
     let mut last_probe = Instant::now();
     let mut dgram_buf = vec![0u8; 65535];
     let mut probe_successes: u32 = 0;
+    let mut best_probe_rtt: Option<Duration> = None;
 
     let start = Instant::now();
     let deadline = start + p.timeout;
@@ -3634,7 +3653,9 @@ pub async fn verify_masque(p: &VerifyParams) -> Result<Duration> {
                                     }
                                     connect_ip_ok = true;
                                     if let Some(sid) = req_stream {
-                                        if let Ok(framed) = probe(sid) {
+                                        if let Ok(framed) =
+                                            tracked_probe(sid, p.local_ipv4, &mut tracker)
+                                        {
                                             let _ = conn.dgram_send(&framed);
                                         }
                                     }
@@ -3657,7 +3678,7 @@ pub async fn verify_masque(p: &VerifyParams) -> Result<Duration> {
         if connect_ip_ok {
             if last_probe.elapsed() >= Duration::from_millis(700) {
                 if let Some(sid) = req_stream {
-                    if let Ok(framed) = probe(sid) {
+                    if let Ok(framed) = tracked_probe(sid, p.local_ipv4, &mut tracker) {
                         let _ = conn.dgram_send(&framed);
                     }
                 }
@@ -3668,18 +3689,21 @@ pub async fn verify_masque(p: &VerifyParams) -> Result<Duration> {
                 loop {
                     match conn.dgram_recv(&mut dgram_buf) {
                         Ok(n) => {
-                            if let Ok(Some(_)) = masque::decode_ip_datagram(&dgram_buf[..n], sid) {
+                            if let Ok(Some(packet)) =
+                                masque::decode_ip_datagram(&dgram_buf[..n], sid)
+                            {
+                                let Some(sample_rtt) = tracker.accept(&packet) else {
+                                    continue;
+                                };
+                                best_probe_rtt = Some(
+                                    best_probe_rtt
+                                        .map_or(sample_rtt, |previous| previous.min(sample_rtt)),
+                                );
                                 probe_successes += 1;
                                 if probe_successes >= masque::DATA_PROBE_REQUIRED_SUCCESSES {
-                                    let rtt = conn
-                                        .path_stats()
-                                        .next()
-                                        .map(|ps| ps.rtt)
-                                        .filter(|d| !d.is_zero())
-                                        .unwrap_or_else(|| start.elapsed());
-                                    return Ok(rtt);
+                                    return Ok(best_probe_rtt.unwrap_or_else(|| start.elapsed()));
                                 }
-                                if let Ok(framed) = probe(sid) {
+                                if let Ok(framed) = tracked_probe(sid, p.local_ipv4, &mut tracker) {
                                     let _ = conn.dgram_send(&framed);
                                 }
                                 last_probe = Instant::now();

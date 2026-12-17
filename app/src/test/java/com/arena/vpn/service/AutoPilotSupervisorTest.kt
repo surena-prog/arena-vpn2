@@ -307,6 +307,39 @@ class AutoPilotSupervisorTest {
     }
 
     @Test
+    fun `known UDP failure skips selected H3 peer but preserves selected H2 peer and fragmentation`() {
+        val peer = "162.159.199.2:443"
+        val settings = GlobalSettings(autoPilotEnabled = true, perIspCacheEnabled = false)
+        val blocked = NetworkDiagnosisResult(udpQuicReachable = false, tcpTlsFragmentReachable = false,
+            cloudflareEdgeReachable = false, recommendedStrategy = RecommendedStrategy.EMERGENCY_OVERLAY)
+        val h3 = AutoPilotSupervisor.buildCascadeSteps(ArenaProfile(protocol = AetherProtocol.MASQUE_H3, customPeer = peer), settings, blocked, null)
+        assertFalse(h3.any { it.candidateProfile.protocol == AetherProtocol.MASQUE_H3 })
+        assertTrue(h3.any { it.candidateProfile.protocol == AetherProtocol.MASQUE_H2 })
+
+        val selected = ArenaProfile(protocol = AetherProtocol.MASQUE_H2, customPeer = peer, h2Peer = peer,
+            fragmentSize = "4-12", fragmentDelay = "1-3")
+        val h2 = AutoPilotSupervisor.buildCascadeSteps(selected, settings, blocked, null)
+        val first = h2.first().candidateProfile
+        assertEquals(peer, first.customPeer)
+        assertEquals(peer, first.h2Peer)
+        assertEquals("4-12", first.fragmentSize)
+        assertEquals("1-3", first.fragmentDelay)
+        val avoided = AutoPilotSupervisor.buildCascadeSteps(selected, settings, blocked, null, avoidEndpoints = setOf(peer))
+        val fresh = avoided.first().candidateProfile
+        assertEquals("", fresh.customPeer)
+        assertEquals("", fresh.h2Peer)
+        val locked = AutoPilotSupervisor.buildCascadeSteps(selected.copy(lockPeerNoRescan = true), settings, blocked, null, avoidEndpoints = setOf(peer))
+        assertEquals(peer, locked.first().candidateProfile.customPeer)
+        assertEquals(peer, locked.first().candidateProfile.h2Peer)
+        val manual = AutoPilotSupervisor.buildCascadeSteps(selected.copy(customPeer = ""), settings.copy(autoPilotEnabled = false), blocked, null, avoidEndpoints = setOf(peer))
+        assertEquals("", manual.first().candidateProfile.h2Peer)
+        val distinct = "162.159.198.2:443"
+        val distinctH2 = AutoPilotSupervisor.buildCascadeSteps(selected.copy(h2Peer = distinct), settings, blocked, null, avoidEndpoints = setOf(peer))
+        assertEquals("", distinctH2.first().candidateProfile.customPeer)
+        assertEquals(distinct, distinctH2.first().candidateProfile.h2Peer)
+    }
+
+    @Test
     fun `P1-02 cascade prioritizes Psiphon and Tor when Cloudflare edges are unreachable`() {
         val base = ArenaProfile(name = "Emergency Test")
         val settings = GlobalSettings(autoPilotEnabled = true)

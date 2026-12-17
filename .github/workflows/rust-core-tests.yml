@@ -61,7 +61,7 @@ jobs:
           : > /tmp/aether-test.log
           rc=0
           failed_filters=""
-          for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::ooo_initial_tests quic::tests quic::masque_sni_tests provision::tests config::tests tls::tests::the_fingerprint_is_chromes tls::tests::the_client_hello_carries_the_fingerprint tls::tests::ln21_seed_ech_config_list; do
+          for filter in ffi::tests stats::tests cli::tests exitloc::tests bridges::tests noize::tests quic::ooo_initial_tests quic::tests quic::masque_sni_tests auto_transport::tests prober::tests masque_h2::tests masque::tests provision::tests config::tests tls::tests::the_fingerprint_is_chromes tls::tests::the_client_hello_carries_the_fingerprint tls::tests::ln21_seed_ech_config_list; do
             echo "===== cargo test --lib $filter =====" >> /tmp/aether-test.log
             cargo test --lib -- --nocapture "$filter" > /tmp/aether-filter.log 2>&1
             filter_rc=$?
@@ -102,10 +102,10 @@ jobs:
           fi
 
   # `rust/arena-jni` links the same `core/aether` and carries the JNI-bridge logic that no other
-  # job executes: its nine `#[test]`s (QUIC VN probe layout, fragmented ClientHello splitting, the
-  # DPI scope-classification table, the MASQUE-in-MASQUE live-status shape) were compiled by every
-  # Android build and never run — the exact gap the `aether` job above was written to close, left
-  # open for the crate that actually ships in the APK (BUG-2026-259).
+  # job executes: its unit tests (QUIC VN probe layout, fragmented ClientHello splitting, the
+  # DPI scope-classification table, upload-volume TLS/HTTP and MASQUE-in-MASQUE live-status shape)
+  # were compiled by every Android build and never run — the exact gap the `aether` job above was
+  # written to close, left open for the crate that actually ships in the APK (BUG-2026-259).
   #
   # It is kept out of `quick-check.yml` on purpose: boring-sys builds BoringSSL through
   # cmake+ninja and is far too heavy for a <90s gate. It runs on the same Rust-source triggers as
@@ -150,8 +150,8 @@ jobs:
           # prevent, so the count is asserted rather than inferred from the exit code.
           passed=$(awk '/^test result: ok\./ {sum += $4} END {print sum+0}' /tmp/arena-jni-test.log)
           echo "Executed ${passed} arena-jni unit test(s)."
-          if [ "$rc" -eq 0 ] && [ "${passed:-0}" -lt 9 ]; then
-            echo "::error title=ArenaJniRustTestsDidNotRun::Only ${passed} test(s) ran; expected at least 9 (the JNI bridge unit tests)."
+          if [ "$rc" -eq 0 ] && [ "${passed:-0}" -lt 15 ]; then
+            echo "::error title=ArenaJniRustTestsDidNotRun::Only ${passed} test(s) ran; expected at least 15 (the JNI bridge and upload-volume unit tests)."
             exit 1
           fi
           if [ "$rc" -ne 0 ]; then

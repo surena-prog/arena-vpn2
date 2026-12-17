@@ -3,7 +3,7 @@ use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use boring::pkey::PKey;
@@ -58,11 +58,52 @@ const H2_XRAY_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Remembers the last TLS fragmentation fallback stage that bypassed on-path DPI
 /// so subsequent connections, pool slots, and reconnects skip repeated stage-0 RSTs.
-static LEARNED_FRAGMENT_STAGE: AtomicU8 = AtomicU8::new(0);
+type FragmentKey = (SocketAddr, String, String);
+static LEARNED_FRAGMENT_STAGES: OnceLock<parking_lot::Mutex<VecDeque<(FragmentKey, u8)>>> =
+    OnceLock::new();
+
+fn fragment_key(peer: SocketAddr, sni: &str, fragment: FragmentConfig) -> FragmentKey {
+    let shape = if fragment.enabled {
+        format!(
+            "{:?}:{}:{}:{}:{}:{}:{}",
+            fragment.mode,
+            fragment.size_min,
+            fragment.size_max,
+            fragment.delay_min_ms,
+            fragment.delay_max_ms,
+            fragment.sni_split,
+            fragment.header_split
+        )
+    } else {
+        "off".to_string()
+    };
+    (peer, sni.to_string(), shape)
+}
+
+fn learned_fragment_stage(key: &FragmentKey) -> u8 {
+    LEARNED_FRAGMENT_STAGES
+        .get_or_init(Default::default)
+        .lock()
+        .iter()
+        .find_map(|(known, stage)| (known == key).then_some(*stage))
+        .unwrap_or(0)
+}
+
+fn remember_fragment_stage(key: FragmentKey, stage: u8) {
+    let mut learned = LEARNED_FRAGMENT_STAGES.get_or_init(Default::default).lock();
+    learned.retain(|(known, _)| known != &key);
+    if learned.len() >= 64 {
+        learned.pop_front();
+    }
+    learned.push_back((key, stage));
+}
 
 #[cfg(test)]
 pub(crate) fn reset_learned_fragment_stage() {
-    LEARNED_FRAGMENT_STAGE.store(0, Ordering::Relaxed);
+    LEARNED_FRAGMENT_STAGES
+        .get_or_init(Default::default)
+        .lock()
+        .clear();
 }
 
 #[derive(Default)]
@@ -165,10 +206,10 @@ fn log_or_debug(quiet: bool, msg: String) {
 
 const DATA_PROBE_RESEND: Duration = Duration::from_millis(700);
 
-fn data_probe(local: Ipv4Addr) -> Bytes {
-    Bytes::from(masque::encode_datagram_capsule(
-        &masque::build_dns_probe_packet(local),
-    ))
+fn data_probe(local: Ipv4Addr, tracker: &mut masque::DnsProbeTracker) -> Bytes {
+    let packet = masque::build_dns_probe_packet(local);
+    tracker.remember(&packet);
+    Bytes::from(masque::encode_datagram_capsule(&packet))
 }
 
 fn h2_keepalive_interval() -> Duration {
@@ -396,6 +437,28 @@ fn stage_plan(start: u8, max_stage: u8) -> Vec<u8> {
     stages
 }
 
+/// The configured TCP split is a first attempt, not a veto on other DPI-safe splits.
+/// Arena enables it automatically on H2; if it gets reset, trying only that one shape
+/// leaves 443/other edges untested. Explicit OOB/disorder modes still opt into a single
+/// shape, and ECH never falls back to a clear handshake.
+fn allows_stage_fallback(
+    local: bool,
+    stage_idx: usize,
+    stages: &[u8],
+    ech: bool,
+    fragment: FragmentConfig,
+) -> bool {
+    !local
+        && stage_idx + 1 < stages.len()
+        && (!fragment.enabled
+            || !matches!(fragment.mode, FragmentMode::Oob | FragmentMode::Disorder))
+        && (stage_idx > 0
+            || stages[stage_idx] > 0
+            || ech
+            || !fragment.enabled
+            || matches!(fragment.mode, FragmentMode::Tcp | FragmentMode::TlsRecord))
+}
+
 /// Opens the TLS connection the HTTP/2 carrier runs on: dials the peer and shakes
 /// hands, offering the ECHConfigList of `cfg` when it has one. A server that turns that
 /// config down hands back the one it holds now; the handshake is made once more with
@@ -408,12 +471,14 @@ async fn connect_tls(
     let mut retried_ech = false;
     let is_local = cfg.peer.ip().is_loopback();
     let allow_oob = crate::upstream::configured().is_none() && !is_local;
-    let use_sticky = !is_local && ech.is_none() && !fragment.enabled;
+    let use_sticky = !is_local
+        && ech.is_none()
+        && (!fragment.enabled
+            || matches!(fragment.mode, FragmentMode::Tcp | FragmentMode::TlsRecord));
+    let sticky_key = fragment_key(cfg.peer, &cfg.sni, fragment);
     let max_stage: u8 = if allow_oob && ech.is_none() { 5 } else { 2 };
     let initial_stage = if use_sticky {
-        LEARNED_FRAGMENT_STAGE
-            .load(Ordering::Relaxed)
-            .min(max_stage)
+        learned_fragment_stage(&sticky_key).min(max_stage)
     } else {
         0
     };
@@ -465,7 +530,7 @@ async fn connect_tls(
                 }
                 verify_alpn_h2(tls.ssl().selected_alpn_protocol())?;
                 if use_sticky {
-                    LEARNED_FRAGMENT_STAGE.store(fallback_stage, Ordering::Relaxed);
+                    remember_fragment_stage(sticky_key, fallback_stage);
                 }
                 log::debug!("[h2] tls session resumed={}", tls.ssl().session_reused());
                 return Ok(tls);
@@ -493,14 +558,8 @@ async fn connect_tls(
                     retried_ech = true;
                     continue;
                 }
-                let can_fallback = !is_local
-                    && stage_idx + 1 < stages.len()
-                    && crate::fragment::is_dpi_handshake_error(&message)
-                    && (stage_idx > 0
-                        || fallback_stage > 0
-                        || ech.is_some()
-                        || !fragment.enabled
-                        || fragment.mode == FragmentMode::TlsRecord);
+                let can_fallback = crate::fragment::is_dpi_handshake_error(&message)
+                    && allows_stage_fallback(is_local, stage_idx, &stages, ech.is_some(), fragment);
                 if can_fallback {
                     stage_idx += 1;
                     let next_stage = stages[stage_idx];
@@ -516,13 +575,8 @@ async fn connect_tls(
             }
             Err(_) => {
                 let message = format!("TLS handshake timed out after {:?}", H2_STAGE_TLS_TIMEOUT);
-                let can_fallback = !is_local
-                    && stage_idx + 1 < stages.len()
-                    && (stage_idx > 0
-                        || fallback_stage > 0
-                        || ech.is_some()
-                        || !fragment.enabled
-                        || fragment.mode == FragmentMode::TlsRecord);
+                let can_fallback =
+                    allows_stage_fallback(is_local, stage_idx, &stages, ech.is_some(), fragment);
                 if can_fallback {
                     stage_idx += 1;
                     let next_stage = stages[stage_idx];
@@ -672,10 +726,10 @@ pub async fn verify_h2(cfg: &H2TunnelConfig, timeout: Duration) -> Result<Durati
         let mut capsules = CapsuleParser::new();
         // Each probe uses a fresh IP ID, UDP src port, and DNS tx_id so edge/resolver
         // never deduplicates the follow-up probe and stalls on the 700ms resend timer.
-        let mut probe_sent = Instant::now();
+        let mut tracker = masque::DnsProbeTracker::default();
         send_capsule_driving(
             &mut send_stream,
-            data_probe(cfg.local_ipv4),
+            data_probe(cfg.local_ipv4, &mut tracker),
             &mut connection,
         )
         .await?;
@@ -707,10 +761,8 @@ pub async fn verify_h2(cfg: &H2TunnelConfig, timeout: Duration) -> Result<Durati
                             loop {
                                 match capsules.next_capsule()? {
                                     Some(Capsule::Datagram(payload)) => {
-                                        if masque::strip_datagram_context_owned(payload).is_none() {
-                                            continue;
-                                        }
-                                        let sample_rtt = probe_sent.elapsed();
+                                        let Some(pkt) = masque::strip_datagram_context_owned(payload) else { continue };
+                                        let Some(sample_rtt) = tracker.accept(&pkt) else { continue };
                                         best_probe_rtt = Some(
                                             best_probe_rtt.map_or(sample_rtt, |prev| prev.min(sample_rtt)),
                                         );
@@ -724,8 +776,7 @@ pub async fn verify_h2(cfg: &H2TunnelConfig, timeout: Duration) -> Result<Durati
                                             let _ = tokio::time::timeout(PROBE_CLOSE_GRACE, &mut connection).await;
                                             return Ok(rtt);
                                         }
-                                        probe_sent = Instant::now();
-                                        send_capsule_driving(&mut send_stream, data_probe(cfg.local_ipv4), &mut connection).await?;
+                                        send_capsule_driving(&mut send_stream, data_probe(cfg.local_ipv4, &mut tracker), &mut connection).await?;
                                         resend.reset();
                                     }
                                     Some(_) => continue,
@@ -743,8 +794,7 @@ pub async fn verify_h2(cfg: &H2TunnelConfig, timeout: Duration) -> Result<Durati
                 }
 
                 _ = resend.tick() => {
-                    probe_sent = Instant::now();
-                    send_capsule_driving(&mut send_stream, data_probe(cfg.local_ipv4), &mut connection).await?;
+                    send_capsule_driving(&mut send_stream, data_probe(cfg.local_ipv4, &mut tracker), &mut connection).await?;
                 }
             }
         }
@@ -1031,6 +1081,7 @@ where
     let quiet = cfg.quiet;
     let mut ready_fired = false;
     let mut validate_successes: u32 = 0;
+    let mut tracker = masque::DnsProbeTracker::default();
     let stats = Arc::new(H2Stats::default());
 
     let mut recv_body = response.into_body();
@@ -1051,7 +1102,11 @@ where
 
     let mut validate_deadline: Option<tokio::time::Instant> = None;
     if data_check {
-        if sender_tx.send(data_probe(cfg.local_ipv4)).await.is_err() {
+        if sender_tx
+            .send(data_probe(cfg.local_ipv4, &mut tracker))
+            .await
+            .is_err()
+        {
             log::debug!("[h2] initial data-plane probe: the send path is gone");
         }
         validate_deadline = Some(tokio::time::Instant::now() + masque::validation_timeout());
@@ -1222,13 +1277,14 @@ where
                         stats.sfq_hi.load(Ordering::Relaxed),
                         stats.sfq_bulk.load(Ordering::Relaxed),
                         pending_inbound.len(),
-                        LEARNED_FRAGMENT_STAGE.load(Ordering::Relaxed),
+                        learned_fragment_stage(&fragment_key(cfg.peer, &cfg.sni,
+                            if cfg.fragment { FragmentConfig::from_env() } else { FragmentConfig::disabled() })),
                     );
                 }
             }
 
             _ = probe_interval.tick(), if data_check && !ready_fired => {
-                if sender_tx.try_send(data_probe(cfg.local_ipv4)).is_err() {
+                if sender_tx.try_send(data_probe(cfg.local_ipv4, &mut tracker)).is_err() {
                     log::trace!("[h2] data-plane probe resend was dropped");
                 }
             }
@@ -1358,7 +1414,7 @@ where
                             .await;
                             return Err(e);
                         }
-                        let got_data = match drain_capsules(&mut capsules, &mut pending_inbound, &addr_tx, chunk_len) {
+                        let got_data = match drain_capsules(&mut capsules, &mut pending_inbound, &addr_tx, chunk_len, &mut tracker) {
                             Ok(got) => got,
                             Err(e) => {
                                 shutdown_connection(
@@ -1385,8 +1441,8 @@ where
                             .await;
                             return Ok(());
                         }
-                        if got_data && !ready_fired {
-                            validate_successes += 1;
+                        if got_data > 0 && !ready_fired {
+                            validate_successes += got_data;
                             log::debug!(
                                 "[h2] data-plane round-trip {}/{} confirmed",
                                 validate_successes, masque::DATA_PROBE_REQUIRED_SUCCESSES
@@ -1404,7 +1460,7 @@ where
                                 }
                                 log_or_debug(quiet, "[h2] tunnel validated (end-to-end data confirmed); exposing socks5".to_string());
                             } else {
-                                if sender_tx.try_send(data_probe(cfg.local_ipv4)).is_err() {
+                                if sender_tx.try_send(data_probe(cfg.local_ipv4, &mut tracker)).is_err() {
                                     log::trace!("[h2] follow-up data-plane probe was dropped");
                                 }
                                 probe_interval.reset();
@@ -1641,8 +1697,9 @@ fn drain_capsules(
     pending_inbound: &mut VecDeque<(Vec<u8>, usize)>,
     addr_tx: &Option<mpsc::Sender<AssignedAddr>>,
     chunk_len: usize,
-) -> Result<bool> {
-    let mut delivered = false;
+    tracker: &mut masque::DnsProbeTracker,
+) -> Result<u32> {
+    let mut delivered = 0;
     let start_len = pending_inbound.len();
     loop {
         match capsules.next_capsule()? {
@@ -1651,7 +1708,9 @@ fn drain_capsules(
                     log::trace!("[h2] discarding a datagram that is not an ip packet");
                     continue;
                 };
-                delivered = true;
+                if tracker.accept(&pkt).is_some() {
+                    delivered += 1;
+                }
                 pending_inbound.push_back((pkt, 0));
             }
             Some(Capsule::AddressAssign(addrs)) => {
@@ -2094,6 +2153,79 @@ mod tests {
         let sni = stage_fragment_config(1, false, FragmentConfig::disabled());
         assert_eq!(sni.mode, FragmentMode::Tcp);
         assert!(sni.sni_split);
+
+        let configured = FragmentConfig::tcp_header_sni();
+        assert!(allows_stage_fallback(
+            false,
+            0,
+            &[0, 1, 2],
+            false,
+            configured
+        ));
+        assert!(!allows_stage_fallback(
+            true,
+            0,
+            &[0, 1, 2],
+            false,
+            configured
+        ));
+        assert!(!allows_stage_fallback(
+            false,
+            2,
+            &[0, 1, 2],
+            false,
+            configured
+        ));
+        assert!(!allows_stage_fallback(
+            false,
+            0,
+            &[0, 1, 2],
+            false,
+            FragmentConfig::tcp_oob_byte1()
+        ));
+        assert!(!allows_stage_fallback(
+            false,
+            0,
+            &[0, 1, 2],
+            true,
+            FragmentConfig::tcp_oob_byte1()
+        ));
+        assert!(allows_stage_fallback(
+            false,
+            0,
+            &[0, 1, 2],
+            true,
+            configured
+        ));
+        assert!(allows_stage_fallback(
+            false,
+            0,
+            &[0, 1, 2],
+            false,
+            FragmentConfig::tls_record_byte1()
+        ));
+
+        let peer = "162.159.199.2:443".parse().unwrap();
+        let other = "162.159.198.2:443".parse().unwrap();
+        let key = fragment_key(peer, "www.cloudflare.com", configured);
+        remember_fragment_stage(key.clone(), 3);
+        assert_eq!(learned_fragment_stage(&key), 3);
+        assert_eq!(
+            learned_fragment_stage(&fragment_key(other, "www.cloudflare.com", configured)),
+            0
+        );
+        assert_eq!(
+            learned_fragment_stage(&fragment_key(peer, "chatgpt.com", configured)),
+            0
+        );
+        assert_eq!(
+            learned_fragment_stage(&fragment_key(
+                peer,
+                "www.cloudflare.com",
+                FragmentConfig::disabled()
+            )),
+            0
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

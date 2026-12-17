@@ -2488,17 +2488,13 @@ class ArenaVpnService : VpnService() {
             latestNetworkSense?.let { it.ipv6WireReachable && !it.runtimeDowngradedIpv6 } == true ||
                 settings.effectiveVlessPreferIpv6()
             )
-        val apiEdges = if (profile.apiAddress.isNotBlank()) {
-            listOf(profile.apiAddress.trim())
-        } else {
-            AetherCommandBuilder.fallbackWarpApiEdges(preferIpv6 = preferIpv6)
-        }
+        val apiEdges = AetherCommandBuilder.registrationWarpApiEdges(profile, preferIpv6)
         for (edge in apiEdges) {
             if (cancelled()) return Result.failure(CancellationException())
             val stage2Args = AetherCommandBuilder.buildIdentityRegisterArgs(
                 which = which,
                 filesDir = filesDir,
-                profile = profile,
+                profile = AetherCommandBuilder.directRegistrationProfile(profile),
                 apiAddressOverride = edge,
                 fragmentSize = "12-28",
                 fragmentDelay = "2-6"

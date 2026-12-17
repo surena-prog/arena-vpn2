@@ -14,7 +14,7 @@ use crate::modes::{Listeners, TunnelError};
 use crate::{account, lastconn, noize, prober, tls};
 
 pub const AUTO_PORTS_H3: &[u16] = &[4443, 8095, 8443];
-pub const AUTO_PORTS_H2: &[u16] = &[4443, 8095, 443, 8443];
+pub const AUTO_PORTS_H2: &[u16] = &[443, 4443, 8095, 8443];
 
 pub const AUTO_SNI_POOL: &[&str] = &[
     "www.cloudflare.com",
@@ -279,14 +279,18 @@ pub fn build_waves(
         }
     }
 
+    let explicit_ports = prober::explicit_masque_ports().then(prober::configured_masque_ports);
     let h3_ports = forced_peer
         .map(|p| vec![p.port()])
+        .or_else(|| explicit_ports.clone())
         .unwrap_or_else(|| AUTO_PORTS_H3.to_vec());
     let h2_dedicated = forced_peer
         .map(|p| vec![p.port()])
-        .unwrap_or_else(|| vec![4443, 8095]);
+        .or_else(|| explicit_ports.clone())
+        .unwrap_or_else(|| vec![443, 4443, 8095]);
     let h2_all = forced_peer
         .map(|p| vec![p.port()])
+        .or(explicit_ports)
         .unwrap_or_else(|| AUTO_PORTS_H2.to_vec());
 
     let mut waves = Vec::new();
@@ -410,22 +414,20 @@ fn candidate_peers(
             }
         }
     }
-    // Append a diversified fallback slice from MASQUE_GATEWAYS_V4 behind the 4 fast anchors
-    // so --auto recovers if the 4 primary IPs are targeted on a given ISP.
-    if ip_family != "v6" {
-        if let Some(&primary_port) = ports.first() {
-            let mut added = 0usize;
-            for raw in prober::MASQUE_GATEWAYS_V4 {
-                if added >= AUTO_FALLBACK_V4_EXTRA {
-                    break;
-                }
-                if let Ok(ip) = raw.parse::<IpAddr>() {
-                    if !hosts.contains(&ip) {
-                        let addr = SocketAddr::new(ip, primary_port);
-                        if !out.contains(&addr) {
-                            out.push(addr);
-                            added += 1;
-                        }
+    // Diversify fallback IPs across ports as well as anchors. If 443 is filtered but 4443
+    // works on a non-anchor IP, a first-port-only fallback would never discover it.
+    if ip_family != "v6" && !ports.is_empty() {
+        let mut added = 0usize;
+        for raw in prober::MASQUE_GATEWAYS_V4 {
+            if added >= AUTO_FALLBACK_V4_EXTRA {
+                break;
+            }
+            if let Ok(ip) = raw.parse::<IpAddr>() {
+                if !hosts.contains(&ip) {
+                    let addr = SocketAddr::new(ip, ports[added % ports.len()]);
+                    if !out.contains(&addr) {
+                        out.push(addr);
+                        added += 1;
                     }
                 }
             }
@@ -974,7 +976,8 @@ mod tests {
         assert_eq!(all[1].label, "h3-aggressive");
         assert_eq!(all[1].noize_profile, "gfw");
         assert_eq!(all[2].label, "h2-dedicated-clean");
-        assert_eq!(all[2].ports, vec![4443, 8095]);
+        assert_eq!(all[2].ports, vec![443, 4443, 8095]);
+        assert_eq!(all[3].ports.first(), Some(&443));
         assert_eq!(all[3].label, "h2-sni-fragment");
         assert_eq!(all[3].frag_mode, "sni");
         assert_eq!(all[4].label, "h2-chunk-fragment");
@@ -995,6 +998,23 @@ mod tests {
         assert_eq!(h3_only[0].label, "h3-dedicated");
         assert_eq!(h3_only[1].label, "h3-aggressive");
         assert!(h3_only.iter().all(|w| w.transport == "h3"));
+    }
+
+    #[tokio::test]
+    async fn explicit_ports_retain_their_order_in_every_auto_wave() {
+        let ctx =
+            crate::settings::RuntimeContext::from_pairs([("AETHER_MASQUE_PORTS", "8443,443,8095")]);
+        ctx.scope(async {
+            let waves = build_waves(TransportPreference::Any, None, None);
+            assert!(waves.iter().all(|wave| wave.ports == vec![8443, 443, 8095]));
+            let forced = build_waves(
+                TransportPreference::Any,
+                None,
+                Some("162.159.199.2:500".parse().unwrap()),
+            );
+            assert!(forced.iter().all(|wave| wave.ports == vec![500]));
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -1158,6 +1178,9 @@ mod tests {
         assert_eq!(peers.len(), 8 + AUTO_FALLBACK_V4_EXTRA);
         let unique: std::collections::HashSet<SocketAddr> = peers.iter().copied().collect();
         assert_eq!(unique.len(), peers.len());
+        let fallback = &peers[8..];
+        assert!(fallback.iter().any(|peer| peer.port() == 4443));
+        assert!(fallback.iter().any(|peer| peer.port() == 8095));
     }
 
     #[test]

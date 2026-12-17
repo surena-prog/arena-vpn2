@@ -501,6 +501,11 @@ pub const MASQUE_PORTS: &[u16] = &[443, 500, 1701, 4500, 4443, 8443, 8095];
 
 pub const MASQUE_STEALTH_PORTS: &[u16] = &[4443, 8095, 8443, 443, 4500, 1701, 500];
 
+/// TCP/443 is ordinary HTTPS and must be attempted in the very first H2 batch.
+/// Preserve the dedicated alternatives, but do not put 443 behind a failed port's
+/// entire gateway wave. HTTP/3 retains its own stealth/dedicated preference.
+pub const MASQUE_H2_PORTS: &[u16] = &[443, 4443, 8095, 8443, 4500, 1701, 500];
+
 pub fn parse_masque_ports(raw: &str) -> Vec<u16> {
     let mut out = Vec::new();
     for part in raw.split(',') {
@@ -524,6 +529,37 @@ pub fn configured_masque_ports() -> Vec<u16> {
         }
     }
     MASQUE_PORTS.to_vec()
+}
+
+pub(crate) fn explicit_masque_ports() -> bool {
+    crate::settings::var("AETHER_MASQUE_PORTS")
+        .ok()
+        .is_some_and(|raw| !parse_masque_ports(&raw).is_empty())
+}
+
+/// Default TCP scan order without overriding an explicit `--masque-ports` list.
+pub fn configured_carrier_ports() -> Vec<u16> {
+    let ports = configured_masque_ports();
+    if crate::masque_h2::enabled() && !explicit_masque_ports() {
+        MASQUE_H2_PORTS.to_vec()
+    } else {
+        ports
+    }
+}
+
+fn interleaved_scan_ports(ports: &[u16], interleave: bool, h2: bool) -> Vec<u16> {
+    if interleave && ports == MASQUE_PORTS && !explicit_masque_ports() {
+        if h2 {
+            MASQUE_H2_PORTS
+        } else {
+            MASQUE_STEALTH_PORTS
+        }
+        .to_vec()
+    } else if ports.is_empty() {
+        vec![443]
+    } else {
+        ports.to_vec()
+    }
 }
 
 pub const MASQUE_CIDRS_V6: &[&str] = &[
@@ -855,6 +891,22 @@ pub async fn hunt_best_gateway_avoiding(
         .ok_or(AetherError::NoCleanEndpoint)
 }
 
+fn strategy_for_request(mode: ScanMode, want: usize) -> Strategy {
+    let mut st = mode.strategy();
+    if want > 1 {
+        st.target_successes = st.target_successes.max(want);
+        if st.early_exit_first {
+            st.early_exit_first = false;
+            st.quiet_after_first = if mode == ScanMode::Turbo {
+                Duration::from_secs(2)
+            } else {
+                st.per_probe_timeout
+            };
+        }
+    }
+    st
+}
+
 /// Scans for working MASQUE gateways and returns up to `want` distinct-IP fastest results
 /// (sorted quickest-first) so callers can both connect to the best edge and seed `lastconn`.
 pub async fn hunt_top_gateways_avoiding(
@@ -864,7 +916,7 @@ pub async fn hunt_top_gateways_avoiding(
     want: usize,
 ) -> Result<Vec<ProbeResult>> {
     let want = want.max(1);
-    let mut st = mode.strategy();
+    let mut st = strategy_for_request(mode, want);
     st.concurrency = crate::sysprofile::cap_concurrency(st.concurrency);
     let timeout = st.per_probe_timeout;
     let mut effective_ip = probe.ip;
@@ -877,13 +929,13 @@ pub async fn hunt_top_gateways_avoiding(
             return Err(AetherError::NoCleanEndpoint);
         }
     }
-    let effective_ports: &[u16] = if st.interleave_verified && probe.ports == MASQUE_PORTS {
-        MASQUE_STEALTH_PORTS
-    } else {
-        &probe.ports
-    };
+    let effective_ports = interleaved_scan_ports(
+        &probe.ports,
+        st.interleave_verified,
+        crate::masque_h2::enabled(),
+    );
     let team = zero_trust_mode();
-    let mut candidates = build_candidates(&st, effective_ports, effective_ip, team);
+    let mut candidates = build_candidates(&st, &effective_ports, effective_ip, team);
     if !team && !crate::masque_h2::enabled() {
         candidates = keep_h3_gateways(candidates);
         if want <= 1 {
@@ -924,7 +976,7 @@ pub async fn hunt_top_gateways_avoiding(
     let ironclad = mode == ScanMode::Ironclad;
     let probe_pace = st.probe_pace;
     let breaker = Arc::new(parking_lot::Mutex::new(DeadPortBreaker::new(
-        effective_ports,
+        &effective_ports,
     )));
     let producer_breaker = Arc::clone(&breaker);
     let byte_budget = Arc::new(ScanByteBudget::from_env());
@@ -1030,7 +1082,7 @@ pub async fn hunt_top_gateways_avoiding(
                                 "target": st.target_successes,
                             }),
                         );
-                        if st.early_exit_first && pr.guise == 0 {
+                        if st.early_exit_first && pr.guise == 0 && want <= 1 {
                             return Ok(vec![pr]);
                         }
                         let is_new_ip = distinct_ips.insert(pr.ip);
@@ -1292,13 +1344,8 @@ fn across_ports(candidates: Vec<(IpAddr, u16)>) -> Vec<(IpAddr, u16)> {
 }
 
 fn build_candidates(st: &Strategy, ports: &[u16], ip: IpScan, team: bool) -> Vec<(IpAddr, u16)> {
-    let effective_ports: Vec<u16> = if st.interleave_verified && ports == MASQUE_PORTS {
-        MASQUE_STEALTH_PORTS.to_vec()
-    } else if ports.is_empty() {
-        vec![443]
-    } else {
-        ports.to_vec()
-    };
+    let effective_ports =
+        interleaved_scan_ports(ports, st.interleave_verified, crate::masque_h2::enabled());
     let primary = effective_ports[0];
     let mut out: Vec<(IpAddr, u16)> = Vec::new();
     let mut seen: HashSet<(IpAddr, u16)> = HashSet::new();
@@ -1675,6 +1722,52 @@ mod tests {
     #[test]
     fn the_documented_default_masque_port_leads_the_sweep() {
         assert_eq!(MASQUE_PORTS.first(), Some(&443));
+    }
+
+    #[test]
+    fn h2_prioritizes_tcp_443_without_reordering_explicit_ports() {
+        assert_eq!(
+            interleaved_scan_ports(MASQUE_PORTS, true, true),
+            MASQUE_H2_PORTS
+        );
+        assert_eq!(
+            interleaved_scan_ports(MASQUE_PORTS, true, false),
+            MASQUE_STEALTH_PORTS
+        );
+        assert_eq!(
+            interleaved_scan_ports(&[8443, 443], true, true),
+            vec![8443, 443]
+        );
+        assert_eq!(interleaved_scan_ports(&[], true, true), vec![443]);
+    }
+
+    #[tokio::test]
+    async fn explicit_default_order_stays_explicit_on_h2() {
+        let ctx = crate::settings::RuntimeContext::from_pairs([
+            ("AETHER_MASQUE_HTTP2", "1"),
+            ("AETHER_MASQUE_PORTS", "443,500,1701,4500,4443,8443,8095"),
+        ]);
+        ctx.scope(async {
+            assert_eq!(configured_carrier_ports(), MASQUE_PORTS);
+            assert_eq!(
+                interleaved_scan_ports(MASQUE_PORTS, true, true),
+                MASQUE_PORTS
+            );
+        })
+        .await;
+    }
+
+    #[test]
+    fn turbo_collects_requested_distinct_gateways_instead_of_early_exiting() {
+        let single = strategy_for_request(ScanMode::Turbo, 1);
+        assert!(single.early_exit_first);
+        let pool = strategy_for_request(ScanMode::Turbo, 4);
+        assert!(!pool.early_exit_first);
+        assert_eq!(pool.target_successes, 4);
+        assert_eq!(pool.quiet_after_first, Duration::from_secs(2));
+        let stealth = strategy_for_request(ScanMode::Stealth, 4);
+        assert!(!stealth.early_exit_first);
+        assert_eq!(stealth.target_successes, 4);
     }
 
     #[test]

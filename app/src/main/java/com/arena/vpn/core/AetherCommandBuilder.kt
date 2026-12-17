@@ -220,20 +220,31 @@ object AetherCommandBuilder {
      * Clean Cloudflare Anycast WARP registration API edges (`--api-address`) ordered by
      * IPv6/IPv4 preference so direct WARP API enrollment bypasses ISP DNS poisoning (`10.10.34.35`).
      */
-    fun fallbackWarpApiEdges(preferIpv6: Boolean): List<String> = if (preferIpv6) {
-        listOf(
-            "[2606:4700:d0::a29f:c001]:443",
-            "[2606:4700:4700::1111]:443",
-            "162.159.137.105:443",
-            "104.18.0.6:443"
-        )
-    } else {
-        listOf(
-            "162.159.137.105:443",
-            "104.18.0.6:443",
-            "162.159.138.105:443"
-        )
+    fun fallbackWarpApiEdges(preferIpv6: Boolean): List<String> {
+        // The first two per family are the upstream API front addresses; retain the
+        // historical registration edges as further alternatives for networks that filter them.
+        val v4 = listOf("104.24.4.6:443", "104.18.0.6:443", "162.159.137.105:443", "162.159.138.105:443")
+        val v6 = listOf("[2606:4700:7::a29f:8969]:443", "[2606:4700:7::a29f:8a69]:443", "[2606:4700:d0::a29f:c001]:443", "[2606:4700:4700::1111]:443")
+        return if (preferIpv6) v6 + v4 else v4 + v6
     }
+
+    /** Explicit API hosts (private/custom front) must not silently move to public edges. */
+    fun registrationWarpApiEdges(profile: ArenaProfile, preferIpv6: Boolean): List<String> {
+        val custom = profile.apiAddress.trim()
+        val customHost = profile.apiHost.trim().trimEnd('.').lowercase()
+        if (customHost.isNotEmpty() &&
+            customHost !in setOf("api.devices.cloudflare.com", "api.cloudflareclient.com")) {
+            return listOf(custom.ifEmpty { customHost })
+        }
+        val fallback = fallbackWarpApiEdges(preferIpv6)
+        val crossFamily = fallback.firstOrNull { if (preferIpv6) !it.startsWith("[") else it.startsWith("[") }
+        val preferred = fallback.filter { if (preferIpv6) it.startsWith("[") else !it.startsWith("[") }
+        val ordered = (listOf(custom).filter { it.isNotEmpty() } + preferred.take(2) + listOfNotNull(crossFamily) + preferred.drop(2)).distinct()
+        return ordered.take(4)
+    }
+
+    /** The literal registration edge must really be direct; a failed profile upstream is not inherited. */
+    fun directRegistrationProfile(profile: ArenaProfile): ArenaProfile = profile.copy(upstreamProxy = "")
 
     /**
      * Builds the deterministic CLI argv for `aether --register <which>` (used both by the
@@ -250,7 +261,9 @@ object AetherCommandBuilder {
         fragmentDelay: String = "2-6"
     ): List<String> {
         val idDir = File(filesDir, "identities").apply { mkdirs() }
-        val effectiveUpstream = upstreamSocksUrl.trim().ifEmpty { profile?.upstreamProxy?.trim().orEmpty() }
+        val effectiveUpstream = upstreamSocksUrl.trim().ifEmpty {
+            if (apiAddressOverride.isNotBlank()) "" else profile?.upstreamProxy?.trim().orEmpty()
+        }
         val effectiveApiAddr = apiAddressOverride.trim().ifEmpty { profile?.apiAddress?.trim().orEmpty() }
         return buildList {
             add("--register")
@@ -518,7 +531,12 @@ object AetherCommandBuilder {
                 args.add(noize)
             }
 
-            if (profile.h2Peer.isNotBlank()) {
+            // An H2 gateway is a saved candidate unless the user locks it. Passing it as a
+            // global --h2-peer override would force every freshly scanned candidate back onto
+            // that same dead endpoint. The profile lastconn entry still tries it first.
+            if (profile.h2Peer.isNotBlank() &&
+                (profile.lockPeerNoRescan || profile.protocol != AetherProtocol.MASQUE_H2 ||
+                    profile.customPeer.isNotBlank() && profile.customPeer.trim() != profile.h2Peer.trim())) {
                 args.add("--h2-peer")
                 args.add(profile.h2Peer.trim())
             }

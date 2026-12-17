@@ -95,7 +95,7 @@ pub(crate) async fn hunt_masque_peers_avoiding_ports(
         "[*] hunting for a working MASQUE gateway (deep connect-ip + data-plane verification)"
     );
     let mode = prober::ScanMode::parse(mode_str);
-    let ports = filter_masque_ports(prober::configured_masque_ports(), avoid_ports);
+    let ports = filter_masque_ports(prober::configured_carrier_ports(), avoid_ports);
     let probe = prober::MasqueProbe {
         guises: std::sync::Arc::from(prober::guises()?),
         authority: quic::default_authority().to_string(),
@@ -495,6 +495,13 @@ pub(crate) async fn run_masque(
                                     );
                                 }
                                 let best = picked[0];
+                                lastconn::save_with_rtt(
+                                    &lastconn_path,
+                                    &SocketAddr::new(best.ip, best.port).to_string(),
+                                    &profile,
+                                    carrier,
+                                    Some(best.rtt.as_millis() as u64),
+                                );
                                 SocketAddr::new(best.ip, best.port)
                             }
                             Err(e) => {

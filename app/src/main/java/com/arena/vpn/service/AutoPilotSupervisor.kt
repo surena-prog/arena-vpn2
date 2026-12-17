@@ -445,6 +445,12 @@ object AutoPilotSupervisor {
                     ""
                 } else {
                     baseProfile.customPeer
+                },
+                h2Peer = if (baseProfile.protocol == AetherProtocol.MASQUE_H2 &&
+                    baseProfile.h2Peer in avoidEndpoints && !baseProfile.lockPeerNoRescan) {
+                    ""
+                } else {
+                    baseProfile.h2Peer
                 }
             )
             steps.add(
@@ -511,7 +517,7 @@ object AutoPilotSupervisor {
             if (userChoseExplicitCfProfile) {
                 when (baseProfile.protocol) {
                     AetherProtocol.MASQUE_H2 -> {
-                        steps.add(buildMasqueH2FragmentStep(baseProfile).copy(connectBudgetMs = 16_000L))
+                        steps.add(buildMasqueH2FragmentStep(baseProfile, avoidEndpoints).copy(connectBudgetMs = 16_000L))
                         addedMasqueH2 = true
                     }
                     AetherProtocol.GOOL, AetherProtocol.GOOL_CLASSIC -> {
@@ -554,7 +560,8 @@ object AutoPilotSupervisor {
                         )
                     }
                     else -> {
-                        if (savedProfileGw.isNotBlank() && savedProfileGw !in avoidEndpoints) {
+                        if (savedProfileGw.isNotBlank() && savedProfileGw !in avoidEndpoints &&
+                            (baseProfile.protocol != AetherProtocol.MASQUE_H3 || udpAllowed || baseProfile.lockPeerNoRescan)) {
                             steps.add(
                                 CascadeStep(
                                     id = "step0_selected_saved_peer",
@@ -566,7 +573,7 @@ object AutoPilotSupervisor {
                                 )
                             )
                         } else {
-                            steps.add(buildMasqueH2FragmentStep(baseProfile).copy(connectBudgetMs = 16_000L))
+                            steps.add(buildMasqueH2FragmentStep(baseProfile, avoidEndpoints).copy(connectBudgetMs = 16_000L))
                             addedMasqueH2 = true
                         }
                     }
@@ -594,7 +601,7 @@ object AutoPilotSupervisor {
                     steps.add(buildTorEmergencyStep(baseProfile))
                     steps.add(buildGephLifelineEmergencyStep(baseProfile, forceGephTcp))
                     if (!addedMasqueH2) {
-                        steps.add(buildMasqueH2FragmentStep(baseProfile))
+                        steps.add(buildMasqueH2FragmentStep(baseProfile, avoidEndpoints))
                     }
                 }
             }
@@ -689,7 +696,9 @@ object AutoPilotSupervisor {
                 val isUdpOuterWithChain = hasOverlayChain &&
                     baseProfile.protocol in setOf(AetherProtocol.MASQUE_H3, AetherProtocol.WIREGUARD)
 
-                if (!isUdpOuterWithChain || udpAllowed || baseProfile.lockPeerNoRescan) {
+                val selectedH3KnownBlocked = baseProfile.protocol == AetherProtocol.MASQUE_H3 &&
+                    diagnosis?.udpQuicReachable == false && !baseProfile.lockPeerNoRescan
+                if ((!isUdpOuterWithChain || udpAllowed || baseProfile.lockPeerNoRescan) && !selectedH3KnownBlocked) {
                     val minStartupSecs = when {
                         baseProfile.protocol == AetherProtocol.TOR_ONLY -> maxOf(baseProfile.startupSecs, 55)
                         baseProfile.protocol == AetherProtocol.PSIPHON_ONLY || hasOverlayChain ->
@@ -698,6 +707,7 @@ object AutoPilotSupervisor {
                     }
                     val step0Candidate = baseProfile.copy(
                         customPeer = usableGw,
+                        h2Peer = if (baseProfile.h2Peer in avoidEndpoints && !baseProfile.lockPeerNoRescan) "" else baseProfile.h2Peer,
                         scanMode = step0ScanMode,
                         startupSecs = minStartupSecs
                     )
@@ -849,7 +859,7 @@ object AutoPilotSupervisor {
         // LN-14: During a post-outage heavy-UDP-loss window, promote lossless TCP/TLS (MASQUE H2) ahead of UDP!
         val h2PromotedFirst = preferTcpWindow && tcpReachable
         if (h2PromotedFirst) {
-            steps.add(buildMasqueH2FragmentStep(baseProfile))
+            steps.add(buildMasqueH2FragmentStep(baseProfile, avoidEndpoints))
         }
 
         // Step 1: MASQUE HTTP/3 + QUIC v2 + Firewall Noize (only when UDP is not confirmed dead)
@@ -888,7 +898,7 @@ object AutoPilotSupervisor {
 
         // Step 2: MASQUE HTTP/2 over TCP + TLS ClientHello Fragmentation (bypasses 100% UDP blocks)
         if (!h2PromotedFirst && (tcpReachable || !udpAllowed)) {
-            steps.add(buildMasqueH2FragmentStep(baseProfile))
+            steps.add(buildMasqueH2FragmentStep(baseProfile, avoidEndpoints))
         }
 
         // Step 3: WireGuard + Aggressive Noize (when UDP works cleanly, e.g. TCP SNI throttled)
@@ -1049,7 +1059,7 @@ object AutoPilotSupervisor {
         } else budget
     }
 
-    private fun buildMasqueH2FragmentStep(base: ArenaProfile): CascadeStep {
+    private fun buildMasqueH2FragmentStep(base: ArenaProfile, avoidEndpoints: Set<String>): CascadeStep {
         val singleHopExitLoc = if (base.protocol.isTwoHopProtocol) "" else base.exitLocSpec
         return CascadeStep(
             id = "step2_masque_h2_frag",
@@ -1058,12 +1068,14 @@ object AutoPilotSupervisor {
             candidateProfile = base.copy(
                 protocol = AetherProtocol.MASQUE_H2,
                 fragmentEnabled = true,
-                fragmentSize = "14-28",
-                fragmentDelay = "1-4",
-                tlsPreset = TlsFingerprintPreset.CHROME_DEFAULT,
+                fragmentSize = if (base.protocol == AetherProtocol.MASQUE_H2) base.fragmentSize.ifBlank { "14-28" } else "14-28",
+                fragmentDelay = if (base.protocol == AetherProtocol.MASQUE_H2) base.fragmentDelay.ifBlank { "1-4" } else "1-4",
+                tlsPreset = if (base.protocol == AetherProtocol.MASQUE_H2) base.tlsPreset else TlsFingerprintPreset.CHROME_DEFAULT,
                 scanMode = ScanMode.TURBO,
-                customPeer = "",
-                h2Peer = "",
+                customPeer = if (base.protocol == AetherProtocol.MASQUE_H2 &&
+                    (base.customPeer !in avoidEndpoints || base.lockPeerNoRescan)) base.customPeer else "",
+                h2Peer = if (base.protocol == AetherProtocol.MASQUE_H2 &&
+                    (base.h2Peer !in avoidEndpoints || base.lockPeerNoRescan)) base.h2Peer else "",
                 torChainMode = TorChainMode.OFF,
                 psiphonChainMode = PsiphonChainMode.OFF,
                 gephChainMode = GephChainMode.OFF,

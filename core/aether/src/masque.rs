@@ -1,4 +1,6 @@
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::collections::VecDeque;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::time::{Duration, Instant};
 
 use bytes::{Buf, BytesMut};
 use octets::{Octets, OctetsMut};
@@ -478,6 +480,256 @@ fn oct(e: octets::BufferTooShortError) -> AetherError {
     AetherError::Capsule(e.to_string())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DnsProbeKey {
+    src: IpAddr,
+    dst: IpAddr,
+    sport: u16,
+    tx: u16,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct DnsProbeTracker {
+    outstanding: VecDeque<(DnsProbeKey, Instant)>,
+}
+
+impl DnsProbeTracker {
+    pub(crate) fn remember(&mut self, packet: &[u8]) {
+        let Some((key, dns, query)) = probe_dns_fields(packet) else {
+            return;
+        };
+        if !query
+            || dns.len() < 12
+            || dns[2] & 0x80 != 0
+            || dns[2] & 0x7a != 0
+            || !crate::dns::question_matches(dns, "cloudflare.com", 1)
+        {
+            return;
+        }
+        let tx = u16::from_be_bytes([dns[0], dns[1]]);
+        if self
+            .outstanding
+            .iter()
+            .any(|(known, _)| known == &DnsProbeKey { tx, ..key })
+        {
+            return;
+        }
+        if self.outstanding.len() >= 16 {
+            self.outstanding.pop_front();
+        }
+        self.outstanding
+            .push_back((DnsProbeKey { tx, ..key }, Instant::now()));
+    }
+
+    /// Accept only a real DNS reply to an outstanding transaction, never arbitrary inbound IP,
+    /// an echo of our request, or a duplicate replay from a gateway. The response source,
+    /// destination and UDP tuple are checked as well as the DNS transaction/question.
+    pub(crate) fn accept(&mut self, packet: &[u8]) -> Option<Duration> {
+        let (key, dns, query) = probe_dns_fields(packet)?;
+        if query
+            || dns.len() < 12
+            || dns[2] & 0x80 == 0
+            || dns[2] & 0x7a != 0
+            || dns[3] & 0x0f != 0
+            || u16::from_be_bytes([dns[6], dns[7]]) == 0
+        {
+            return None;
+        }
+        let tx = u16::from_be_bytes([dns[0], dns[1]]);
+        if !crate::dns::response_matches(dns, tx, "cloudflare.com", 1) || !dns_has_a_answer(dns) {
+            return None;
+        }
+        let pos = self.outstanding.iter().position(|(known, _)| {
+            known.tx == tx
+                && known.src == key.dst
+                && known.dst == key.src
+                && known.sport == key.sport
+        })?;
+        let (_, sent) = self.outstanding.remove(pos)?;
+        Some(sent.elapsed())
+    }
+}
+
+fn dns_name(msg: &[u8], mut pos: usize) -> Option<(Vec<u8>, usize)> {
+    let mut name = Vec::new();
+    let mut end = None;
+    for _ in 0..128 {
+        let len = *msg.get(pos)? as usize;
+        let start = pos;
+        pos = pos.checked_add(1)?;
+        if len == 0 {
+            return Some((name, end.unwrap_or(pos)));
+        }
+        if len & 0xc0 == 0xc0 {
+            let offset = ((len & 0x3f) << 8) | *msg.get(pos)? as usize;
+            pos = pos.checked_add(1)?;
+            if offset >= start || offset >= msg.len() {
+                return None;
+            }
+            end.get_or_insert(pos);
+            pos = offset;
+            continue;
+        }
+        if len & 0xc0 != 0 || len > 63 || name.len() + usize::from(!name.is_empty()) + len > 253 {
+            return None;
+        }
+        if !name.is_empty() {
+            name.push(b'.');
+        }
+        let next = pos.checked_add(len)?;
+        name.extend(msg.get(pos..next)?.iter().map(u8::to_ascii_lowercase));
+        pos = next;
+    }
+    None
+}
+
+fn public_dns_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, d] = ip.octets();
+    !(a == 0
+        || a == 10
+        || a == 127
+        || a >= 224
+        || (a == 100 && (64..=127).contains(&b))
+        || (a == 169 && b == 254)
+        || (a == 172 && (16..=31).contains(&b))
+        || (a == 192 && b == 0 && (c == 2 || (c == 0 && d != 9 && d != 10)))
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 192 && b == 168)
+        || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
+        || (a == 203 && b == 0 && c == 113))
+}
+
+fn dns_has_a_answer(msg: &[u8]) -> bool {
+    if msg.len() < 12 || u16::from_be_bytes([msg[4], msg[5]]) != 1 {
+        return false;
+    }
+    let Some((question, question_end)) = dns_name(msg, 12) else {
+        return false;
+    };
+    let Some(mut pos) = question_end.checked_add(4) else {
+        return false;
+    };
+    if question.as_slice() != b"cloudflare.com" || msg.get(question_end + 2..pos) != Some(&[0, 1]) {
+        return false;
+    }
+    let count = u16::from_be_bytes([msg[6], msg[7]]).min(16);
+    let mut aliases = Vec::new();
+    let mut answers = Vec::new();
+    for _ in 0..count {
+        let Some((owner, name_end)) = dns_name(msg, pos) else {
+            return false;
+        };
+        let Some(data_start) = name_end.checked_add(10) else {
+            return false;
+        };
+        if data_start > msg.len() {
+            return false;
+        }
+        let kind = u16::from_be_bytes([msg[name_end], msg[name_end + 1]]);
+        let class = u16::from_be_bytes([msg[name_end + 2], msg[name_end + 3]]);
+        let len = usize::from(u16::from_be_bytes([msg[name_end + 8], msg[name_end + 9]]));
+        pos = data_start;
+        if len > msg.len() - pos {
+            return false;
+        }
+        if kind == 1 && class == 1 && len == 4 {
+            let ip = Ipv4Addr::new(msg[pos], msg[pos + 1], msg[pos + 2], msg[pos + 3]);
+            if public_dns_ipv4(ip) {
+                if owner == question {
+                    return true;
+                }
+                answers.push(owner);
+            }
+        } else if kind == 5 && class == 1 {
+            if let Some((target, end)) = dns_name(msg, pos) {
+                if end == pos + len {
+                    aliases.push((owner, target));
+                }
+            }
+        }
+        pos += len;
+    }
+    let mut known = vec![question];
+    for _ in 0..aliases.len() {
+        let mut changed = false;
+        for (owner, target) in &aliases {
+            if known.contains(owner) && !known.contains(target) {
+                known.push(target.clone());
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    answers.iter().any(|owner| known.contains(owner))
+}
+
+fn probe_dns_fields(packet: &[u8]) -> Option<(DnsProbeKey, &[u8], bool)> {
+    let (src, dst, udp) = match packet.first()? >> 4 {
+        4 => {
+            if packet.len() < 20 {
+                return None;
+            }
+            let ihl = usize::from(packet[0] & 0x0f) * 4;
+            let total = usize::from(u16::from_be_bytes([packet[2], packet[3]]));
+            if ihl < 20
+                || total < ihl + 8
+                || total > packet.len()
+                || packet[9] != 17
+                || u16::from_be_bytes([packet[6], packet[7]]) & 0x3fff != 0
+            {
+                return None;
+            }
+            (
+                IpAddr::V4(Ipv4Addr::new(
+                    packet[12], packet[13], packet[14], packet[15],
+                )),
+                IpAddr::V4(Ipv4Addr::new(
+                    packet[16], packet[17], packet[18], packet[19],
+                )),
+                &packet[ihl..total],
+            )
+        }
+        6 => {
+            if packet.len() < 48 || packet[6] != 17 {
+                return None;
+            }
+            let len = usize::from(u16::from_be_bytes([packet[4], packet[5]]));
+            if len < 8 || 40 + len > packet.len() {
+                return None;
+            }
+            let src = Ipv6Addr::from(<[u8; 16]>::try_from(&packet[8..24]).ok()?);
+            let dst = Ipv6Addr::from(<[u8; 16]>::try_from(&packet[24..40]).ok()?);
+            (IpAddr::V6(src), IpAddr::V6(dst), &packet[40..40 + len])
+        }
+        _ => return None,
+    };
+    if udp.len() < 8 {
+        return None;
+    }
+    let sport = u16::from_be_bytes([udp[0], udp[1]]);
+    let dport = u16::from_be_bytes([udp[2], udp[3]]);
+    let udp_len = usize::from(u16::from_be_bytes([udp[4], udp[5]]));
+    if udp_len < 8 || udp_len > udp.len() {
+        return None;
+    }
+    if dport != 53 && sport != 53 {
+        return None;
+    }
+    let endpoint_port = if dport == 53 { sport } else { dport };
+    Some((
+        DnsProbeKey {
+            src,
+            dst,
+            sport: endpoint_port,
+            tx: 0,
+        },
+        &udp[8..udp_len],
+        dport == 53,
+    ))
+}
+
 pub fn build_dns_probe_packet(src: Ipv4Addr) -> Vec<u8> {
     let dns = crate::dns::probe_query();
     let dst = crate::dns::probe_resolver();
@@ -846,6 +1098,144 @@ mod tests {
         assert_eq!(mapped, 0xffff);
         zero_seg[6..8].copy_from_slice(&mapped.to_be_bytes());
         assert_eq!(udp_ipv4_raw_sum(zero_ip, zero_ip, &zero_seg), 0xffff);
+    }
+
+    fn probe_reply(request: &[u8]) -> Vec<u8> {
+        let mut reply = request.to_vec();
+        let v6 = request[0] >> 4 == 6;
+        let (ihl, udp_at) = if v6 { (40, 40) } else { (20, 20) };
+        if v6 {
+            let src = reply[8..24].to_vec();
+            let dst = reply[24..40].to_vec();
+            reply[8..24].copy_from_slice(&dst);
+            reply[24..40].copy_from_slice(&src);
+        } else {
+            let src = reply[12..16].to_vec();
+            let dst = reply[16..20].to_vec();
+            reply[12..16].copy_from_slice(&dst);
+            reply[16..20].copy_from_slice(&src);
+        }
+        let sport = reply[udp_at..udp_at + 2].to_vec();
+        let dport = reply[udp_at + 2..udp_at + 4].to_vec();
+        reply[udp_at..udp_at + 2].copy_from_slice(&dport);
+        reply[udp_at + 2..udp_at + 4].copy_from_slice(&sport);
+        reply[udp_at + 8 + 2] = 0x81;
+        reply[udp_at + 8 + 3] = 0x80;
+        reply[udp_at + 8 + 6..udp_at + 8 + 8].copy_from_slice(&1u16.to_be_bytes());
+        reply.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 104, 16, 132, 229]);
+        let udp_len = (reply.len() - udp_at) as u16;
+        reply[udp_at + 4..udp_at + 6].copy_from_slice(&udp_len.to_be_bytes());
+        if v6 {
+            reply[4..6].copy_from_slice(&udp_len.to_be_bytes());
+            reply[46..48].fill(0);
+            let src = Ipv6Addr::from(<[u8; 16]>::try_from(&reply[8..24]).unwrap());
+            let dst = Ipv6Addr::from(<[u8; 16]>::try_from(&reply[24..40]).unwrap());
+            let sum = udp_ipv6_checksum(src, dst, &reply[40..]);
+            reply[46..48].copy_from_slice(&sum.to_be_bytes());
+        } else {
+            let ip_len = reply.len() as u16;
+            reply[2..4].copy_from_slice(&ip_len.to_be_bytes());
+            reply[10..12].fill(0);
+            let sum = ipv4_header_checksum(&reply[..ihl]);
+            reply[10..12].copy_from_slice(&sum.to_be_bytes());
+            reply[26..28].fill(0);
+            let src = Ipv4Addr::new(reply[12], reply[13], reply[14], reply[15]);
+            let dst = Ipv4Addr::new(reply[16], reply[17], reply[18], reply[19]);
+            let sum = udp_ipv4_checksum(src, dst, &reply[20..]);
+            reply[26..28].copy_from_slice(&sum.to_be_bytes());
+        }
+        reply
+    }
+
+    #[test]
+    fn data_validation_rejects_arbitrary_echo_spoof_and_replay_but_accepts_distinct_dns_replies() {
+        let src = Ipv4Addr::new(172, 16, 0, 2);
+        let mut tracker = DnsProbeTracker::default();
+        let first = build_dns_probe_packet(src);
+        let second = build_dns_probe_packet(src);
+        assert!(tracker.accept(&probe_reply(&first)).is_none());
+        tracker.remember(&first);
+        tracker.remember(&second);
+        assert!(
+            tracker.accept(&first).is_none(),
+            "query echo must not validate"
+        );
+        assert!(tracker.accept(&[0x45, 0, 0, 20]).is_none());
+        let mut wrong = probe_reply(&first);
+        wrong[28] ^= 0xff;
+        assert!(tracker.accept(&wrong).is_none());
+        let mut wrong_source = probe_reply(&first);
+        wrong_source[19] ^= 1;
+        assert!(tracker.accept(&wrong_source).is_none());
+        let mut missing_answer = probe_reply(&first);
+        missing_answer.truncate(60);
+        missing_answer[2..4].copy_from_slice(&60u16.to_be_bytes());
+        missing_answer[24..26].copy_from_slice(&40u16.to_be_bytes());
+        assert!(tracker.accept(&missing_answer).is_none());
+        let good = probe_reply(&first);
+        assert!(tracker.accept(&good).is_some());
+        assert!(
+            tracker.accept(&good).is_none(),
+            "replayed response cannot count twice"
+        );
+        assert!(tracker.accept(&probe_reply(&second)).is_some());
+    }
+
+    #[test]
+    fn data_validation_requires_the_question_owner_or_its_cname_chain() {
+        let request = build_dns_probe_packet(Ipv4Addr::new(172, 16, 0, 2));
+        let packet = probe_reply(&request);
+        let mut dns = packet[28..].to_vec();
+        dns[33] = 23; // pointer to the `com` label, not cloudflare.com
+        assert!(!dns_has_a_answer(&dns));
+        dns.truncate(32);
+        dns[6..8].copy_from_slice(&2u16.to_be_bytes());
+        dns.extend_from_slice(&[0xc0, 0x0c, 0, 5, 0, 1, 0, 0, 0, 60, 0, 13]);
+        dns.extend_from_slice(b"\x03cdn\x07example\x00");
+        dns.extend_from_slice(&[0xc0, 44, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 104, 16, 132, 229]);
+        assert!(dns_has_a_answer(&dns));
+    }
+
+    #[test]
+    fn data_validation_rejects_non_public_ipv4_answers() {
+        for raw in [
+            "0.0.0.0",
+            "10.10.34.35",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.1",
+            "192.0.2.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "255.255.255.255",
+        ] {
+            assert!(!public_dns_ipv4(raw.parse().unwrap()), "{raw}");
+        }
+        for raw in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "104.16.132.229",
+            "192.0.0.9",
+            "192.0.1.1",
+        ] {
+            assert!(public_dns_ipv4(raw.parse().unwrap()), "{raw}");
+        }
+    }
+
+    #[test]
+    fn data_validation_accepts_ipv6_dns_replies_and_rejects_private_answers() {
+        let src = "2606:4700:110:8a36::1".parse().unwrap();
+        let mut tracker = DnsProbeTracker::default();
+        let request = build_dns_probe_packet_v6(src);
+        tracker.remember(&request);
+        let mut private = probe_reply(&request);
+        let end = private.len();
+        private[end - 4..end].copy_from_slice(&[10, 10, 34, 35]);
+        assert!(tracker.accept(&private).is_none());
+        assert!(tracker.accept(&probe_reply(&request)).is_some());
     }
 
     #[test]

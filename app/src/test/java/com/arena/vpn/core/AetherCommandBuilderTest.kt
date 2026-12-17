@@ -660,6 +660,42 @@ class AetherCommandBuilderTest {
         assertTrue(directArgs.contains(v6Edges.first()))
     }
 
+    @Test
+    fun `direct registration rotates bounded API edges without inheriting a failed upstream`() {
+        val dir = tempFolder.newFolder("warp-registration-routing")
+        val profile = ArenaProfile(upstreamProxy = "socks5://127.0.0.1:1888", apiAddress = "162.159.137.105:443")
+        val edges = AetherCommandBuilder.registrationWarpApiEdges(profile, preferIpv6 = false)
+        assertEquals("162.159.137.105:443", edges.first())
+        assertTrue(edges.size <= 4)
+        assertTrue(edges.any { it.startsWith("[") })
+        assertEquals(edges.size, edges.distinct().size)
+        val args = AetherCommandBuilder.buildIdentityRegisterArgs("masque", dir, profile, apiAddressOverride = edges.first())
+        assertFalse(args.contains("--upstream"))
+        assertTrue(args.contains("--fragment"))
+        assertEquals(edges.first(), args[args.indexOf("--api-address") + 1])
+        val proxied = AetherCommandBuilder.buildIdentityRegisterArgs("masque", dir, profile,
+            upstreamSocksUrl = "socks5://127.0.0.1:1999", apiAddressOverride = edges.first())
+        assertEquals("socks5://127.0.0.1:1999", proxied[proxied.indexOf("--upstream") + 1])
+        val private = profile.copy(apiHost = "private.example.com", apiAddress = "")
+        assertEquals(listOf("private.example.com"), AetherCommandBuilder.registrationWarpApiEdges(private, true))
+        assertEquals(listOf("192.0.2.10:443"), AetherCommandBuilder.registrationWarpApiEdges(private.copy(apiAddress = "192.0.2.10:443"), true))
+        assertEquals("", AetherCommandBuilder.directRegistrationProfile(profile).upstreamProxy)
+    }
+
+    @Test
+    fun `unlocked H2 peer is verified first without becoming a global scan override`() {
+        val dir = tempFolder.newFolder("h2-selected-peer")
+        val native = tempFolder.newFolder("h2-selected-native")
+        val profile = ArenaProfile(protocol = AetherProtocol.MASQUE_H2, h2Peer = "162.159.199.2:443")
+        val args = AetherCommandBuilder.build(profile, GlobalSettings(), dir, native.absolutePath).cliArgs
+        assertFalse(args.contains("--h2-peer"))
+        assertTrue(args.contains("--quick-reconnect"))
+        assertTrue(java.io.File(dir, "identities/aether-masque-lastconn.toml").readText().contains("162.159.199.2:443"))
+        val locked = AetherCommandBuilder.build(profile.copy(lockPeerNoRescan = true), GlobalSettings(), dir, native.absolutePath).cliArgs
+        assertTrue(locked.contains("--h2-peer"))
+        assertTrue(locked.contains("--peer"))
+    }
+
     /**
      * `routeSniff` / `routeSniffMs` / `torCountry` / `autoReprovision` were shown by the profile
      * editor, stored with the profile, exported in `aether://` — and read by nothing. The four

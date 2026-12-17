@@ -524,16 +524,17 @@ pub fn response_matches(
     if msg.len() < 12 {
         return false;
     }
-    if u16::from_be_bytes([msg[0], msg[1]]) != expected_id {
+    if u16::from_be_bytes([msg[0], msg[1]]) != expected_id || msg[2] & 0x80 == 0 {
         return false;
     }
-    if msg[2] & 0x80 == 0 {
-        return false;
-    }
-    if u16::from_be_bytes([msg[4], msg[5]]) != 1 {
-        return false;
-    }
+    question_matches(msg, expected_name, expected_qtype)
+}
 
+/// The question in a DNS query or reply, without inspecting the response flag or transaction ID.
+pub(crate) fn question_matches(msg: &[u8], expected_name: &str, expected_qtype: u16) -> bool {
+    if msg.len() < 12 || u16::from_be_bytes([msg[4], msg[5]]) != 1 {
+        return false;
+    }
     let mut pos = 12;
     for label in expected_name.split('.') {
         if label.is_empty() {

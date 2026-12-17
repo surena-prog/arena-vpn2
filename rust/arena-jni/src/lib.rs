@@ -1227,7 +1227,8 @@ const DIAG_TCP_TARGETS: &[&str] = &[
 /// One name the edge answers no matter what, used as the reference for the
 /// scope probes: if this one gets a TLS record back, the address itself is
 /// reachable and a name that does not is a name-level filter.
-const DIAG_NEUTRAL_SNI: &str = "speed.cloudflare.com";
+const DIAG_VOLUME_HOST: &str = "speed.cloudflare.com";
+const DIAG_NEUTRAL_SNI: &str = DIAG_VOLUME_HOST;
 /// Names a name-based filter drops. Two of them, because one could be closed by
 /// the edge itself: only when neither gets a record back while the neutral name
 /// does is the filter the thing that dropped them.
@@ -1689,48 +1690,198 @@ async fn probe_tls_sni(addr: SocketAddr, sni: &str, seed: u64, budget_ms: u64) -
     .is_ok_and(|inner| inner.is_ok())
 }
 
-/// Upload `bytes` of a POST body and read the answer: "ok" when the server's
-/// response arrived after the whole body, "cut" when the connection died while
-/// the body was still going out, "unknown" when the probe could not tell.
-///
-/// This is the failure a TLS handshake cannot see: the handshake succeeds, the
-/// first few kilobytes go through, and the transfer stops. Left unmeasured, that
-/// network is reported as healthy and every large upload the user tries dies.
-async fn probe_upload_volume(addr: SocketAddr, bytes: usize, budget_ms: u64) -> &'static str {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let host = DIAG_NEUTRAL_SNI;
-    let header = format!(
-        "POST /cdn-cgi/trace HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/octet-stream\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n"
-    );
-    let mut body = vec![0u8; bytes];
-    for (index, byte) in body.iter_mut().enumerate() {
-        *byte = (index % 251) as u8;
+const DIAG_VOLUME_PATH: &str = "/__up";
+const DIAG_VOLUME_HTTP_ALPN: &[u8] = b"\x08http/1.1";
+const DIAG_VOLUME_CHUNK: usize = 4096;
+const DIAG_VOLUME_HEADER_LIMIT: usize = 8 * 1024;
+
+fn upload_volume_request(bytes: usize) -> String {
+    format!(
+        "POST {DIAG_VOLUME_PATH}?bytes={bytes} HTTP/1.1\r\nHost: {DIAG_VOLUME_HOST}\r\nContent-Type: application/octet-stream\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n"
+    )
+}
+
+fn upload_volume_tls_config() -> aether::error::Result<boring::ssl::ConnectConfiguration> {
+    upload_volume_tls_config_with_roots(|builder| aether::tls::load_os_roots(builder) > 0)
+}
+
+fn upload_volume_tls_config_with_roots(
+    load_roots: impl FnOnce(&mut boring::ssl::SslContextBuilder) -> bool,
+) -> aether::error::Result<boring::ssl::ConnectConfiguration> {
+    use aether::error::AetherError;
+    use boring::ssl::{SslConnector, SslMethod, SslVerifyMode};
+
+    let mut builder =
+        SslConnector::builder(SslMethod::tls()).map_err(|e| AetherError::Tls(e.to_string()))?;
+    let fingerprint = aether::tls::Fingerprint::configured();
+    fingerprint.apply(&mut builder, DIAG_VOLUME_HTTP_ALPN)?;
+    if !load_roots(&mut builder) {
+        return Err(AetherError::Tls(
+            "upload diagnosis could not load system trust roots".into(),
+        ));
     }
-    let outcome = tokio::time::timeout(std::time::Duration::from_millis(budget_ms), async {
-        // A connect that never happened says nothing about the volume: the TLS
-        // probe measures that, and calling it "cut" here would blame the upload
-        // for a filtered address.
-        let mut stream = match aether::egress::tcp_connect(addr).await {
-            Ok(stream) => stream,
-            Err(_) => return "unknown",
+    // Fingerprint::apply deliberately disables verification for tunnel carriers; this
+    // diagnostic must restore both chain and hostname verification independently.
+    builder.set_verify(SslVerifyMode::PEER);
+    let mut config = builder
+        .build()
+        .configure()
+        .map_err(|e| AetherError::Tls(e.to_string()))?;
+    config.set_verify_hostname(true);
+    config
+        .param_mut()
+        .set_host(DIAG_VOLUME_HOST)
+        .map_err(|e| AetherError::Tls(e.to_string()))?;
+    config.set_use_server_name_indication(true);
+    fingerprint.prepare(&mut config, DIAG_VOLUME_HTTP_ALPN)?;
+    Ok(config)
+}
+
+fn upload_volume_status(head: &[u8]) -> Option<u16> {
+    let line = head.split(|&byte| byte == b'\r' || byte == b'\n').next()?;
+    let line = std::str::from_utf8(line).ok()?;
+    let (version, rest) = line.split_once(' ')?;
+    if version != "HTTP/1.1" && version != "HTTP/1.0" {
+        return None;
+    }
+    let (code, _) = rest.split_once(' ')?;
+    if code.len() != 3 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let status = code.parse::<u16>().ok()?;
+    (100..=599).contains(&status).then_some(status)
+}
+
+fn upload_volume_verdict(status: Option<u16>) -> &'static str {
+    match status {
+        Some(200..=299) => "ok",
+        _ => "unknown",
+    }
+}
+
+fn upload_volume_write_failure(sent: usize, error: &std::io::Error) -> &'static str {
+    if sent > 0
+        && !matches!(
+            error.kind(),
+            std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::WouldBlock
+                | std::io::ErrorKind::Interrupted
+        )
+    {
+        "cut"
+    } else {
+        "unknown"
+    }
+}
+
+async fn upload_volume_exchange<S>(stream: &mut S, bytes: usize) -> &'static str
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    if bytes == 0 {
+        return "unknown";
+    }
+    if stream
+        .write_all(upload_volume_request(bytes).as_bytes())
+        .await
+        .is_err()
+        || stream.flush().await.is_err()
+    {
+        return "unknown";
+    }
+    let mut chunk = [0u8; DIAG_VOLUME_CHUNK];
+    let mut sent = 0usize;
+    while sent < bytes {
+        let count = (bytes - sent).min(chunk.len());
+        for (index, byte) in chunk[..count].iter_mut().enumerate() {
+            *byte = ((sent + index) % 251) as u8;
+        }
+        let mut written = 0usize;
+        while written < count {
+            match stream.write(&chunk[written..count]).await {
+                Ok(0) => {
+                    return upload_volume_write_failure(
+                        sent + written,
+                        &std::io::Error::from(std::io::ErrorKind::WriteZero),
+                    );
+                }
+                Ok(n) => written += n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return upload_volume_write_failure(sent + written, &error),
+            }
+        }
+        sent += count;
+        if let Err(error) = stream.flush().await {
+            return if sent == bytes {
+                "unknown"
+            } else {
+                upload_volume_write_failure(sent, &error)
+            };
+        }
+    }
+
+    let mut head = Vec::with_capacity(512);
+    let mut input = [0u8; 512];
+    let mut interim = 0u8;
+    loop {
+        let read = match stream.read(&mut input).await {
+            Ok(0) | Err(_) => return "unknown",
+            Ok(read) => read,
+        };
+        if read > DIAG_VOLUME_HEADER_LIMIT.saturating_sub(head.len()) {
+            return "unknown";
+        }
+        head.extend_from_slice(&input[..read]);
+        while let Some(end) = head.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+            let Some(status) = upload_volume_status(&head[..end]) else {
+                return "unknown";
+            };
+            if (100..200).contains(&status) && status != 101 && interim < 4 {
+                interim += 1;
+                head.drain(..end + 4);
+                continue;
+            }
+            return upload_volume_verdict(Some(status));
+        }
+    }
+}
+
+/// Uploads to Cloudflare's speed-test endpoint over verified TLS. A final 2xx
+/// after the whole body is `ok`; an interrupted body after a confirmed write is
+/// `cut`. DNS, TCP/TLS, HTTP errors and silence are inconclusive (`unknown`).
+async fn probe_upload_volume(
+    addr: Option<SocketAddr>,
+    bytes: usize,
+    budget_ms: u64,
+) -> &'static str {
+    tokio::time::timeout(std::time::Duration::from_millis(budget_ms), async {
+        let Ok(config) = upload_volume_tls_config() else {
+            return "unknown";
+        };
+        // Resolve the official CDN name rather than assuming that a WARP gateway
+        // also serves it. Certificate verification still binds to that exact name.
+        let stream = match addr {
+            Some(addr) => aether::egress::tcp_connect(addr).await,
+            None => aether::egress::tcp_connect_host(DIAG_VOLUME_HOST, 443).await,
+        };
+        let Ok(stream) = stream else {
+            return "unknown";
         };
         let _ = stream.set_nodelay(true);
-        // From here on the connection exists, so a failure is the transfer's:
-        // the filter let the connect through and killed the body.
-        if stream.write_all(header.as_bytes()).await.is_err()
-            || stream.write_all(&body).await.is_err()
-        {
-            return "cut";
+        let Ok(mut tls) = tokio_boring::connect(config, DIAG_VOLUME_HOST, stream).await else {
+            return "unknown";
+        };
+        if let Some(protocol) = tls.ssl().selected_alpn_protocol() {
+            if protocol != b"http/1.1" {
+                return "unknown";
+            }
         }
-        let mut answer = [0u8; 64];
-        match stream.read(&mut answer).await {
-            Ok(read) if read > 0 => "ok",
-            Ok(_) => "cut",
-            Err(_) => "cut",
-        }
+        upload_volume_exchange(&mut tls, bytes).await
     })
-    .await;
-    outcome.unwrap_or("unknown")
+    .await
+    .unwrap_or("unknown")
 }
 
 async fn run_censorship_diagnosis(timeout_ms: u64, volume_probe: bool) -> serde_json::Value {
@@ -1802,10 +1953,7 @@ async fn run_censorship_diagnosis(timeout_ms: u64, volume_probe: bool) -> serde_
         if !volume_probe {
             return "skipped";
         }
-        match DIAG_TCP_TARGETS[0].parse::<SocketAddr>() {
-            Ok(addr) => probe_upload_volume(addr, DIAG_VOLUME_BYTES, per_probe_ms).await,
-            Err(_) => "unknown",
-        }
+        probe_upload_volume(None, DIAG_VOLUME_BYTES, per_probe_ms).await
     };
 
     let (udp_res, tcp_res, dns_raw_poisoned, (dpi_scope, scope_ms, scope_ok), upload_volume) =
@@ -3065,6 +3213,260 @@ pub extern "system" fn Java_com_arena_vpn_core_ArenaNative_nativeConnectVlessEch
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+
+    async fn read_upload_request<S: AsyncRead + Unpin>(stream: &mut S) -> (String, Vec<u8>) {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0u8; 1];
+            assert_eq!(stream.read(&mut byte).await.unwrap(), 1);
+            head.push(byte[0]);
+            assert!(head.len() < 1024);
+        }
+        let head = String::from_utf8(head).unwrap();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let mut body = vec![0; length];
+        stream.read_exact(&mut body).await.unwrap();
+        (head, body)
+    }
+
+    #[test]
+    fn upload_volume_uses_cloudflare_speedtest_post_and_final_http_status() {
+        assert_eq!(
+            upload_volume_request(65536),
+            "POST /__up?bytes=65536 HTTP/1.1\r\nHost: speed.cloudflare.com\r\nContent-Type: application/octet-stream\r\nContent-Length: 65536\r\nConnection: close\r\n\r\n"
+        );
+        assert_eq!(upload_volume_status(b"HTTP/1.1 200 OK\r\n"), Some(200));
+        assert_eq!(upload_volume_status(b"HTTP/1.0 204 No Content"), Some(204));
+        assert_eq!(upload_volume_status(b"HTTP/1.1 103 Early Hints"), Some(103));
+        assert_eq!(upload_volume_status(b"HTTP/1.1 404 Not Found"), Some(404));
+        assert_eq!(upload_volume_status(b"HTTP/1.1 503 Unavailable"), Some(503));
+        for invalid in [
+            b"HTTP/1.1 20 OK".as_slice(),
+            b"HTTP/1.1 200".as_slice(),
+            b"HTTP/1.1 999 Bad".as_slice(),
+            b"HTTP/2 200 OK".as_slice(),
+            b"garbage 200 OK".as_slice(),
+        ] {
+            assert_eq!(upload_volume_status(invalid), None);
+        }
+        assert_eq!(upload_volume_verdict(Some(200)), "ok");
+        assert_eq!(upload_volume_verdict(Some(204)), "ok");
+        assert_eq!(upload_volume_verdict(Some(404)), "unknown");
+        assert_eq!(upload_volume_verdict(Some(503)), "unknown");
+        assert_eq!(upload_volume_verdict(Some(101)), "unknown");
+        assert_eq!(upload_volume_verdict(None), "unknown");
+    }
+
+    #[tokio::test]
+    async fn upload_volume_requires_the_whole_body_and_a_final_success() {
+        let bytes = 32 * 1024;
+        let (mut client, mut server) = tokio::io::duplex(bytes + 4096);
+        let task = tokio::spawn(async move {
+            let (head, body) = read_upload_request(&mut server).await;
+            assert!(head.starts_with("POST /__up?bytes=32768 HTTP/1.1\r\n"));
+            assert!(head.contains("Host: speed.cloudflare.com\r\n"));
+            assert_eq!(body.len(), bytes);
+            assert!(body.iter().enumerate().all(|(i, b)| *b == (i % 251) as u8));
+            server
+                .write_all(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </>\r\n\r\nHTTP/1.1 2")
+                .await
+                .unwrap();
+            server
+                .write_all(b"04 No Content\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        assert_eq!(upload_volume_exchange(&mut client, bytes).await, "ok");
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_volume_silence_malformed_and_http_errors_are_unknown() {
+        for response in [
+            b"".as_slice(),
+            b"HTTP/1.1 200 OK\r\n".as_slice(),
+            b"HTTP/1.1 100 Continue\r\n\r\n".as_slice(),
+            b"HTTP/1.1 404 Not Found\r\n\r\n".as_slice(),
+            b"HTTP/1.1 503 Unavailable\r\n\r\n".as_slice(),
+            b"not HTTP\r\n\r\n".as_slice(),
+        ] {
+            let (mut client, mut server) = tokio::io::duplex(4096);
+            let task = tokio::spawn(async move {
+                let (_, body) = read_upload_request(&mut server).await;
+                assert_eq!(body.len(), 128);
+                if !response.is_empty() {
+                    server.write_all(response).await.unwrap();
+                }
+            });
+            assert_eq!(upload_volume_exchange(&mut client, 128).await, "unknown");
+            task.await.unwrap();
+        }
+        let (mut client, mut server) = tokio::io::duplex(4096);
+        let task = tokio::spawn(async move {
+            read_upload_request(&mut server).await;
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        });
+        assert!(tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            upload_volume_exchange(&mut client, 128),
+        )
+        .await
+        .is_err());
+        task.abort();
+        assert_eq!(upload_volume_exchange(&mut client, 0).await, "unknown");
+    }
+
+    #[tokio::test]
+    async fn upload_volume_reports_cut_only_after_the_body_started() {
+        let (mut client, mut server) = tokio::io::duplex(512);
+        let task = tokio::spawn(async move {
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0u8; 1];
+                server.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+            }
+            let mut first = [0u8; DIAG_VOLUME_CHUNK];
+            server.read_exact(&mut first).await.unwrap();
+        });
+        assert_eq!(upload_volume_exchange(&mut client, 64 * 1024).await, "cut");
+        task.await.unwrap();
+
+        let (mut client, mut server) = tokio::io::duplex(512);
+        let task = tokio::spawn(async move {
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0u8; 1];
+                server.read_exact(&mut byte).await.unwrap();
+                head.push(byte[0]);
+            }
+            let mut first = [0u8; 17];
+            server.read_exact(&mut first).await.unwrap();
+        });
+        assert_eq!(upload_volume_exchange(&mut client, 64 * 1024).await, "cut");
+        task.await.unwrap();
+
+        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        let timeout = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        assert_eq!(upload_volume_write_failure(0, &reset), "unknown");
+        assert_eq!(upload_volume_write_failure(17, &reset), "cut");
+        assert_eq!(upload_volume_write_failure(4096, &reset), "cut");
+        assert_eq!(upload_volume_write_failure(4096, &timeout), "unknown");
+    }
+
+    #[tokio::test]
+    async fn upload_volume_rejects_plaintext_as_a_tls_handshake_failure() {
+        let config = upload_volume_tls_config().unwrap();
+        assert_eq!(config.verify_mode(), boring::ssl::SslVerifyMode::PEER);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut record = [0u8; 5];
+            stream.read_exact(&mut record).await.unwrap();
+            assert_eq!(&record[..3], &[0x16, 0x03, 0x01]);
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        });
+        assert_eq!(probe_upload_volume(Some(addr), 1024, 1500).await, "unknown");
+        task.await.unwrap();
+    }
+
+    fn upload_volume_test_certificate(
+        host: &str,
+    ) -> (
+        boring::x509::X509,
+        boring::pkey::PKey<boring::pkey::Private>,
+    ) {
+        use boring::asn1::Asn1Time;
+        use boring::bn::BigNum;
+        use boring::ec::{EcGroup, EcKey};
+        use boring::hash::MessageDigest;
+        use boring::nid::Nid;
+        use boring::pkey::PKey;
+        use boring::x509::extension::{BasicConstraints, KeyUsage, SubjectAlternativeName};
+        use boring::x509::{X509Builder, X509NameBuilder};
+
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
+        let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
+        let mut subject = X509NameBuilder::new().unwrap();
+        subject.append_entry_by_nid(Nid::COMMONNAME, host).unwrap();
+        let subject = subject.build();
+        let mut cert = X509Builder::new().unwrap();
+        cert.set_version(2).unwrap();
+        cert.set_serial_number(&BigNum::from_u32(1).unwrap().to_asn1_integer().unwrap())
+            .unwrap();
+        cert.set_subject_name(&subject).unwrap();
+        cert.set_issuer_name(&subject).unwrap();
+        cert.set_pubkey(&key).unwrap();
+        cert.set_not_before(&Asn1Time::days_from_now(0).unwrap())
+            .unwrap();
+        cert.set_not_after(&Asn1Time::days_from_now(1).unwrap())
+            .unwrap();
+        let constraints = BasicConstraints::new().critical().ca().build().unwrap();
+        cert.append_extension(&constraints).unwrap();
+        let usage = KeyUsage::new()
+            .digital_signature()
+            .key_cert_sign()
+            .crl_sign()
+            .build()
+            .unwrap();
+        cert.append_extension(&usage).unwrap();
+        let san = SubjectAlternativeName::new()
+            .dns(host)
+            .build(&cert.x509v3_context(None, None))
+            .unwrap();
+        cert.append_extension(&san).unwrap();
+        cert.sign(&key, MessageDigest::sha256()).unwrap();
+        (cert.build(), key)
+    }
+
+    #[tokio::test]
+    async fn upload_volume_rejects_a_trusted_certificate_for_the_wrong_hostname() {
+        use boring::ssl::{NameType, SslAcceptor, SslMethod};
+
+        for (host, accepted) in [(DIAG_VOLUME_HOST, true), ("wrong.example", false)] {
+            let (cert, key) = upload_volume_test_certificate(host);
+            let mut builder = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+            builder.set_certificate(&cert).unwrap();
+            builder.set_private_key(&key).unwrap();
+            let acceptor = builder.build();
+            let (client, server) = tokio::io::duplex(32 * 1024);
+            let task = tokio::spawn(async move {
+                let tls = tokio_boring::accept(&acceptor, server).await;
+                tls.ok()
+                    .and_then(|tls| tls.ssl().servername(NameType::HOST_NAME).map(str::to_owned))
+            });
+            // The test root is explicitly trusted in both cases, so only hostname
+            // verification can distinguish a matching certificate from a wrong one.
+            let config = upload_volume_tls_config_with_roots(|builder| {
+                builder.cert_store_mut().add_cert(cert.clone()).is_ok()
+            })
+            .unwrap();
+            let result = tokio_boring::connect(config, DIAG_VOLUME_HOST, client).await;
+            if accepted {
+                if let Err(error) = result {
+                    panic!("matching trusted certificate failed: {error}");
+                }
+                assert_eq!(task.await.unwrap().as_deref(), Some(DIAG_VOLUME_HOST));
+            } else {
+                let error = result.err().unwrap().to_string().to_ascii_lowercase();
+                assert!(
+                    error.contains("certificate_verify_failed")
+                        || error.contains("certificate verify failed"),
+                    "{error}"
+                );
+                task.abort();
+            }
+        }
+    }
 
     #[test]
     fn quic_vn_probe_and_validator_roundtrip() {
