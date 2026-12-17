@@ -43,6 +43,9 @@ class TelemetryManager {
         return PublishDecision(telemetry, phaseChanged, shouldPersistDisk, shouldBroadcastUi, nowMs)
     }
 
+    internal fun isCurrentTelemetry(telemetry: RuntimeTelemetry): Boolean = currentTelemetry == telemetry
+
+    @Synchronized
     fun onPublished(decision: PublishDecision) {
         currentTelemetry = decision.telemetry
         if (decision.phaseChanged) {
@@ -53,7 +56,11 @@ class TelemetryManager {
         }
     }
 
-    /** Slice 3 — 1:1 from ArenaVpnService.publishTelemetry I/O (encode + save + broadcast). */
+    /**
+     * Publishes state in memory before disk/binder work. The boot snapshot can be published from
+     * IO after the service has started: `onlyIfCurrent` skips it once newer telemetry wins, so a
+     * delayed boot job can never restore STARTING or overwrite a newer runtime snapshot.
+     */
     fun publish(
         context: Context,
         rawTelemetry: RuntimeTelemetry,
@@ -61,18 +68,27 @@ class TelemetryManager {
         isInteractive: Boolean,
         forceWidgetUpdate: Boolean,
         onPhaseConnected: () -> Unit,
-        onSurfacesRefresh: () -> Unit
+        onSurfacesRefresh: () -> Unit,
+        onlyIfCurrent: Boolean = false
     ) {
         val decision = shouldPublish(rawTelemetry, latestNetworkSense, isInteractive, forceWidgetUpdate = forceWidgetUpdate)
+        if (onlyIfCurrent) {
+            synchronized(this) {
+                if (!isCurrentTelemetry(rawTelemetry) && !isCurrentTelemetry(decision.telemetry)) return
+                onPublished(decision)
+            }
+        } else {
+            onPublished(decision)
+        }
         if (decision.phaseChanged && decision.telemetry.phase == TunnelPhase.CONNECTED) {
             onPhaseConnected()
         }
         if (decision.shouldPersistDisk || decision.shouldBroadcastUi) {
             val encodedJson = ArenaRepository.json.encodeToString(RuntimeTelemetry.serializer(), decision.telemetry)
-            if (decision.shouldPersistDisk) {
+            if (decision.shouldPersistDisk && (!onlyIfCurrent || isCurrentTelemetry(decision.telemetry))) {
                 ArenaRepository.saveRuntimeEncoded(context, encodedJson)
             }
-            if (decision.shouldBroadcastUi) {
+            if (decision.shouldBroadcastUi && (!onlyIfCurrent || isCurrentTelemetry(decision.telemetry))) {
                 val broadcast = Intent(ArenaIpc.BROADCAST_TELEMETRY).apply {
                     setPackage(context.packageName)
                     putExtra(ArenaIpc.EXTRA_TELEMETRY_JSON, encodedJson)
@@ -80,7 +96,6 @@ class TelemetryManager {
                 context.sendBroadcast(broadcast)
             }
         }
-        onPublished(decision)
         if (forceWidgetUpdate || decision.phaseChanged) {
             onSurfacesRefresh()
         }

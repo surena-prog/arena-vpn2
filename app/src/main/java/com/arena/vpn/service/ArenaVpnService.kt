@@ -611,16 +611,22 @@ class ArenaVpnService : VpnService() {
                     engineMode = explicitEngineMode ?: CoreEngineMode.AETHER_TUNNEL,
                     protocolSummary = summary
                 )
+                // Mark the phase immediately so the coalescing guard sees STARTING. Disk and
+                // broadcast are off-main: in netreg f5d6aeb they added ~7s inside onStartCommand
+                // after foreground, while the service was already close to Android's ANR budget.
+                currentTelemetry = initialBootTel
                 promoteToForeground(initialBootTel)
                 Log.i("ArenaVpnService", "promoteToForeground done phase=${initialBootTel.phase}")
-                publishTelemetry(initialBootTel, forceWidgetUpdate = false)
-                Log.i("ArenaVpnService", "publishTelemetry done")
                 launchFreshConnectSession(
                     explicitProfileId = explicitProfileId,
                     explicitEngineMode = explicitEngineMode,
                     keepExistingTun = false
                 )
                 Log.i("ArenaVpnService", "launchFreshConnectSession scheduled")
+                serviceScope.launch {
+                    publishTelemetry(initialBootTel, forceWidgetUpdate = false, onlyIfCurrent = true)
+                    Log.i("ArenaVpnService", "publishTelemetry done")
+                }
             }
 
             ArenaIpc.ACTION_RECONNECT -> {
@@ -2934,19 +2940,23 @@ class ArenaVpnService : VpnService() {
 
     internal suspend fun runSyncVlessCleanPool(manualUserTrigger: Boolean) = VlessPoolSyncManager.runSyncVlessCleanPool(this, manualUserTrigger)
 
-    internal fun publishTelemetry(rawTelemetry: RuntimeTelemetry, forceWidgetUpdate: Boolean) =
-        telemetryManager.publish(
+    internal fun publishTelemetry(
+        rawTelemetry: RuntimeTelemetry,
+        forceWidgetUpdate: Boolean,
+        onlyIfCurrent: Boolean = false
+    ) = telemetryManager.publish(
             context = this,
             rawTelemetry = rawTelemetry,
             latestNetworkSense = latestNetworkSense,
             isInteractive = isDeviceInteractive(),
             forceWidgetUpdate = forceWidgetUpdate,
             onPhaseConnected = { scheduleSilentVlessPoolSyncIfDue() },
-            onSurfacesRefresh = { refreshExternalSurfaces() }
+            onSurfacesRefresh = { refreshExternalSurfaces() },
+            onlyIfCurrent = onlyIfCurrent
         )
 
     internal fun refreshExternalSurfaces() {
-        // publishTelemetry runs on the main thread inside onStartCommand, and
+        // Some telemetry publications still originate in main-thread service actions, and
         // WidgetRefreshManager does a binder call into system_server
         // (TileService.requestListeningState → StatusBarManager →
         // ServiceManager.getService). netreg 554e28a caught that call blocked

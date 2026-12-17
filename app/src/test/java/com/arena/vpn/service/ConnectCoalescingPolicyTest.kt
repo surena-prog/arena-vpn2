@@ -1,6 +1,7 @@
 package com.arena.vpn.service
 
 import com.arena.vpn.model.CoreEngineMode
+import com.arena.vpn.model.RuntimeTelemetry
 import com.arena.vpn.model.TunnelPhase
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,8 +35,26 @@ class ConnectCoalescingPolicyTest {
         val join = action.indexOf("if (canJoinConnectSession")
         val foreground = action.indexOf("promoteToForeground(initialBootTel)")
         val telemetry = action.indexOf("publishTelemetry(initialBootTel")
+        val launch = action.indexOf("launchFreshConnectSession(")
         assertTrue(join >= 0 && foreground > join && telemetry > join)
         assertTrue(action.substring(join, foreground).contains("return START_STICKY"))
+        val mark = action.indexOf("currentTelemetry = initialBootTel")
+        assertTrue(mark > join && mark < foreground)
+        assertTrue(launch > foreground && launch < telemetry)
+        assertTrue(action.substring(launch, telemetry).contains("serviceScope.launch"))
+        assertTrue(action.substring(telemetry).contains("onlyIfCurrent = true"))
+    }
+
+    @Test
+    fun delayedBootPublicationCannotReplaceNewerTelemetry() {
+        val manager = TelemetryManager()
+        val boot = RuntimeTelemetry(phase = TunnelPhase.STARTING)
+        val newer = RuntimeTelemetry(phase = TunnelPhase.SCANNING)
+        manager.currentTelemetry = boot
+        assertTrue(manager.isCurrentTelemetry(boot))
+        manager.onPublished(manager.shouldPublish(newer, null, false, nowMs = 10L, forceWidgetUpdate = false))
+        assertFalse(manager.isCurrentTelemetry(boot))
+        assertTrue(manager.isCurrentTelemetry(newer))
     }
 
     @Test

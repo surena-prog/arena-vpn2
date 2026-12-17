@@ -36,14 +36,10 @@ object ServiceNotificationManager {
 
     fun createChannel(context: Context) {
         if (channelReady) return
-        // The language read must not touch the store monitor at all: loadStore parked
-        // this main thread inside onStartCommand for 20s+ while another thread held
-        // storeJvmLock during first-run store creation (keystore keygen + starter save
-        // run UNDER the read monitor), and the system ANR'd the service before any tun
-        // could come up — netreg FAIL, no tun in 90s, trace: "waiting to lock <store>
-        // held by thread N" at createChannel. readSettingsLanguage is lockless and
-        // side-effect-free (atomic-rename reads are safe), so the only lock taken here
-        // is the channel monitor, after all I/O: notification monitor -> binder call.
+        // The language read must not touch the store monitor or deserialize GlobalSettings:
+        // both paths ANR'd the service main thread in netreg. readSettingsLanguage uses a tiny
+        // projection and atomic-rename reads; the only lock taken here is the channel monitor,
+        // after all I/O: notification monitor -> binder call.
         val isFa = runCatching {
             com.arena.vpn.data.ArenaRepository
                 .readSettingsLanguage(context) == AppLanguage.PERSIAN

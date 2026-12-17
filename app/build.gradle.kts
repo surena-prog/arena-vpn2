@@ -371,6 +371,7 @@ val canonicalTestKt = setOf(
     "com/arena/vpn/data/NetworkCacheStoreV4TrapTest.kt",
     "com/arena/vpn/data/NetworkCacheStoreTransactionTest.kt",
     "com/arena/vpn/data/NetworkFingerprintPolicyTest.kt",
+    "com/arena/vpn/data/NotificationLanguageReadTest.kt",
     "com/arena/vpn/data/PhysicalNetworkSelectionPolicyTest.kt",
     "com/arena/vpn/data/StarterProfileFactoryTest.kt",
     "com/arena/vpn/data/StoreCipherDowngradeTest.kt",

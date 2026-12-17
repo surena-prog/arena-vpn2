@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Resources
 import com.arena.vpn.model.*
 import com.arena.vpn.util.LogBuffer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -156,26 +157,39 @@ object ArenaRepository {
     }
 
     /**
-     * Lockless, side-effect-free read of just the store's language — for main-thread callers
-     * that need only this one field (the notification channel name in `createChannel`).
-     *
-     * Never takes [storeJvmLock] and never writes. That monitor is held for whole seconds by
-     * connect-path strict writers and by first-run store creation (keystore keygen + starter
-     * save), and a main thread parked on it inside `onStartCommand` is a guaranteed ANR: the
-     * netreg trace showed `waiting to lock <store> held by thread N` at createChannel for
-     * 20s+ before the system killed the service (FAIL, no tun in 90s). Safe without the
-     * monitor for the same reason the read path allows a lockless fallback: writes publish
-     * via atomic rename, so this sees the old or the new file, never a torn one. Falls back
-     * to the system locale when nothing decodes — the same value `loadStore` would create
-     * the starter store with.
+     * Lockless, side-effect-free read of just the store's language for the foreground notification.
+     * It must not deserialize [PersistedStore]: that initializes the large `GlobalSettings` and
+     * `ArenaProfile` serializers on the service main thread (netreg f5d6aeb captured that exact
+     * frame in an ANR). The tiny projection below skips unrelated fields and never instantiates
+     * those models. The atomic-rename write path makes a lockless read safe; an unreadable primary
+     * can fall back to the backup, and no file is created or overwritten here.
      */
-    fun readSettingsLanguage(context: Context): AppLanguage {
-        val filesDir = context.filesDir
-        val decoded = runCatching {
-            decodeValidStore(storeFile(filesDir)) ?: decodeValidStore(storeBackupFile(filesDir))
-        }.getOrNull()
-        return decoded?.settings?.language ?: detectSystemLanguage(context)
-    }
+    fun readSettingsLanguage(context: Context): AppLanguage =
+        readSettingsLanguageFromDir(context.filesDir) { detectSystemLanguage(context) }
+
+    internal fun readSettingsLanguageFromDir(
+        filesDir: File,
+        defaultLanguageProvider: () -> AppLanguage
+    ): AppLanguage = decodeSettingsLanguage(storeFile(filesDir))
+        ?: decodeSettingsLanguage(storeBackupFile(filesDir))
+        ?: defaultLanguageProvider()
+
+    @Serializable
+    private data class NotificationLanguageStore(val settings: NotificationLanguageSettings? = null)
+
+    @Serializable
+    private data class NotificationLanguageSettings(val language: String? = null)
+
+    private fun decodeSettingsLanguage(file: File): AppLanguage? = runCatching {
+        if (!file.isFile || file.length() <= 2L) return@runCatching null
+        val plaintext = StoreCipher.decryptOrNull(file.readText(Charsets.UTF_8)) ?: return@runCatching null
+        val language = json.decodeFromString<NotificationLanguageStore>(plaintext).settings?.language
+        when (language?.trim()?.lowercase(Locale.ROOT)) {
+            "persian", "fa", "pes", "prs" -> AppLanguage.PERSIAN
+            "english", "en" -> AppLanguage.ENGLISH
+            else -> null
+        }
+    }.getOrNull()
 
     private fun decodeValidStore(file: File): PersistedStore? {
         if (!file.isFile || file.length() <= 2L) return null
