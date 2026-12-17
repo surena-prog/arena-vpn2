@@ -57,29 +57,34 @@ object AutoPilotSupervisor {
         }.getOrDefault(false)
     }
 
+    private fun JsonObject.booleanField(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
     fun parseDiagnosisJson(
         rawJson: String,
         nowMs: Long = System.currentTimeMillis()
     ): NetworkDiagnosisResult? {
         val obj = runCatching { Json.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return null
-        val ok = obj["ok"]?.jsonPrimitive?.booleanOrNull ?: false
+        val ok = obj.booleanField("ok") ?: false
         if (!ok) return null
 
         // `ok` means the native job answered, not that both reachability fields were measured.
         // Missing/invalid booleans must never turn into `false` and enter the blackout ladder.
-        val udpOk = obj["udp_quic_reachable"]?.jsonPrimitive?.booleanOrNull ?: return null
+        val udpOk = obj.booleanField("udp_quic_reachable") ?: return null
         val udpRtt = obj["udp_rtt_ms"]?.jsonPrimitive?.longOrNull ?: 0L
         val udpPeer = obj["best_udp_peer"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
-        val tcpOk = obj["tcp_tls_fragment_reachable"]?.jsonPrimitive?.booleanOrNull ?: return null
+        val tcpOk = obj.booleanField("tcp_tls_fragment_reachable") ?: return null
         val tcpRtt = obj["tcp_rtt_ms"]?.jsonPrimitive?.longOrNull ?: 0L
         val tcpPeer = obj["best_tcp_peer"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
         // Older payloads may omit this aggregate field. UDP/TCP are independent probes, not
         // proof of a Cloudflare blackout when that aggregate was never measured. Keep the
         // ladder conservative; an explicit false still triggers the normal rescue path.
-        val cfOk = obj["cloudflare_edge_reachable"]?.jsonPrimitive?.booleanOrNull ?: true
-        val dnsPoisoned = obj["dns_poisoned"]?.jsonPrimitive?.booleanOrNull ?: false
+        val cfOk = if (obj.containsKey("cloudflare_edge_reachable")) {
+            obj.booleanField("cloudflare_edge_reachable") ?: return null
+        } else true
+        val dnsPoisoned = obj.booleanField("dns_poisoned") ?: false
         val elapsed = obj["elapsed_ms"]?.jsonPrimitive?.longOrNull ?: 0L
 
         // Absent in a diagnosis recorded by an older build: UNKNOWN/SKIPPED are the

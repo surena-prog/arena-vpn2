@@ -77,6 +77,9 @@ internal class VlessDeceptionSocket(
                         require(body > 0 && body <= 65_527) { "Invalid TLS ClientHello length" }
                         handshakeTarget = 4 + body
                     }
+                    if (handshakeTarget > 0) {
+                        require(handshakeSeen <= handshakeTarget) { "VLESS deception does not support a coalesced trailing handshake message" }
+                    }
                     if (handshakeTarget > 0 && handshakeSeen == handshakeTarget) {
                         require(recordRemaining == 0) { "VLESS deception does not support a coalesced trailing handshake message" }
                         transact(first.toByteArray())

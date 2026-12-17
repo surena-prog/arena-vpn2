@@ -49,12 +49,18 @@ class VlessDeceptionTest {
     }
 
     @Test fun rejectsCoalescedTrailingHandshakeInsteadOfLeakingIt() {
-        val peer = Peer()
-        val socket = VlessDeceptionSocket(peer) { fail("A coalesced trailing message must not be sent") }
         val coalesced = byteArrayOf(22, 3, 1, 0, 9, 1, 0, 0, 4, 11, 12, 13, 14, 99)
-        try { socket.getOutputStream().write(coalesced); fail("Trailing handshake was accepted") } catch (_: IllegalArgumentException) { }
-        assertTrue(peer.closedByOwner)
-        assertEquals(0, peer.received.size())
+        for (split in listOf(false, true)) {
+            val peer = Peer()
+            val socket = VlessDeceptionSocket(peer) { fail("A coalesced trailing message must not be sent") }
+            try {
+                if (split) coalesced.forEach { socket.getOutputStream().write(it.toInt()) }
+                else socket.getOutputStream().write(coalesced)
+                fail("Trailing handshake was accepted")
+            } catch (_: IllegalArgumentException) { }
+            assertTrue(peer.closedByOwner)
+            assertEquals(0, peer.received.size())
+        }
     }
 
     @Test fun autoCoverUsesWireSizedSentinelAndExplicitDefaultRemainsPinned() {

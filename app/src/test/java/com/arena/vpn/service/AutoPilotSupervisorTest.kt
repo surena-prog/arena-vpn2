@@ -142,6 +142,8 @@ class AutoPilotSupervisorTest {
     fun `diagnosis refuses missing booleans and stale or future cache but preserves explicit blackout`() {
         assertNull(AutoPilotSupervisor.parseDiagnosisJson("""{"ok":true,"udp_quic_reachable":false}""", nowMs = 100L))
         assertNull(AutoPilotSupervisor.parseDiagnosisJson("""{"ok":true,"udp_quic_reachable":"false","tcp_tls_fragment_reachable":false}""", nowMs = 100L))
+        assertNull(AutoPilotSupervisor.parseDiagnosisJson("""{"ok":true,"udp_quic_reachable":false,"tcp_tls_fragment_reachable":false,"cloudflare_edge_reachable":"false"}""", nowMs = 100L))
+        assertNull(AutoPilotSupervisor.parseDiagnosisJson("""{"ok":true,"udp_quic_reachable":false,"tcp_tls_fragment_reachable":false,"cloudflare_edge_reachable":null}""", nowMs = 100L))
         val legacy = requireNotNull(AutoPilotSupervisor.parseDiagnosisJson(
             """{"ok":true,"udp_quic_reachable":false,"tcp_tls_fragment_reachable":false}""", nowMs = 100L))
         assertTrue(legacy.cloudflareEdgeReachable) // absent aggregate is not a blackout measurement
