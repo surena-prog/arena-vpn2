@@ -172,21 +172,63 @@ class VlessEmbeddedDesyncTest {
 
     private fun clientHelloRecord(host: String, padTo: Int = 512): ByteArray {
         val hostBytes = host.toByteArray(Charsets.US_ASCII)
-        val body = ByteArray(padTo)
-        var p = 0
-        body[p++] = 0x01
-        body[p++] = 0x00; body[p++] = 0x02; body[p++] = 0x00
-        body[p++] = 0x03; body[p++] = 0x03
-        repeat(32) { body[p++] = it.toByte() }
-        body[p++] = 0x00
-        p += hostBytes.size.coerceAtMost(0)
-        System.arraycopy(hostBytes, 0, body, 20, hostBytes.size)
-        val out = ByteArray(5 + body.size)
-        out[0] = 0x16; out[1] = 0x03; out[2] = 0x01
-        out[3] = ((body.size shr 8) and 0xff).toByte()
-        out[4] = (body.size and 0xff).toByte()
-        System.arraycopy(body, 0, out, 5, body.size)
-        return out
+        val serverName = ByteArrayOutputStream().apply {
+            write(0) // host_name
+            write((hostBytes.size ushr 8) and 0xff)
+            write(hostBytes.size and 0xff)
+            write(hostBytes)
+        }.toByteArray()
+        val serverNames = ByteArrayOutputStream().apply {
+            write((serverName.size ushr 8) and 0xff)
+            write(serverName.size and 0xff)
+            write(serverName)
+        }.toByteArray()
+        val sniExtension = ByteArrayOutputStream().apply {
+            write(0); write(0) // server_name extension
+            write((serverNames.size ushr 8) and 0xff)
+            write(serverNames.size and 0xff)
+            write(serverNames)
+        }.toByteArray()
+        val fixedClientHello = ByteArrayOutputStream().apply {
+            write(byteArrayOf(0x03, 0x03)) // legacy_version
+            write(ByteArray(32) { (it + 1).toByte() })
+            write(0) // session_id length
+            write(byteArrayOf(0x00, 0x02, 0x00, 0x2f)) // cipher_suites
+            write(byteArrayOf(0x01, 0x00)) // compression_methods
+        }.toByteArray()
+        val extensions = ByteArrayOutputStream().apply { write(sniExtension) }
+        val minimumRecordPayload = 4 + fixedClientHello.size + 2 + sniExtension.size
+        val targetRecordPayload = maxOf(padTo, minimumRecordPayload)
+        val remaining = targetRecordPayload - minimumRecordPayload
+        if (remaining >= 4) {
+            val paddingLength = remaining - 4
+            extensions.write(0x00); extensions.write(0x15) // padding extension
+            extensions.write((paddingLength ushr 8) and 0xff)
+            extensions.write(paddingLength and 0xff)
+            extensions.write(ByteArray(paddingLength))
+        }
+
+        val body = ByteArrayOutputStream().apply {
+            write(fixedClientHello)
+            val extensionBytes = extensions.toByteArray()
+            write((extensionBytes.size ushr 8) and 0xff)
+            write(extensionBytes.size and 0xff)
+            write(extensionBytes)
+        }.toByteArray()
+        val handshake = ByteArrayOutputStream().apply {
+            write(0x01) // ClientHello
+            write((body.size ushr 16) and 0xff)
+            write((body.size ushr 8) and 0xff)
+            write(body.size and 0xff)
+            write(body)
+        }.toByteArray()
+        return ByteArrayOutputStream().apply {
+            write(0x16) // handshake record
+            write(0x03); write(0x01)
+            write((handshake.size ushr 8) and 0xff)
+            write(handshake.size and 0xff)
+            write(handshake)
+        }.toByteArray()
     }
 
     // Helper: build a wrapper with no desync configured (pure pass-through/split path)
@@ -206,7 +248,7 @@ class VlessEmbeddedDesyncTest {
     }
 
     @Test
-    fun `disabled wrapper is a pure pass-through`() {
+    fun `unconfigured wrapper applies only the classic record split`() {
         val sink = ByteArrayOutputStream()
         val hello = clientHelloRecord("x.com", padTo = 64)
         val wrapped = capturingWrapper(sink, "x.com")
@@ -235,7 +277,7 @@ class VlessEmbeddedDesyncTest {
         val wrapped = capturingWrapper(sink, "x.com")
         val out = wrapped.getOutputStream()
         out.write(hello)
-        // After firstWrite, second write is pass-through
+        // Once the complete ClientHello record is framed, later TLS records pass through verbatim.
         out.write(second)
         out.flush()
         // First was split (+5 header), second passed through verbatim.
@@ -285,12 +327,11 @@ class VlessEmbeddedDesyncTest {
     fun `single-byte writes are preserved`() {
         val sink = ByteArrayOutputStream()
         val data = byteArrayOf(0x16, 0x03, 0x01, 0x00, 0x05, 1, 2, 3, 4, 5)
-        // Use a capturing socket that counts single-byte writes
         val wrapped = capturingWrapper(sink, "x.com")
         val out = wrapped.getOutputStream()
         for (b in data) out.write(b.toInt())
         out.flush()
-        // Single-byte path sets firstWrite=false and passes through
+        assertArrayEquals("malformed/non-ClientHello bytes are released verbatim", data, sink.toByteArray())
     }
 
     // ---------------------------------------------------------------------
