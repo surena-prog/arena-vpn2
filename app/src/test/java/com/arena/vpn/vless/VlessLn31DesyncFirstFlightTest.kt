@@ -1,7 +1,9 @@
 package com.arena.vpn.vless
 
+import com.arena.vpn.shroudly.NativeDesyncPartialSendException
 import com.arena.vpn.shroudly.ShroudlyNative
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -26,6 +28,23 @@ import org.junit.Test
  */
 class VlessLn31DesyncFirstFlightTest {
 
+    private class CapturingSocket : Socket() {
+        val sent = ByteArrayOutputStream()
+        var closedByOwner = false
+        override fun getOutputStream() = sent
+        override fun close() { closedByOwner = true }
+    }
+
+    private fun tlsRecord(payload: ByteArray, minorVersion: Int = 1): ByteArray =
+        ByteArrayOutputStream().apply {
+            write(0x16)
+            write(0x03)
+            write(minorVersion)
+            write((payload.size ushr 8) and 0xff)
+            write(payload.size and 0xff)
+            write(payload)
+        }.toByteArray()
+
     @Test fun nativePartialResultNeverPermitsLegacyReplay() {
         listOf(-3, 0, 50, 101).forEach { result ->
             try {
@@ -40,7 +59,7 @@ class VlessLn31DesyncFirstFlightTest {
     /** A minimal, well-formed TLS 1.2 ClientHello record with an SNI. */
     private fun clientHello(sni: String): ByteArray {
         val name = sni.toByteArray(Charsets.US_ASCII)
-        val sniExt = ByteArray(4 + 2 + 1 + 2 + name.size)
+        val sniExt = ByteArray(9 + name.size)
         var i = 0
         sniExt[i++] = 0x00; sniExt[i++] = 0x00          // type: server_name
         val listLen = 1 + 2 + name.size
@@ -51,32 +70,157 @@ class VlessLn31DesyncFirstFlightTest {
         name.copyInto(sniExt, i)
 
         val body = java.io.ByteArrayOutputStream()
-        body.write(byteArrayOf(0x03, 0x03))                        // client_version
-        body.write(ByteArray(32) { (it + 1).toByte() })            // random
-        body.write(0x00)                                            // session_id len
-        body.write(byteArrayOf(0x00, 0x02, 0x00, 0x2f))             // cipher suites
-        body.write(byteArrayOf(0x01, 0x00))                         // compression
+        body.write(byteArrayOf(0x03, 0x03))                         // client_version
+        body.write(ByteArray(32) { (it + 1).toByte() })             // random
+        body.write(0x00)                                             // session_id len
+        body.write(byteArrayOf(0x00, 0x02, 0x00, 0x2f))              // cipher suites
+        body.write(byteArrayOf(0x01, 0x00))                          // compression
         body.write(byteArrayOf(((sniExt.size) ushr 8).toByte(), sniExt.size.toByte()))
         body.write(sniExt)
 
-        val handshake = body.toByteArray()
+        val helloBody = body.toByteArray()
+        val handshake = java.io.ByteArrayOutputStream()
+        handshake.write(0x01)                                        // ClientHello
+        handshake.write((helloBody.size ushr 16) and 0xff)
+        handshake.write((helloBody.size ushr 8) and 0xff)
+        handshake.write(helloBody.size and 0xff)
+        handshake.write(helloBody)
+
+        val payload = handshake.toByteArray()
         val out = java.io.ByteArrayOutputStream()
-        out.write(0x16)                                             // handshake record
-        out.write(byteArrayOf(0x03, 0x01))                          // record version
-        out.write(byteArrayOf(((handshake.size) ushr 8).toByte(), handshake.size.toByte()))
-        out.write(handshake)
+        out.write(0x16)                                              // handshake record
+        out.write(byteArrayOf(0x03, 0x01))                           // record version
+        out.write(byteArrayOf(((payload.size) ushr 8).toByte(), payload.size.toByte()))
+        out.write(payload)
         return out.toByteArray()
     }
 
     @Test
-    fun `with no desync configured the classic split is byte identical`() {
+    fun `native first flight buffers fragmented provider writes until one complete ClientHello`() {
         val hello = clientHello("example.com")
-        val classic = ClientHelloSplitSocket(Socket(), "example.com")
+        val peer = CapturingSocket()
+        var sends = 0
+        var nativePayload: ByteArray? = null
+        val outcomes = mutableListOf<Boolean>()
+        val split = ClientHelloSplitSocket(
+            delegate = peer,
+            sni = "example.com",
+            desyncPreset = 0,
+            onNativeFirstFlightAttempted = { outcomes += it },
+            firstFlightSender = { _, bytes, offset, length ->
+                sends++
+                nativePayload = bytes.copyOfRange(offset, offset + length)
+                true
+            }
+        )
+        val out = split.outputStream
+        out.write(hello, 0, 2)
+        out.flush()
+        out.write(hello, 2, 17)
+        out.write(hello, 19, hello.size - 19)
 
-        // The two configurations must be distinguishable from the outside, but
-        // the split helper itself is what defines "classic": call it with no
-        // desync settings and confirm the default constructor path is the one
-        // that runs.
+        Assert.assertEquals("one native call only after the whole TLS record arrived", 1, sends)
+        Assert.assertArrayEquals(hello, requireNotNull(nativePayload))
+        Assert.assertEquals(listOf(true), outcomes)
+        Assert.assertEquals("native sender owns the first flight", 0, peer.sent.size())
+
+        val applicationData = byteArrayOf(23, 3, 3, 0, 1, 42)
+        out.write(applicationData)
+        Assert.assertArrayEquals(applicationData, peer.sent.toByteArray())
+    }
+
+    @Test
+    fun `single-byte provider writes are accumulated rather than bypassing LN31`() {
+        val hello = clientHello("example.com")
+        val peer = CapturingSocket()
+        var sends = 0
+        val split = ClientHelloSplitSocket(
+            delegate = peer,
+            sni = "example.com",
+            desyncPreset = 0,
+            firstFlightSender = { _, _, _, _ -> sends++; true }
+        )
+        hello.forEach { split.outputStream.write(it.toInt()) }
+        Assert.assertEquals(1, sends)
+        Assert.assertEquals(0, peer.sent.size())
+    }
+
+    @Test
+    fun `provider record-fragmented hello is preserved and not falsely reported as native`() {
+        val hello = clientHello("example.com")
+        val payload = hello.copyOfRange(5, hello.size)
+        val splitAt = 2 // split even the four-byte TLS handshake header across records
+        val wire = tlsRecord(payload.copyOfRange(0, splitAt)) +
+            tlsRecord(payload.copyOfRange(splitAt, payload.size), minorVersion = 3)
+        val peer = CapturingSocket()
+        var sends = 0
+        val outcomes = mutableListOf<Boolean>()
+        val split = ClientHelloSplitSocket(
+            delegate = peer,
+            sni = "example.com",
+            desyncPreset = 0,
+            onNativeFirstFlightAttempted = { outcomes += it },
+            firstFlightSender = { _, _, _, _ -> sends++; true }
+        )
+        split.outputStream.write(wire)
+
+        Assert.assertEquals("native offsets only support a single TLS record", 0, sends)
+        Assert.assertEquals(listOf(false), outcomes)
+        Assert.assertArrayEquals("wire framing must remain byte-identical", wire, peer.sent.toByteArray())
+    }
+
+    @Test
+    fun `possibly partial native send closes and is never replayed`() {
+        val hello = clientHello("example.com")
+        val peer = CapturingSocket()
+        val outcomes = mutableListOf<Boolean>()
+        val split = ClientHelloSplitSocket(
+            delegate = peer,
+            sni = "example.com",
+            desyncPreset = 0,
+            onNativeFirstFlightAttempted = { outcomes += it },
+            firstFlightSender = { _, _, _, _ -> ShroudlyNative.desyncSendResult(-3, hello.size) }
+        )
+        val out = split.outputStream
+        try {
+            out.write(hello)
+            Assert.fail("a possibly partial native write must fail closed")
+        } catch (_: NativeDesyncPartialSendException) { }
+
+        Assert.assertEquals(listOf(true), outcomes)
+        Assert.assertTrue(peer.closedByOwner)
+        Assert.assertEquals("no legacy replay is allowed", 0, peer.sent.size())
+        try {
+            out.write(hello)
+            Assert.fail("the failed first flight must not be replayable")
+        } catch (_: NativeDesyncPartialSendException) { }
+    }
+
+    @Test
+    fun `declined native send falls back to one classic split`() {
+        val hello = clientHello("example.com")
+        val peer = CapturingSocket()
+        val outcomes = mutableListOf<Boolean>()
+        val split = ClientHelloSplitSocket(
+            delegate = peer,
+            sni = "example.com",
+            desyncPreset = 0,
+            onNativeFirstFlightAttempted = { outcomes += it },
+            firstFlightSender = { _, _, _, _ -> false }
+        )
+        split.outputStream.write(hello)
+        Assert.assertEquals(listOf(false), outcomes)
+        Assert.assertEquals(hello.size + 5, peer.sent.size())
+    }
+
+    @Test
+    fun `with no desync configured the classic split preserves the handshake payload`() {
+        val hello = clientHello("example.com")
+        val peer = CapturingSocket()
+        val classic = ClientHelloSplitSocket(peer, "example.com")
+
+        // The split helper defines the classic wire transformation. Exercise the
+        // default wrapper too, with writes fragmented the way a TLS provider may emit them.
         val split = VlessWsEngineSession.splitTlsClientHelloRecord(hello, 0, hello.size, "example.com")
         Assert.assertNotNull("the fixture must be a split-able ClientHello", split)
         split!!
@@ -96,8 +240,20 @@ class VlessLn31DesyncFirstFlightTest {
         val name = "example.com".toByteArray(Charsets.US_ASCII)
         Assert.assertFalse("SNI must not survive whole in the first record", split.first.indexOfSlice(name) >= 0)
         Assert.assertFalse("SNI must not survive whole in the second record", split.second.indexOfSlice(name) >= 0)
-        // Default construction means "no LN-31": nothing else can change it.
-        Assert.assertNotNull(classic)
+
+        val out = classic.outputStream
+        out.write(hello, 0, 11)
+        out.flush()
+        Assert.assertEquals("an incomplete provider write remains buffered", 0, peer.sent.size())
+        out.write(hello, 11, hello.size - 11)
+        out.flush()
+        val wire = peer.sent.toByteArray()
+        Assert.assertEquals("the classic split adds exactly one TLS record header", hello.size + 5, wire.size)
+        Assert.assertEquals(0x16, wire[0].toInt() and 0xff)
+        val firstRecordSize = 5 + (((wire[3].toInt() and 0xff) shl 8) or (wire[4].toInt() and 0xff))
+        Assert.assertEquals(0x16, wire[firstRecordSize].toInt() and 0xff)
+        val payload = wire.copyOfRange(5, firstRecordSize) + wire.copyOfRange(firstRecordSize + 5, wire.size)
+        Assert.assertArrayEquals(hello.copyOfRange(5, hello.size), payload)
     }
 
     @Test

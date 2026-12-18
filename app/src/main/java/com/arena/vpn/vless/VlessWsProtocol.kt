@@ -1,5 +1,6 @@
 package com.arena.vpn.vless
 
+import com.arena.vpn.shroudly.NativeDesyncPartialSendException
 import com.arena.vpn.shroudly.ShroudlyNative
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -1601,7 +1602,7 @@ class VlessWebSocketConnection private constructor(
             desyncDsl: String = "",
             desyncFakeSni: String? = null,
             desyncFakeTtl: Int = 0,
-            onDesyncFirstFlightApplied: ((Boolean) -> Unit)? = null,
+            onNativeFirstFlightAttempted: ((Boolean) -> Unit)? = null,
             obfuscateBurstFrames: Boolean = false,
             burstMicroJitterMaxMs: Int = 0,
             obfsParams: ObfsParams? = null,
@@ -1642,17 +1643,25 @@ class VlessWebSocketConnection private constructor(
 
             val reqBytes = req.toByteArray(Charsets.ISO_8859_1)
             val desyncConfigured = desyncSocket != null && (desyncPreset >= 0 || desyncDsl.isNotBlank())
-            val desyncHandled = desyncConfigured && ShroudlyNative.sendDesyncFirstFlight(
-                desyncSocket!!,
-                reqBytes,
-                offset = 0,
-                length = reqBytes.size,
-                preset = desyncPreset,
-                dsl = desyncDsl,
-                fakeSni = desyncFakeSni,
-                fakeTtl = desyncFakeTtl
-            )
-            if (desyncConfigured) onDesyncFirstFlightApplied?.invoke(desyncHandled)
+            val desyncHandled = try {
+                desyncConfigured && ShroudlyNative.sendDesyncFirstFlight(
+                    desyncSocket!!,
+                    reqBytes,
+                    offset = 0,
+                    length = reqBytes.size,
+                    preset = desyncPreset,
+                    dsl = desyncDsl,
+                    fakeSni = desyncFakeSni,
+                    fakeTtl = desyncFakeTtl
+                )
+            } catch (error: NativeDesyncPartialSendException) {
+                // A failed native send can have put part of the Upgrade on the wire. The
+                // Auto ladder may retry on a fresh socket, but this request is never replayed.
+                runCatching { onCloseUnderlying() }
+                runCatching { onNativeFirstFlightAttempted?.invoke(true) }
+                throw error
+            }
+            if (desyncConfigured) onNativeFirstFlightAttempted?.invoke(desyncHandled)
             if (!desyncHandled) rawOutput.write(reqBytes)
             rawOutput.flush()
 

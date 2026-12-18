@@ -123,7 +123,17 @@ for abi in "${ABIS[@]}"; do
             Java_com_arena_vpn_shroudly_ShroudlyNative_nativeRun \
             Java_com_arena_vpn_shroudly_ShroudlyNative_nativeIsBusy \
             Java_com_arena_vpn_shroudly_ShroudlyNative_nativeVersion \
-            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeWsXorMask; do
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeWsXorMask \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeInspectTcpHealth \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncPresetCount \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncPresetName \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncPresetOrder \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncValidate \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncFirst \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncFirstConfigured \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeDesyncSetMssBeforeConnect \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeSendTcpOobSegment \
+            Java_com_arena_vpn_shroudly_ShroudlyNative_nativeVlessDeception; do
             grep -q "$req_sym" <<<"$dynsyms" || {
                 echo "ERROR: Missing JNI symbol $req_sym in $out_so" >&2
                 exit 1

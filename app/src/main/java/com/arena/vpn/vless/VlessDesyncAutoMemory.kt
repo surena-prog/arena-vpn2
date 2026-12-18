@@ -69,7 +69,8 @@ internal class VlessDesyncAutoMemoryStore(
         firstFlightApplied: Boolean,
         verifiedWebSocketUpgrade: Boolean,
         retryableTransportFailure: Boolean,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        firstFlightAttempted: Boolean = firstFlightApplied
     ) {
         if (key.isBlank() || preset < 0) return
         val order = strategyOrder.distinct().filter { it >= 0 }
@@ -89,9 +90,11 @@ internal class VlessDesyncAutoMemoryStore(
             return
         }
 
-        // An error before the first-flight hook ran says nothing about the strategy. Similarly,
-        // an HTTP-level rejection or certificate error is not a network desync failure.
-        if (!firstFlightApplied || !retryableTransportFailure) return
+        // A failure before JNI is entered says nothing about the strategy. A native call that
+        // may have partially written still consumes this preset: Auto must advance to another
+        // preset on a fresh socket, never replay on the failed one. HTTP/certificate errors are
+        // not network desync failures.
+        if (!firstFlightAttempted || !retryableTransportFailure) return
         state.nextIndex = (position + 1) % order.size
         if (state.learnedPreset == preset) {
             state.learnedFailureCount += 1
@@ -269,7 +272,8 @@ internal object VlessDesyncAutoMemory {
         verifiedWebSocketUpgrade: Boolean,
         retryableTransportFailure: Boolean,
         nowMs: Long = System.currentTimeMillis(),
-        diskKey: String? = null
+        diskKey: String? = null,
+        firstFlightAttempted: Boolean = firstFlightApplied
     ) {
         val before = store.learnedPreset(key, nowMs)
         store.finishTrial(
@@ -279,7 +283,8 @@ internal object VlessDesyncAutoMemory {
             firstFlightApplied = firstFlightApplied,
             verifiedWebSocketUpgrade = verifiedWebSocketUpgrade,
             retryableTransportFailure = retryableTransportFailure,
-            nowMs = nowMs
+            nowMs = nowMs,
+            firstFlightAttempted = firstFlightAttempted
         )
         if (diskKey == null) return
         val writer = diskWriter ?: return

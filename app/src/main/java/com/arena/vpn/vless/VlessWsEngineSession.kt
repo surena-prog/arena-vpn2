@@ -498,6 +498,7 @@ class VlessWsEngineSession(
 
     private val lifecycleLock = Any()
     private val running = AtomicBoolean(false)
+    private val ln31RouteFallbackLogged = AtomicBoolean(false)
     /** Set once by [stopResourcesInternal]; makes [isLive] answer `false` for a probe session. */
     private val stopped = AtomicBoolean(false)
 
@@ -2169,7 +2170,24 @@ class VlessWsEngineSession(
         transportSocketOut: AtomicReference<Socket?>? = null
     ): VlessWebSocketConnection {
         val embeddedAuto = !config.usesDeception && (config.desyncAuto || config.tlsRecordSplitMode == TlsRecordSplitMode.ENGINE)
+        if (!embeddedAuto && !config.usesDeception && config.usesEmbeddedDesync && shroudlyFrontPort > 0 &&
+            ln31RouteFallbackLogged.compareAndSet(false, true)
+        ) {
+            LogBuffer.append(
+                "WARN",
+                "[VLESS-LN31] embedded direct-socket strategy is not applied through SOCKS front; " +
+                    "upstream owns first-flight anti-DPI"
+            )
+        }
         if (!embeddedAuto || shroudlyFrontPort > 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            if (embeddedAuto) {
+                val reason = when {
+                    shroudlyFrontPort > 0 -> "SOCKS-fronted route bypasses the direct-fd hook"
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> "native socket-fd hook requires Android API 29+"
+                    else -> "native hook unavailable"
+                }
+                LogBuffer.append("WARN", "[VLESS-LN31] Auto native ladder skipped: $reason; classic fallback may be blocked")
+            }
             return dialSingleWebSocketOnce(
                 cand = cand,
                 earlyDataPayload = earlyDataPayload,
@@ -2187,6 +2205,11 @@ class VlessWsEngineSession(
         val attemptBudget = autoDesyncAttemptBudget.coerceIn(1, VlessDesyncEngine.MAX_AUTO_DESYNC_ATTEMPTS)
         val maxAttempts = minOf(order.size, attemptBudget)
         if (maxAttempts == 0) {
+            LogBuffer.append(
+                "ERROR",
+                "[VLESS-LN31] Auto requested but the native preset ladder is unavailable " +
+                    "(loaded=${ShroudlyNative.isLoaded()}, api=${Build.VERSION.SDK_INT}); classic fallback only"
+            )
             return dialSingleWebSocketOnce(
                 cand = cand,
                 earlyDataPayload = earlyDataPayload,
@@ -2210,7 +2233,7 @@ class VlessWsEngineSession(
                 preferLearned = attemptIndex == 0,
                 diskKey = autoDiskKey
             ) ?: return@repeat
-            val firstFlightApplied = AtomicBoolean(false)
+            val nativeFirstFlightAttempted = AtomicBoolean(false)
             try {
                 val upgraded = dialSingleWebSocketOnce(
                     cand = cand,
@@ -2220,20 +2243,21 @@ class VlessWsEngineSession(
                     transportSocketOut = transportSocketOut,
                     desyncPreset = preset,
                     desyncDsl = "",
-                    onDesyncFirstFlightApplied = { firstFlightApplied.set(it) },
+                    onNativeFirstFlightAttempted = { nativeFirstFlightAttempted.set(it) },
                     countEndpointFailure = false
                 )
-                val nativeFirstFlightApplied = firstFlightApplied.get()
+                val nativeFirstFlightWasSent = nativeFirstFlightAttempted.get()
                 VlessDesyncAutoMemory.finishTrial(
                     key = autoKey,
                     preset = preset,
                     order = order,
-                    firstFlightApplied = nativeFirstFlightApplied,
+                    firstFlightApplied = nativeFirstFlightWasSent,
                     verifiedWebSocketUpgrade = true,
                     retryableTransportFailure = false,
-                    diskKey = autoDiskKey
+                    diskKey = autoDiskKey,
+                    firstFlightAttempted = nativeFirstFlightWasSent
                 )
-                if (nativeFirstFlightApplied) {
+                if (nativeFirstFlightWasSent) {
                     LogBuffer.append(
                         "INFO",
                         "[VLESS-LN31] Auto verified preset=${ShroudlyNative.desyncPresetName(preset) ?: preset} " +
@@ -2247,17 +2271,26 @@ class VlessWsEngineSession(
                 }
                 return upgraded
             } catch (t: Throwable) {
-                val retryable = firstFlightApplied.get() && isRetryableDesyncAutoFailure(t)
+                val nativeFlightAttempted = nativeFirstFlightAttempted.get()
+                val retryable = nativeFlightAttempted && isRetryableDesyncAutoFailure(t)
                 VlessDesyncAutoMemory.finishTrial(
                     key = autoKey,
                     preset = preset,
                     order = order,
-                    firstFlightApplied = firstFlightApplied.get(),
+                    firstFlightApplied = false,
                     verifiedWebSocketUpgrade = false,
                     retryableTransportFailure = retryable,
-                    diskKey = autoDiskKey
+                    diskKey = autoDiskKey,
+                    firstFlightAttempted = nativeFlightAttempted
                 )
                 if (!retryable) {
+                    if (!nativeFlightAttempted) {
+                        LogBuffer.append(
+                            "ERROR",
+                            "[VLESS-LN31] Auto did not reach native first-flight for preset=" +
+                                "${ShroudlyNative.desyncPresetName(preset) ?: preset}; not retrying the same unavailable hook"
+                        )
+                    }
                     recordAutoEndpointFailure(cand, autoDialEpoch)
                     throw t
                 }
@@ -2309,7 +2342,7 @@ class VlessWsEngineSession(
         transportSocketOut: AtomicReference<Socket?>? = null,
         desyncPreset: Int = config.desyncPreset,
         desyncDsl: String = config.desyncDsl,
-        onDesyncFirstFlightApplied: ((Boolean) -> Unit)? = null,
+        onNativeFirstFlightAttempted: ((Boolean) -> Unit)? = null,
         countEndpointFailure: Boolean = true
     ): VlessWebSocketConnection {
         val dialEpoch = probeAbortEpoch.get()
@@ -2445,7 +2478,7 @@ class VlessWsEngineSession(
                                 },
                                 desyncPreset = desyncPreset,
                                 desyncDsl = desyncDsl,
-                                onDesyncFirstFlightApplied = onDesyncFirstFlightApplied
+                                onNativeFirstFlightAttempted = onNativeFirstFlightAttempted
                             )
                             activeRaw = updatedRaw
                             connectedTls = tlsSock
@@ -2487,7 +2520,7 @@ class VlessWsEngineSession(
                 desyncFakeTtl = config.desyncFakeTtl,
                 desyncPreset = desyncPreset,
                 desyncDsl = desyncDsl,
-                onDesyncFirstFlightApplied = onDesyncFirstFlightApplied,
+                onNativeFirstFlightAttempted = onNativeFirstFlightAttempted,
                 obfuscateBurstFrames = obfs,
                 burstMicroJitterMaxMs = if (obfs) VlessWebSocketConnection.DEFAULT_OBFS_MICRO_JITTER_MAX_MS else 0,
                 // BUG-2026-140: the connected peer, not a fresh DNS answer. Through a SOCKS front
@@ -2549,7 +2582,7 @@ class VlessWsEngineSession(
         reconnectRaw: () -> Socket,
         desyncPreset: Int = config.desyncPreset,
         desyncDsl: String = config.desyncDsl,
-        onDesyncFirstFlightApplied: ((Boolean) -> Unit)? = null
+        onNativeFirstFlightAttempted: ((Boolean) -> Unit)? = null
     ): Pair<Socket, Socket> {
         var currentRaw = initialRaw
         try {
@@ -2563,7 +2596,7 @@ class VlessWsEngineSession(
                 allowEch = true,
                 desyncPreset = desyncPreset,
                 desyncDsl = desyncDsl,
-                onDesyncFirstFlightApplied = onDesyncFirstFlightApplied
+                onNativeFirstFlightAttempted = onNativeFirstFlightAttempted
             )
             return currentRaw to sock
         } catch (_: EchRetryRequiredException) {
@@ -2579,7 +2612,7 @@ class VlessWsEngineSession(
                 allowEch = true,
                 desyncPreset = desyncPreset,
                 desyncDsl = desyncDsl,
-                onDesyncFirstFlightApplied = onDesyncFirstFlightApplied
+                onNativeFirstFlightAttempted = onNativeFirstFlightAttempted
             )
             return currentRaw to sock
         } catch (hsErr: SSLHandshakeException) {
@@ -2602,7 +2635,7 @@ class VlessWsEngineSession(
                 allowEch = false,
                 desyncPreset = desyncPreset,
                 desyncDsl = desyncDsl,
-                onDesyncFirstFlightApplied = onDesyncFirstFlightApplied
+                onNativeFirstFlightAttempted = onNativeFirstFlightAttempted
             )
             return currentRaw to fallbackSock
         }
@@ -2644,7 +2677,7 @@ class VlessWsEngineSession(
         allowEch: Boolean = true,
         desyncPreset: Int = config.desyncPreset,
         desyncDsl: String = config.desyncDsl,
-        onDesyncFirstFlightApplied: ((Boolean) -> Unit)? = null
+        onNativeFirstFlightAttempted: ((Boolean) -> Unit)? = null
     ): Socket {
         val factory: SSLSocketFactory = when {
             customSslSocketFactory != null -> customSslSocketFactory
@@ -2678,7 +2711,7 @@ class VlessWsEngineSession(
                         fakeTtl = config.desyncFakeTtl,
                         desyncPreset = desyncPreset,
                         desyncDsl = desyncDsl,
-                        onDesyncFirstFlightApplied = onDesyncFirstFlightApplied
+                        onNativeFirstFlightAttempted = onNativeFirstFlightAttempted
                     )
             }
         }

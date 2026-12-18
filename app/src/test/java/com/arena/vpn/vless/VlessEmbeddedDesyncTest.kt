@@ -384,6 +384,31 @@ class VlessEmbeddedDesyncTest {
     }
 
     @Test
+    fun `a possibly partial native send advances Auto to a fresh preset without learning it`() {
+        val store = VlessDesyncAutoMemoryStore()
+        val key = "network:origin"
+        val first = store.beginTrial(key, order, preferLearned = false)
+        assertEquals(3, first)
+
+        store.finishTrial(
+            key = key,
+            preset = requireNotNull(first),
+            strategyOrder = order,
+            firstFlightApplied = false,
+            verifiedWebSocketUpgrade = false,
+            retryableTransportFailure = true,
+            firstFlightAttempted = true
+        )
+
+        assertNull("a partial/failed write is not a proven winner", store.learnedPreset(key))
+        assertEquals(
+            "Auto must try another preset on a new socket instead of replaying the first one",
+            7,
+            store.beginTrial(key, order, preferLearned = false)
+        )
+    }
+
+    @Test
     fun `a throwing store never propagates into the dial path`() {
         VlessDesyncAutoMemory.installDisk(
             VlessDesyncAutoMemory.DiskLoader { _, _ -> error("disk exploded") },

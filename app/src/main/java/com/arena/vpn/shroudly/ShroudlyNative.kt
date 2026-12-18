@@ -12,6 +12,15 @@ import java.util.zip.CRC32
  * Loaded strictly inside the `:vpn` process with 3-stage self-healing APK extraction
  * so Android 14/15+ in-place upgrades never hit stale `nativeLibraryDir` errors.
  */
+internal class NativeDesyncPartialSendException(
+    message: String,
+    cause: Throwable? = null
+) : java.net.SocketException(message) {
+    init {
+        if (cause != null) initCause(cause)
+    }
+}
+
 object ShroudlyNative {
     private const val LIB_SHORT_NAME = "shroudlycore_jni"
     private const val LIB_FILE_NAME = "libshroudlycore_jni.so"
@@ -324,11 +333,10 @@ object ShroudlyNative {
 
     /* ── LN-31: the embedded desync engine ─────────────────────────────────
      *
-     * Sends the first flight with a Shroudly technique applied, falling back to
-     * a plain write when the native side or the socket descriptor is not
-     * available. The fallback matters: this is on the connect path, so a
-     * failure here must degrade to the classic behaviour, never break the
-     * connection.
+     * Sends the first flight with a Shroudly technique applied. If the native
+     * library or descriptor is unavailable before any send, this method returns
+     * false so the caller can choose its classic fallback. If a native send may
+     * be partial, the socket is closed and the caller must never replay it.
      */
 
     /** How many built-in presets the engine has, or 0 when native is absent. */
@@ -423,9 +431,9 @@ object ShroudlyNative {
      * desync technique to that first flight.
      *
      * `preset` is a preset index, or -1 to use `dsl`. Returns true when the
-     * native path sent it. On false the caller must write the bytes itself --
+     * native path sent it. On false the caller may safely use its fallback --
      * nothing has been sent, and the caller's array is untouched. A potentially
-     * partial native send throws SocketException: close, do not replay.
+     * partial native send closes the socket and throws SocketException: never replay.
      *
      * Gated on API 29+ and on the native library being loaded, for the same
      * reason [sendSocketOobSegment] is: `ParcelFileDescriptor.fromSocket` only
@@ -460,18 +468,33 @@ object ShroudlyNative {
             else nativeDesyncFirstConfigured(pfd.fd, buf, offset, length, preset, dsl, fakeSni, fakeTtl)
         } catch (_: UnsatisfiedLinkError) {
             return false // symbol unavailable; native send was not entered
+        } catch (error: Throwable) {
+            // Once a JNI send call has started, an exception does not tell us how many
+            // bytes reached TCP. Treat it as possibly partial: close, never replay.
+            runCatching { socket.close() }
+            throw NativeDesyncPartialSendException(
+                "Native first-flight call failed; connection must not be replayed",
+                error
+            )
         } finally {
             // A descriptor-close failure AFTER a send must not turn success into replay.
             runCatching { pfd.close() }
         }
-        return desyncSendResult(sent, length)
+        return try {
+            desyncSendResult(sent, length)
+        } catch (error: NativeDesyncPartialSendException) {
+            runCatching { socket.close() }
+            throw error
+        }
     }
 
     internal fun desyncSendResult(sent: Int, expected: Int): Boolean {
         return when (sent) {
             expected -> true
             -1, -2 -> false // bridge guards ran before the send
-            else -> throw java.net.SocketException("Native first-flight send failed; connection must not be replayed")
+            else -> throw NativeDesyncPartialSendException(
+                "Native first-flight send failed; connection must not be replayed"
+            )
         }
     }
 
