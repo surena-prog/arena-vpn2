@@ -105,7 +105,7 @@ jobs:
 
       - name: Install cargo-ndk (stale native rebuild)
         if: steps.natives.outputs.stale_fields != ''
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
         with:
           tool: cargo-ndk
 
