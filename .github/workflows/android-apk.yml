@@ -327,7 +327,7 @@ jobs:
 
       - name: Install CMake and Ninja (bootstrap or Rust JNI change)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true'
-        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
 
       - name: Install Android NDK r26d (bootstrap, Rust JNI, Geph5 relay, or Shroudly C11 change)
         id: ndk
