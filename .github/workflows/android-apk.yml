@@ -338,7 +338,7 @@ jobs:
 
       - name: Install cargo-ndk (bootstrap, Rust JNI, or Geph5 relay change)
         if: steps.fetch-native.outputs.needs_bootstrap == 'true' || steps.fetch-native.outputs.needs_rust_refresh == 'true' || steps.fetch-native.outputs.needs_geph5_refresh == 'true'
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
         with:
           tool: cargo-ndk
 
